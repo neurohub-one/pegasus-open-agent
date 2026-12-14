@@ -209,6 +209,11 @@ class PegasusRoute(APIRoute):
     """Toda rota passa por aqui: checa Host/Origin, converte exceções no JSON de erro do Pegasus
     (mesmo mapeamento do servidor antigo) e põe os cabeçalhos de segurança."""
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if "GET" in self.methods:
+            self.methods.add("HEAD")  # como o servidor antigo: HEAD responde igual ao GET, sem corpo
+
     def get_route_handler(self):
         original = super().get_route_handler()
 
@@ -224,7 +229,7 @@ class PegasusRoute(APIRoute):
                 response = error_response(e.status, e.message, code=e.code)
             except KeyError:
                 log.error("Erro interno em %s %s\n%s", request.method, request.url.path, traceback.format_exc())
-                response = error_response(500, "Erro interno do Pegasus. Detalhes em data/pegasus.log.")
+                response = error_response(500, "Erro interno do Pegasus. Detalhes em pegasus.log, na pasta de dados do Pegasus.")
             except (LookupError, FileNotFoundError) as e:
                 response = error_response(404, str(e) or "Não encontrado.")
             except ValueError as e:
@@ -233,7 +238,7 @@ class PegasusRoute(APIRoute):
                 raise
             except Exception:
                 log.error("Erro interno em %s %s\n%s", request.method, request.url.path, traceback.format_exc())
-                response = error_response(500, "Erro interno do Pegasus. Detalhes em data/pegasus.log.")
+                response = error_response(500, "Erro interno do Pegasus. Detalhes em pegasus.log, na pasta de dados do Pegasus.")
             finally:
                 log.debug("%s %s %.0fms", request.method, request.url.path, (time.perf_counter() - started) * 1000)
             for k, v in SECURITY_HEADERS.items():
@@ -454,7 +459,7 @@ def create_app() -> FastAPI:
                 emit({"type": "error", "status": 400, "error": config.redact(str(e) or "Requisição inválida.")})
             except Exception:
                 log.error("Erro interno em /api/chat/stream\n%s", traceback.format_exc())
-                emit({"type": "error", "status": 500, "error": "Erro interno do Pegasus. Detalhes em data/pegasus.log."})
+                emit({"type": "error", "status": 500, "error": "Erro interno do Pegasus. Detalhes em pegasus.log, na pasta de dados do Pegasus."})
             finally:
                 emit({"type": "_end"})
 

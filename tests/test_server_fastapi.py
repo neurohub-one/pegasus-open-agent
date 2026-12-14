@@ -77,6 +77,8 @@ class TestFastApiServer(unittest.TestCase):
         self.assertTrue(json.loads(body)["ok"])
         s, body, h = self.req("HEAD", "/")
         self.assertEqual((s, body), (200, b""))
+        s, body, _ = self.req("HEAD", "/api/health")
+        self.assertEqual((s, body), (200, b""))
         self.assertEqual(h["Cache-Control"], "no-store")
 
     def test_metodos_e_rotas_desconhecidas(self):
