@@ -29,3 +29,19 @@ def decidir(message: str, mode: str = "rapido", forcar: str | None = None) -> di
     if len(message) > LONG_MESSAGE or len(re.findall(r"\?", message)) >= 3:
         return {"raciocinio": "longo", "motivo": "pergunta longa"}
     return {"raciocinio": "curto", "motivo": "conversa rápida"}
+
+
+# Fase 2: sinais de que a mensagem pede informação da web. Vira só uma DICA no prompt; quem decide chamar
+# a ferramenta pesquisar_web continua sendo o orquestrador.
+PESQUISA = ("pesquis", "procura na internet", "busca na internet", "na internet", "na web", "google",
+            "noticia", "preco atual", "precos atuais", "cotacao", "versao mais recente", "ultima versao",
+            "lancamento", "hoje em dia", "atualmente", "fontes", "referencias", "estado da arte")
+PROFUNDO = ("a fundo", "profund", "detalhad", "completa", "hyper research", "relatorio")
+
+
+def pesquisa(message: str) -> str | None:
+    """None, "rapido" ou "profundo"."""
+    text = vault.normalize_text(message)
+    if not any(k in text for k in PESQUISA):
+        return None
+    return "profundo" if any(k in text for k in PROFUNDO) else "rapido"
