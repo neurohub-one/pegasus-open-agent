@@ -295,7 +295,7 @@ def _post_config(body: dict) -> Response:
     updates = {k: body[k] for k in ("groq_api_key", "groq_chat_model", "auto_send_voice",
                                      "opencode_default_agent", "opencode_workdir",
                                      "anthropic_api_key", "gemini_api_key", "chat_provedor",
-                                     "groq_reserva_conversa") if k in body}
+                                     "groq_reserva_conversa", "limite_mensal_usd", "conferente") if k in body}
     cfg = config.save_config(updates)
     if body.get("startup_enabled") is not None:
         wanted = bool(body.get("startup_enabled"))
@@ -476,6 +476,14 @@ def create_app() -> FastAPI:
 
         return StreamingResponse(events(), media_type="text/event-stream; charset=utf-8",
                                  headers={"X-Accel-Buffering": "no"})
+
+    @r.get("/api/custos")
+    async def get_custos(request: Request):
+        import custos
+        mes = _query(request).get("mes") or None
+        if mes and not re.fullmatch(r"\d{4}-\d{2}", mes):
+            raise HttpError(400, "Mês inválido. Use AAAA-MM.")
+        return json_response(200, await call(custos.resumo, config.load_config(), mes))
 
     # ---- voz
     @r.post("/api/transcribe")

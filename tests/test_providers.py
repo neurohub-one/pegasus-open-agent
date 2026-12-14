@@ -38,7 +38,8 @@ GEMINI_KEY = "AIzaFAKEKEYPROVIDERS1234567890abcdef"
 def cfg_with(**over):
     cfg = config.load_config()
     cfg.update({"groq_api_key": "", "anthropic_api_key": "", "gemini_api_key": "", "chat_provedor": "auto",
-                "groq_reserva_conversa": False, "obsidian_vault_path": str(VAULT), "busca_semantica": False})
+                "groq_reserva_conversa": False, "obsidian_vault_path": str(VAULT), "busca_semantica": False,
+                "conferente": "desligado"})
     cfg.update(over)
     return cfg
 
@@ -339,7 +340,7 @@ class TestFerramentasNativas(unittest.TestCase):
         text = (VAULT / act["path"]).read_text(encoding="utf-8")
         self.assertIn("tags: [ideia, leitura]", text)
         self.assertEqual(out["provider"], "groq")
-        self.assertEqual(out["usage"], {"input_tokens": 100, "output_tokens": 14})
+        self.assertEqual(out["usage"], {"input_tokens": 100, "output_tokens": 14, "custo_usd": 0.0})
         # 1a chamada levou as ferramentas; a 2a levou o resultado da ferramenta.
         self.assertEqual({t["function"]["name"] for t in fake.sent[0]["tools"]}, brain.TOOL_NAMES)
         tool_msg = fake.sent[1]["messages"][-1]

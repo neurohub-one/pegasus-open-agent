@@ -647,6 +647,10 @@
     setProvider: $('#set-provider'),
     setProviderHint: $('#set-provider-hint'),
     setGroqReserve: $('#set-groq-reserve'),
+    setLimite: $('#set-limite'),
+    setCustos: $('#set-custos'),
+    setConferente: $('#set-conferente'),
+    thinkToggle: $('#think-toggle'),
     setError: $('#set-error'),
     setOk: $('#set-ok'),
     setSave: $('#set-save'),
@@ -1261,7 +1265,7 @@
   function setMode(mode) {
     state.mode = MODES.includes(mode) ? mode : 'rapido';
     lsSet(LS.mode, state.mode);
-    for (const pill of $$('.mode-pill')) {
+    for (const pill of $$('.mode-switch .mode-pill')) {
       const active = pill.dataset.mode === state.mode;
       pill.classList.toggle('active', active);
       pill.setAttribute('aria-checked', String(active));
@@ -1711,6 +1715,7 @@
         message: text,
         mode,
         pinned_notes: state.pinned.map((n) => n.path),
+        ...(state.thinkMore ? { raciocinio: 'longo' } : {}),
       }, (piece) => {
         acc += piece;
         if (!frame) frame = requestAnimationFrame(paint);
@@ -3194,6 +3199,9 @@
       ? `Agora a conversa usa: ${chain.map((p) => PROVIDER_NAMES[p] || p).join(' → ')}.`
       : 'Nenhuma chave de IA configurada ainda.';
     dom.setGroqReserve.checked = !!cfg.groq_reserva_conversa;
+    dom.setLimite.value = cfg.limite_mensal_usd ?? '';
+    dom.setConferente.value = cfg.conferente || 'auto';
+    loadCustos();
     dom.setAutosend.checked = !!cfg.auto_send_voice;
     dom.setStartup.checked = !!cfg.startup_enabled;
     dom.setVaultPath.textContent = cfg.vault_path || '';
@@ -3201,6 +3209,28 @@
     setSettingsMessage('', '');
     openModal(dom.settingsModal);
     (cfg.groq_key_configured ? dom.setModel : dom.setKey).focus();
+  }
+
+  async function loadCustos() {
+    dom.setCustos.textContent = 'Carregando gastos do mês...';
+    try {
+      const c = await api('GET', '/api/custos');
+      const fmt = (v) => `US$ ${Number(v || 0).toFixed(2)}`;
+      let txt = `Gasto em ${c.mes}: ${fmt(c.total_usd)} de ${fmt(c.limite_usd)}`;
+      if (c.percentual != null) txt += ` (${c.percentual}%)`;
+      txt += c.bloqueado ? '. Limite atingido: só provedores gratuitos até o próximo mês.' : '.';
+      const linhas = (c.modelos || []).map((m) =>
+        `${m.model}: ${m.chamadas} chamadas, ${fmt(m.custo_usd)}${m.preco_conhecido ? '' : ' (preço não configurado)'}`);
+      dom.setCustos.textContent = [txt, ...linhas].join('\n');
+    } catch (e) {
+      dom.setCustos.textContent = 'Não foi possível ler os gastos: ' + e.message;
+    }
+  }
+
+  function setThinkMore(on) {
+    state.thinkMore = !!on;
+    dom.thinkToggle.classList.toggle('active', state.thinkMore);
+    dom.thinkToggle.setAttribute('aria-pressed', String(state.thinkMore));
   }
 
   async function testGroq() {
@@ -3239,7 +3269,9 @@
       startup_enabled: dom.setStartup.checked,
       chat_provedor: dom.setProvider.value || 'auto',
       groq_reserva_conversa: dom.setGroqReserve.checked,
+      conferente: dom.setConferente.value || 'auto',
     };
+    if (dom.setLimite.value.trim() !== '') body.limite_mensal_usd = dom.setLimite.value.trim();
     const key = dom.setKey.value.trim();
     if (key) body.groq_api_key = key;
     const claudeKey = dom.setClaudeKey.value.trim();
@@ -3319,7 +3351,7 @@
     dom.newNoteTitle.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); dom.newNoteContent.focus(); } });
 
     for (const card of $$('.hero-card')) card.addEventListener('click', () => handleQuickChip(card.dataset.chip));
-    for (const pill of $$('.mode-pill')) {
+    for (const pill of $$('.mode-switch .mode-pill')) {
       pill.addEventListener('click', () => {
         setMode(pill.dataset.mode);
         dom.input.focus();
@@ -3463,6 +3495,7 @@
     hydrateIcons();
     setSidebarCollapsed(isNarrow() ? true : !!lsGet(LS.sidebar, false), false);
     setMode(state.mode);
+    dom.thinkToggle.addEventListener('click', () => setThinkMore(!state.thinkMore));
     bindEvents();
     renderPinned();
     updateEmptyState();

@@ -35,7 +35,7 @@ EXPECTED_ROUTES = {
 
 
 # Rotas novas da Fase 1.
-NEW_ROUTES = {("POST", "/api/chat/stream"), ("POST", "/api/config/test-provider")}
+NEW_ROUTES = {("POST", "/api/chat/stream"), ("POST", "/api/config/test-provider"), ("GET", "/api/custos")}
 
 
 class TestFastApiServer(unittest.TestCase):

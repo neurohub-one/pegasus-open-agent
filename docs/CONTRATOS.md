@@ -12,19 +12,19 @@ Em caso de erro, o formato padrão é:
 { "ok": false, "error": "Mensagem clara em PT-BR" }
 ```
 
-### 1.0 Índice das rotas (30 no total)
+### 1.0 Índice das rotas (31 no total)
 
 Conferido com `server.py`. Algumas rotas estão descritas na seção 4 (sessões contínuas do OpenCode).
 
 | Grupo | Qtd. | Rotas |
 |---|---|---|
-| Sistema | 6 | `GET /api/health`, `GET /api/config`, `POST /api/config`, `POST /api/config/test-groq`, `POST /api/config/test-provider`, `POST /api/system/open-vault-folder` |
+| Sistema | 7 | `GET /api/health`, `GET /api/custos`, `GET /api/config`, `POST /api/config`, `POST /api/config/test-groq`, `POST /api/config/test-provider`, `POST /api/system/open-vault-folder` |
 | Chat | 8 | `GET /api/chats`, `POST /api/chats`, `GET /api/chats/<id>`, `PATCH /api/chats/<id>`, `DELETE /api/chats/<id>`, `POST /api/chats/<id>/pin`, `POST /api/chat`, `POST /api/chat/stream` |
 | Voz | 1 | `POST /api/transcribe` |
 | Vault | 8 | `GET /api/vault/tree`, `GET`/`POST`/`PUT`/`DELETE /api/vault/note`, `GET`/`PUT /api/vault/memory`, `POST /api/vault/quick-save` |
 | OpenCode | 7 | `GET /api/opencode/agents`, `POST /api/opencode/prepare-spec`, `POST /api/opencode/run`, `GET /api/opencode/status`, `POST /api/opencode/save-summary`, `POST /api/opencode/chat`, `GET /api/opencode/chat/<id>/live` |
 
-Quem citar "24 rotas" está usando a contagem antiga, de antes das sessões contínuas e da fixação de conversas. Até a Fase 0 eram **28**; a Fase 1 somou `POST /api/chat/stream` e `POST /api/config/test-provider` (**30**).
+Quem citar "24 rotas" está usando a contagem antiga, de antes das sessões contínuas e da fixação de conversas. Até a Fase 0 eram **28**; a Fase 1 somou `POST /api/chat/stream` `POST /api/config/test-provider` e `GET /api/custos` (**31**).
 
 ### Agente padrão: dois modos, dois padrões
 
@@ -169,18 +169,27 @@ longo no Avaliar). Responde em Server-Sent Events (`text/event-stream`), uma lin
 `{"provider": "claude" | "gemini" | "groq", "api_key"?: "..."}` → `{ok, message}` ou erro. Sem `api_key`, testa a
 chave já salva.
 
+#### `GET /api/custos` (Fase 1)
+Gasto com IA no mês, calculado pelo Python a partir dos tokens de cada resposta e da tabela de preços
+(`custos.py`). → `{ok, mes, total_usd, limite_usd, percentual, bloqueado, modelos: [{provider, model, chamadas,
+input_tokens, output_tokens, custo_usd, preco_conhecido}]}`. Com `bloqueado: true`, só os provedores gratuitos
+(Groq, Gemini sem preço configurado) continuam recebendo pedidos até o mês virar.
+
 #### `POST /api/chat`
 Envia mensagem para o Pegasus com contexto real do Vault e grava no Obsidian. Desde a Fase 1, o modelo é o
 primeiro da cadeia de provedores (Claude, Gemini; Groq conforme docs/PRIVACIDADE.md) e grava pelas ferramentas
 nativas `create_note`, `update_note` e `update_memory` (o bloco `pegasus_action` continua aceito como reserva).
 A resposta ganhou `provider`, `used_fallback`, `reasoning` e `usage` (tokens de entrada e saída).
+`raciocinio` (`curto` | `longo`) é opcional: sem ele, o roteador decide pelo modo e pela pergunta (botão "Pensar mais" envia `longo`).
+No raciocínio longo com fontes, o conferente revisa a resposta e pode acrescentar um aviso (`CONFERENTE=auto|sempre|desligado`).
 - **Request:**
 ```json
 {
   "chat_id": "chat_abc123",
   "message": "Avalia minhas ideias da Inbox e monta a matriz de decisão",
   "mode": "avaliar",
-  "pinned_notes": ["01-Inbox/2026-12-13-gerador-propostas-clinicas.md"]
+  "pinned_notes": ["01-Inbox/2026-12-13-gerador-propostas-clinicas.md"],
+  "raciocinio": "longo"
 }
 ```
   - `mode`: `"rapido"` (padrão) ou `"avaliar"`.

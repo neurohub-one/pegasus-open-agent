@@ -25,6 +25,12 @@ Na primeira vez ele baixa um modelo pequeno (~220 MB) para a pasta de dados; dep
 Sem o modelo, ele usa a busca por palavra-chave. Para desligar: `BUSCA_SEMANTICA=false` no `.env`.
 As respostas citam as notas usadas com etiquetas como [N1], e a mensagem mostra a lista de fontes.
 
+## Custos da IA
+O Pegasus soma o gasto de cada resposta (tokens × preço, conta feita pelo Python) e mostra o total do mês
+em Configurações. Ao chegar no limite (`LIMITE_MENSAL_USD`, padrão US$ 10), ele para de usar os provedores
+pagos até o mês virar. O botão "Pensar mais" pede raciocínio longo para uma mensagem; perguntas de decisão e o
+modo Avaliar já usam raciocínio longo sozinhos.
+
 ## Onde ficam os dados
 O banco de conversas e os logs ficam em `PEGASUS_DATA_DIR`, por padrão `%LOCALAPPDATA%\Pegasus`,
 fora do OneDrive (o OneDrive trava o SQLite ao sincronizar). Na primeira vez, o Pegasus copia o banco

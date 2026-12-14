@@ -614,7 +614,7 @@ svg.ic { width: 16px; height: 16px; flex-shrink: 0; display: block; }
 .modal-foot { display: flex; align-items: center; gap: 8px; padding: 12px 18px 16px; }
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .field > label { font-size: 11.5px; color: var(--text-2); font-weight: 500; text-transform: uppercase; letter-spacing: .1em; }
-.field input[type="text"], .field input[type="password"], .field select, .inline-row input {
+.field input[type="text"], .field input[type="password"], .field input[type="number"], .field select, .inline-row input {
   width: 100%; min-width: 0; background: var(--bg-canvas); border: 1px solid var(--border); border-radius: 10px;
   padding: 9px 12px; font-size: 13.5px; outline: none; transition: border-color .15s, box-shadow .15s;
 }
@@ -854,3 +854,7 @@ svg.ic { width: 16px; height: 16px; flex-shrink: 0; display: block; }
 .msg.no-anim { animation: none; }
 .saved-chips.sources { align-items: center; }
 .sources-label { font-size: 12px; color: var(--text-muted, #888); margin-right: 4px; }
+
+.think-toggle { margin-left: 6px; border: 1px solid var(--border, transparent); }
+.think-toggle.active { color: var(--text); background: var(--accent-soft, rgba(120,120,255,.15)); }
+#set-custos { white-space: pre-line; }

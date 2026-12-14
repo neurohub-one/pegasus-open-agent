@@ -11,8 +11,10 @@ import logging
 import re
 
 import chat_store
+import conferente
 import contexto
 import providers
+import roteador
 import vault
 from providers.base import REASONING, ProviderError
 
@@ -544,8 +546,8 @@ def _tool_result_text(r: dict) -> tuple[str, bool]:
 
 def _add_usage(total: dict, usage: dict) -> None:
     for k, v in (usage or {}).items():
-        if isinstance(v, int):
-            total[k] = total.get(k, 0) + v
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            total[k] = round(total.get(k, 0) + v, 6)
 
 
 def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
@@ -557,8 +559,8 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     if len(message) > 20000:
         raise ValueError("Mensagem longa demais (máx. 20.000 caracteres).")
     mode = payload.get("mode") if payload.get("mode") in MODES else "rapido"
-    reasoning = payload.get("raciocinio") if payload.get("raciocinio") in REASONING else (
-        "longo" if mode == "avaliar" else "curto")
+    rota = roteador.decidir(message, mode, payload.get("raciocinio") if payload.get("raciocinio") in REASONING else None)
+    reasoning = rota["raciocinio"]
     pinned = payload.get("pinned_notes") if isinstance(payload.get("pinned_notes"), list) else []
     chat_id = payload.get("chat_id") or None
     vault_path = cfg["obsidian_vault_path"]
@@ -638,9 +640,18 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
         chat_store.rename_chat(chat["id"], auto_title)
         chat["title"] = auto_title
 
+    conf = None
+    if conferente.deve_conferir(cfg, reasoning, mode, ctx):
+        conf = conferente.conferir(cfg, clean, ctx, first.provider)
+        if conf:
+            _add_usage(usage, conf.pop("usage", {}))
+            if not conf["ok"]:
+                clean += conferente.aviso(conf)
+                if on_event:
+                    on_event({"type": "delta", "text": conferente.aviso(conf)})
     sources = ctx.citadas(clean)
-    meta = {"provider": first.provider, "reasoning": reasoning, "sources": sources,
-            "semantica": ctx.semantica, "usage": usage}
+    meta = {"provider": first.provider, "reasoning": reasoning, "rota": rota["motivo"], "sources": sources,
+            "semantica": ctx.semantica, "usage": usage, "conferente": conf}
     user_msg = chat_store.add_message(chat["id"], "user", message, mode)
     assistant = chat_store.add_message(chat["id"], "assistant", clean, mode, executed, first.model, meta=meta)
     return {
