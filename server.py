@@ -30,6 +30,7 @@ import brain
 import chat_store
 import config
 import groq_client
+import indice
 import providers
 import vault
 from providers.base import ProviderError
@@ -115,6 +116,7 @@ def health(cfg: dict) -> dict:
         "port": cfg["pegasus_port"],
         "groq_configured": bool(cfg["groq_api_key"]),
         "ai": providers.status(cfg),
+        "indice": indice.status(cfg),
         "vault_ok": vault.ensure_vault(cfg["obsidian_vault_path"]),
         "opencode_cli_ok": Path(cfg["opencode_cli_path"]).is_file(),
         "opencode_db_ok": opencode_db_ok(cfg),
@@ -688,6 +690,8 @@ def startup() -> None:
     cfg = config.load_config()
     if not vault.ensure_vault(cfg["obsidian_vault_path"]):
         log.warning("Vault indisponível em %s", cfg["obsidian_vault_path"])
+    else:
+        indice.sync_in_background(cfg)  # monta/atualiza o índice das notas sem atrasar a abertura
     if opencode_bridge is None:
         log.info("opencode_bridge ausente (%s): endpoints /api/opencode/* respondem 501.", _BRIDGE_ERROR)
     elif hasattr(opencode_bridge, "init"):

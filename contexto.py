@@ -1,0 +1,156 @@
+"""Pegasus — montador de contexto (Fase 1).
+
+Junta, para cada mensagem, só o que o modelo precisa: memória, índice do Vault, notas fixadas e as notas
+mais relevantes (busca por significado + palavra-chave). Cada pedaço leva:
+
+- uma **etiqueta de origem** (`N1`, `N2`...) que o modelo cita na resposta e o Python transforma na lista
+  de fontes da mensagem;
+- um **tipo** (memoria, indice, nota) e um **nível de privacidade** (docs/PRIVACIDADE.md), usado pelo
+  cliente de IA para recusar mandar um pedaço a um provedor que não pode recebê-lo.
+
+Camadas separadas: memória, Vault (e, nas próximas fases, perfil, projetos e biblioteca) entram em blocos
+distintos, para um não contaminar o outro.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass, field
+
+import indice
+import vault
+from providers.base import NIVEL_FORTE, max_nivel
+
+log = logging.getLogger("pegasus.contexto")
+
+CONTEXT_LIMIT = 16000
+NOTE_LIMIT = 4000
+RELEVANT_NOTES = 5
+CITATION_RE = re.compile(r"\[(N\d{1,3})\]")
+
+
+@dataclass
+class Peca:
+    id: str
+    tipo: str            # memoria | indice | nota
+    origem: str          # caminho da nota (ou MEMORIA.md)
+    titulo: str
+    texto: str
+    nivel: str = NIVEL_FORTE
+    motivo: str = ""     # fixada | relevante | avaliar
+
+
+@dataclass
+class Contexto:
+    texto: str
+    pecas: list = field(default_factory=list)
+    included: list = field(default_factory=list)  # caminhos das notas que entraram inteiras
+    pinned: list = field(default_factory=list)
+    semantica: bool = False
+
+    @property
+    def nivel(self) -> str:
+        return max_nivel(p.nivel for p in self.pecas)
+
+    def fontes(self) -> dict:
+        return {p.id: p for p in self.pecas if p.tipo == "nota"}
+
+    def citadas(self, resposta: str) -> list[dict]:
+        """Fontes que a resposta citou com [N1], [N2]..., na ordem da primeira citação."""
+        fontes, out, vistos = self.fontes(), [], set()
+        for m in CITATION_RE.finditer(resposta or ""):
+            p = fontes.get(m.group(1))
+            if p and p.id not in vistos:
+                vistos.add(p.id)
+                out.append({"id": p.id, "path": p.origem, "title": p.titulo, "tipo": p.tipo})
+        return out
+
+
+def _truncate(text: str, limit: int) -> str:
+    text = text or ""
+    return text if len(text) <= limit else text[:limit].rstrip() + "\n…(nota truncada)"
+
+
+def _relevantes(cfg: dict, message: str, exclude: set) -> tuple[list, bool]:
+    """Funde busca por significado e por palavra-chave (Reciprocal Rank Fusion)."""
+    vp = cfg["obsidian_vault_path"]
+    hits = indice.search(cfg, message, limit=12)
+    sem_paths = []
+    for h in hits:
+        if h["path"] not in sem_paths and h["path"] not in exclude:
+            sem_paths.append(h["path"])
+    kw = [n for n in vault.relevant_notes(vault_path=vp, query=message, limit=RELEVANT_NOTES * 2, exclude=exclude)]
+    scores, notes = {}, {}
+    for rank, path in enumerate(sem_paths):
+        scores[path] = scores.get(path, 0) + 1 / (60 + rank)
+    for rank, n in enumerate(kw):
+        scores[n["path"]] = scores.get(n["path"], 0) + 1 / (60 + rank)
+        notes[n["path"]] = n
+    ordered = sorted(scores, key=lambda p: scores[p], reverse=True)[:RELEVANT_NOTES]
+    out = []
+    for path in ordered:
+        if path not in notes:
+            try:
+                note = vault.read_note(vp, path)
+            except (ValueError, FileNotFoundError, OSError):
+                continue
+            notes[path] = {"path": note["path"], "title": note["title"], "content": note["content"]}
+        out.append(notes[path])
+    return out, bool(hits)
+
+
+def montar(cfg: dict, message: str, mode: str, pinned_notes=None) -> Contexto:
+    vp = cfg["obsidian_vault_path"]
+    vault.ensure_vault(vp)
+    index = vault.build_context_index(vp, max_chars=7000)
+    try:
+        memory = vault.read_memory(vp).strip()
+    except OSError as e:
+        log.warning("MEMORIA.md indisponível: %s", e)
+        memory = ""
+    pecas = [Peca("M", "memoria", vault.MEMORY_FILE, "Memória", memory), Peca("I", "indice", "", "Índice", index)]
+    parts = ["<memoria>", memory or "(vazia)", "</memoria>", "<vault>", "# Índice do Vault (todas as notas)", index]
+    used = sum(len(p) + 1 for p in parts)
+    ctx = Contexto(texto="", pecas=pecas)
+
+    def add_note(path, title, content, motivo, label):
+        nonlocal used
+        remaining = CONTEXT_LIMIT - used - 160
+        if remaining < 400:
+            return False
+        pid = f"N{sum(1 for p in ctx.pecas if p.tipo == 'nota') + 1}"
+        body = _truncate(content, min(NOTE_LIMIT, remaining))
+        block = f'\n<fonte id="{pid}" tipo="nota" caminho="{path}">\n## {label}: {path}\n{body}\n</fonte>\n'
+        parts.append(block)
+        used += len(block)
+        ctx.pecas.append(Peca(pid, "nota", path, title, body, motivo=motivo))
+        ctx.included.append(path)
+        return True
+
+    for rel in (pinned_notes or [])[:10]:
+        if not isinstance(rel, str):
+            continue
+        try:
+            note = vault.read_note(vp, rel)
+        except (ValueError, FileNotFoundError, OSError):
+            continue
+        if note["path"] in ctx.included:
+            continue
+        if add_note(note["path"], note["title"], note["content"], "fixada",
+                    "Nota fixada pelo usuário (conteúdo completo)"):
+            ctx.pinned.append(note["path"])
+
+    if mode == "avaliar":
+        candidates, motivo = vault.list_notes(vp, ["01-Inbox", "02-Ideias-Avaliadas"])[:8], "avaliar"
+    else:
+        candidates, ctx.semantica = _relevantes(cfg, message, set(ctx.included))
+        motivo = "relevante"
+    for n in candidates:
+        if n["path"] in ctx.included:
+            continue
+        if not add_note(n["path"], n["title"], n["content"], motivo, "Nota relevante (conteúdo completo)"):
+            break
+
+    parts.append("</vault>")
+    ctx.texto = "\n".join(parts)
+    return ctx

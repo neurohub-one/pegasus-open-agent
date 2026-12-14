@@ -78,6 +78,9 @@ RUN_MIGRATIONS = (
     ("chat_id", "TEXT"),
     ("reply_msg_id", "TEXT"),
 )
+MESSAGE_MIGRATIONS = (
+    ("meta_json", "TEXT"),  # Fase 1: provedor, raciocínio, fontes citadas, uso de tokens
+)
 CHAT_KINDS = ("chat", "opencode")
 CHAT_UPDATABLE = ("title", "kind", "pinned", "opencode_session_id", "opencode_agent", "opencode_run_id")
 
@@ -96,6 +99,7 @@ def init() -> None:
             conn.executescript(SCHEMA)
             _migrate(conn, "opencode_runs", RUN_MIGRATIONS)
             _migrate(conn, "chats", CHAT_MIGRATIONS)
+            _migrate(conn, "messages", MESSAGE_MIGRATIONS)
             conn.commit()
         finally:
             conn.close()
@@ -223,20 +227,27 @@ def _msg_dict(row) -> dict:
     }
     if row["model"]:
         msg["model"] = row["model"]
+    try:
+        meta = json.loads(row["meta_json"]) if "meta_json" in row.keys() and row["meta_json"] else None
+    except (ValueError, TypeError):
+        meta = None
+    if meta:
+        msg["meta"] = meta
     return msg
 
 
 def add_message(chat_id: str, role: str, content: str, mode: str = "rapido",
-                actions=None, model=None) -> dict:
+                actions=None, model=None, meta=None) -> dict:
     ts = now_ms()
     msg_id = new_id("msg")
     with _lock:
         conn = _connect()
         try:
             conn.execute(
-                "INSERT INTO messages (id, chat_id, role, content, mode, actions_json, model, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (msg_id, chat_id, role, content, mode, json.dumps(actions or [], ensure_ascii=False), model, ts),
+                "INSERT INTO messages (id, chat_id, role, content, mode, actions_json, model, created_at, meta_json) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (msg_id, chat_id, role, content, mode, json.dumps(actions or [], ensure_ascii=False), model, ts,
+                 json.dumps(meta, ensure_ascii=False) if meta else None),
             )
             conn.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (ts, chat_id))
             conn.commit()
@@ -246,6 +257,8 @@ def add_message(chat_id: str, role: str, content: str, mode: str = "rapido",
            "actions": actions or [], "created_at": ts}
     if model:
         msg["model"] = model
+    if meta:
+        msg["meta"] = meta
     return msg
 
 

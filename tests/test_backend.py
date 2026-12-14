@@ -51,7 +51,8 @@ class Base(unittest.TestCase):
         config.ensure_env()
         config.save_config({"obsidian_vault_path": str(VAULT), "opencode_db_path": str(DB),
                             "opencode_cli_path": str(TMP / "nope.exe"),
-                            "opencode_workdir": str(TMP)})  # workdir real: o teste 23 valida só a CLI
+                            "opencode_workdir": str(TMP),  # workdir real: o teste 23 valida só a CLI
+                            "busca_semantica": False})  # busca por significado: testada à parte (test_indice)
         sqlite3.connect(DB).execute("CREATE TABLE IF NOT EXISTS session_v2 (id TEXT)").connection.commit()
         server.startup()
         cls.httpd = server.create_server(port=0)

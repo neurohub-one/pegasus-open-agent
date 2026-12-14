@@ -45,6 +45,9 @@ DEFAULTS = {
     "gemini_modelo": "gemini-3.8-flash",
     # Decisão em aberto (docs/PRIVACIDADE.md): o Groq recebe a conversa se o modelo forte cair?
     "groq_reserva_conversa": "false",
+    # Busca por significado nas notas (índice local; o modelo é baixado uma vez para a pasta de dados).
+    "busca_semantica": "true",
+    "embeddings_modelo": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
     "pegasus_host": LOOPBACK,
     "pegasus_port": "4790",
     "obsidian_vault_path": str(_HOME / "Documents" / "Pegasus-Vault"),
@@ -237,6 +240,7 @@ def load_config() -> dict:
     if cfg["chat_provedor"] not in CHAT_PROVIDERS:
         cfg["chat_provedor"] = "auto"
     cfg["groq_reserva_conversa"] = _as_bool(raw["groq_reserva_conversa"])
+    cfg["busca_semantica"] = _as_bool(raw["busca_semantica"])
     cfg["pegasus_host"] = LOOPBACK  # bind exclusivo em loopback, independente do .env
     try:
         cfg["pegasus_port"] = int(str(raw["pegasus_port"]).strip())
@@ -276,7 +280,7 @@ def save_config(updates: dict) -> dict:
                 value = str(value).strip()
                 if value not in CHAT_PROVIDERS:
                     raise ValueError("Provedor de IA inválido.")
-            elif key == "groq_reserva_conversa":
+            elif key in ("groq_reserva_conversa", "busca_semantica"):
                 value = "true" if _as_bool(value) else "false"
             elif key == "groq_chat_model":
                 value = str(value).strip()

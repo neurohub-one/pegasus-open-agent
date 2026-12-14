@@ -15,7 +15,8 @@ from __future__ import annotations
 import logging
 
 from providers import claude, gemini, groq
-from providers.base import NIVEL_FORTE, ChatResult, ProviderError
+from providers.base import (NIVEIS, NIVEL_FORTE, NIVEL_LOCAL, NIVEL_PERFIL, NIVEL_PUBLICO, ChatResult,
+                            ProviderError)
 
 log = logging.getLogger("pegasus.ai")
 
@@ -56,6 +57,26 @@ def chat_chain(cfg: dict) -> list[str]:
     return strong
 
 
+def groq_pode_receber_conversa(cfg: dict) -> bool:
+    """O Groq só recebe conversa e notas por escolha da pessoa, ou quando não há modelo forte."""
+    if cfg.get("chat_provedor") == "groq" or cfg.get("groq_reserva_conversa"):
+        return True
+    return not any(PROVIDERS[n].is_configured(cfg) for n in STRONG)
+
+
+def nivel_maximo(cfg: dict, name: str) -> str:
+    """Nível mais protegido que o provedor pode receber."""
+    if PROVIDERS[name].NIVEL == NIVEL_FORTE:
+        return NIVEL_PERFIL
+    return NIVEL_FORTE if groq_pode_receber_conversa(cfg) else NIVEL_PUBLICO
+
+
+def pode_receber(cfg: dict, name: str, nivel: str) -> bool:
+    if nivel not in NIVEIS or nivel == NIVEL_LOCAL:
+        return False
+    return NIVEIS.index(nivel) <= NIVEIS.index(nivel_maximo(cfg, name))
+
+
 def model_for(cfg: dict, provider: str, role: str = "orquestrador") -> str | None:
     if provider == "claude":
         return cfg.get(ROLE_KEYS.get(role, "claude_modelo_orquestrador")) or None
@@ -71,14 +92,25 @@ def no_provider_error() -> ProviderError:
 
 def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: float = 0.3,
          reasoning: str = "curto", on_text=None, role: str = "orquestrador",
-         chain: list[str] | None = None) -> ChatResult:
+         chain: list[str] | None = None, nivel: str = NIVEL_FORTE) -> ChatResult:
     """Chama o primeiro provedor da cadeia; se falhar por motivo passageiro, tenta o próximo.
+
+    `nivel` é o nível de privacidade mais protegido do que vai no pedido (padrão: conversa = forte).
 
     Não troca de provedor depois que parte da resposta já apareceu na tela (streaming).
     """
     chain = chat_chain(cfg) if chain is None else chain
     if not chain:
         raise no_provider_error()
+    # Regra de privacidade aplicada no próprio cliente: provedor que não pode receber o nível do
+    # conteúdo sai da cadeia, mesmo que alguém o tenha posto lá.
+    allowed = [n for n in chain if pode_receber(cfg, n, nivel)]
+    if not allowed:
+        log.warning("Privacidade: conteúdo de nível %s recusado para %s.", nivel, ", ".join(chain))
+        raise ProviderError("Pela regra de privacidade, este conteúdo não pode ir para o provedor configurado "
+                            f"({', '.join(chain)}). Configure o Claude ou o Gemini.", status=400,
+                            code="privacidade_recusada", retryable=False)
+    chain = allowed
     emitted = []
 
     def tracked(piece):
