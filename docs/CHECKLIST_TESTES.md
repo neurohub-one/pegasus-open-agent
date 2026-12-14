@@ -40,7 +40,7 @@ Antes de considerar o MVP concluído, todos os itens abaixo devem passar sem err
 ---
 
 ## 5. Captura Híbrida & Matriz de Decisão no Obsidian
-- [ ] **Fluxo automático:** dizer *"Anota essa ideia: criar um micro-SaaS de agendamentos para barbearias"* cria arquivo real em `C:\Users\brmar\Documents\Pegasus-Vault\01-Inbox\YYYY-MM-DD-*.md` com frontmatter YAML válido e exibe chip clicável `✅ Salvo em ...`.
+- [ ] **Fluxo automático:** dizer *"Anota essa ideia: criar um micro-SaaS de agendamentos para barbearias"* cria arquivo real em `C:\Users\SEU_USUARIO\Documents\Pegasus-Vault\01-Inbox\YYYY-MM-DD-*.md` com frontmatter YAML válido e exibe chip clicável `✅ Salvo em ...`.
 - [ ] **Fluxo manual (1 clique):** clicar em `📥 Salvar na Inbox` em qualquer mensagem salva imediatamente em `01-Inbox/` sem duplicar/sobrescrever arquivos existentes.
 - [ ] **Visualizar e editar nota:** clicar em uma nota na barra lateral abre o Drawer Markdown, permite editar e salvar (`PUT /api/vault/note`) persistindo no disco.
 - [ ] **Matriz de Decisão:** em modo `⚖️ Avaliar & Decidir`, pedir para avaliar/comparar ideias da Inbox gera notas estruturadas em `02-Ideias-Avaliadas/` e/ou `03-Decisoes/` com tabela Markdown e **score calculado deterministicamente pelo Python** (`retorno*0.45 + velocidade*0.35 + (11-esforco)*0.20`).

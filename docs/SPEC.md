@@ -4,7 +4,7 @@
 **Pegasus** é um aplicativo desktop pessoal local para Windows, ultraleve em RAM e custo operacional **\$0**, com visual minimalista **Gemini Dark**. Ele atua como secretária pessoal de produtividade com quatro pilares:
 
 1. **Captura ultrarrápida (Texto + Voz PT-BR):** anotar ideias soltas em segundos via chat ou microfone (transcrição fiel com Groq Whisper).
-2. **Memória real persistente no Obsidian:** toda ideia, avaliação, decisão e SPEC vive em arquivos Markdown (`.md`) reais no Vault `C:\Users\brmar\Documents\Pegasus-Vault`. A IA sempre lê o índice e os arquivos reais do Vault — zero perda de memória entre dias e zero invenção de notas.
+2. **Memória real persistente no Obsidian:** toda ideia, avaliação, decisão e SPEC vive em arquivos Markdown (`.md`) reais no Vault `C:\Users\SEU_USUARIO\Documents\Pegasus-Vault`. A IA sempre lê o índice e os arquivos reais do Vault — zero perda de memória entre dias e zero invenção de notas.
 3. **Avaliação e Matriz de Decisão:** compara ideias salvas com critérios objetivos (**Retorno/Dinheiro × Velocidade × Esforço**) para indicar o que executar primeiro.
 4. **Ponte sob demanda com o OpenCode:** a partir de qualquer ideia/decisão, gera prévia de SPEC em `04-Projetos-OpenCode/`, permite confirmação em 1 clique (com escolha do agente, padrão `gerente`) e acompanha a execução ao vivo lendo o `opencode.db` em modo somente leitura.
 

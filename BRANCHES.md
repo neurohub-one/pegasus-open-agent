@@ -27,6 +27,29 @@ mais uma base compartilhada.
 5. Sempre que possível, coloque personalizações em configuração (`.env`, `config.py`)
    em vez de alterar a lógica. Isso diminui os conflitos nos merges.
 
+## Credenciais: só no `.env` local, nunca em branch nenhuma
+
+As chaves de API (Groq, Claude, NVIDIA etc.), os caminhos do seu computador e do seu Vault
+ficam **só no arquivo `.env` da sua máquina**. Isso vale para `main`, `lucas`, `marcos` e qualquer
+outra branch: o repositório é público e o que entra num commit fica público para sempre.
+
+- O repositório só tem o `.env.example`, com valores de exemplo (`gsk_coloque_sua_chave_aqui`,
+  `C:\Users\SEU_USUARIO\...`). Copie para `.env` e preencha na sua máquina.
+- Personalização por usuário que precise de valor secreto vai no `.env`, nunca no código.
+  Assim o merge da `main` na sua branch nunca mexe nas suas credenciais, e nada da sua branch
+  carrega credencial para a `main`.
+- O `.gitignore` bloqueia `.env`, `.env.*`, bancos (`*.db`), `data/`, `logs/`, Vault e arquivos de chave.
+- **Ative os hooks uma vez em cada clone** (eles barram commit com chave, `.env` ou caminho pessoal,
+  e barram push direto para a `main`):
+  ```bash
+  git config core.hooksPath .githooks
+  ```
+- No GitHub, o workflow **Segurança (credenciais)** roda em todo push e PR e falha se achar chave,
+  `.env` ou caminho pessoal, ou se alguém abrir PR de `lucas`/`marcos` para a `main`.
+- Para checar na mão: `python scripts/check_secrets.py --all`.
+- **Se uma chave vazar** (mesmo que por um minuto): revogue e gere outra no painel do provedor
+  imediatamente. Apagar o commit não basta, porque a chave já pode ter sido copiada.
+
 ## Regras para o assistente (Claude)
 
 Antes de qualquer alteração no código, o assistente deve:
@@ -38,3 +61,4 @@ Antes de qualquer alteração no código, o assistente deve:
 4. Personalizada: aplicar a alteração na branch do usuário escolhido.
 5. Nunca levar personalizações para a `main`.
 6. Responder sempre em português.
+7. Nunca colocar chaves, conteúdo do `.env`, caminhos pessoais ou dados de perfil em código, commit ou PR.

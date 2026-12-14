@@ -1,11 +1,41 @@
-# Segredos e ambiente local
+# ==============================================================================
+# Segredos e configuração local: NUNCA versionar.
+# Credenciais ficam só no .env local de cada pessoa (veja BRANCHES.md).
+# ==============================================================================
 .env
-.env.local
+.env.*
+!.env.example
+*.env
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+*.jks
+id_rsa*
+id_ed25519*
+credentials.json
+credential.json
+secrets/
+*.secret
 
-# Dados locais de conversas e logs do Pegasus
+# Dados locais do Pegasus (conversas, banco, logs, perfil)
 data/
 logs/
 *.log
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.bak
+*.tmp
+
+# Vault do Obsidian e configurações do app Obsidian (ficam fora do repositório)
+vault/
+Pegasus-Vault/
+.obsidian/
 
 # Python
 __pycache__/
@@ -13,8 +43,14 @@ __pycache__/
 *.pyo
 .venv/
 venv/
+.pytest_cache/
+
+# Editores
+.vscode/
+.idea/
 
 # Windows / OS
 Thumbs.db
 Desktop.ini
 *.lnk
+.DS_Store

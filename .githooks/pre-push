@@ -1,0 +1,22 @@
+#!/bin/sh
+# Pegasus: impede push direto para a main e confere segredos nos commits enviados.
+ROOT="$(git rev-parse --show-toplevel)"
+PY=""
+for c in python python3 py; do command -v "$c" >/dev/null 2>&1 && PY="$c" && break; done
+ZERO=0000000000000000000000000000000000000000
+while read local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main)
+      echo "pre-push: push direto para a main é proibido. Abra um Pull Request (veja BRANCHES.md)." >&2
+      exit 1 ;;
+  esac
+  [ "$local_sha" = "$ZERO" ] && continue
+  [ -z "$PY" ] && { echo "pre-push: Python não encontrado." >&2; exit 1; }
+  if [ "$remote_sha" = "$ZERO" ]; then
+    BASE="$(git merge-base "$local_sha" origin/main 2>/dev/null || git hash-object -t tree /dev/null)"
+  else
+    BASE="$remote_sha"
+  fi
+  "$PY" "$ROOT/scripts/check_secrets.py" --range "$BASE..$local_sha" || exit 1
+done
+exit 0

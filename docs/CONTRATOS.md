@@ -43,9 +43,9 @@ Retorna configurações atuais com a chave da Groq mascarada.
     "qwen/qwen3.8-27b",
     "llama-3.3-70b-versatile"
   ],
-  "vault_path": "C:\\Users\\brmar\\Documents\\Pegasus-Vault",
+  "vault_path": "C:\\Users\\SEU_USUARIO\\Documents\\Pegasus-Vault",
   "opencode_default_agent": "gerente",
-  "opencode_workdir": "C:\\Users\\brmar\\.gemini\\antigravity\\scratch",
+  "opencode_workdir": "C:\\Users\\SEU_USUARIO\\.gemini\\antigravity\\scratch",
   "auto_send_voice": false,
   "startup_enabled": false
 }
@@ -194,7 +194,7 @@ Retorna a árvore das 4 pastas canônicas + metadados extraídos do frontmatter 
 ```json
 {
   "ok": true,
-  "vault_path": "C:\\Users\\brmar\\Documents\\Pegasus-Vault",
+  "vault_path": "C:\\Users\\SEU_USUARIO\\Documents\\Pegasus-Vault",
   "folders": [
     {
       "name": "01-Inbox",
@@ -294,7 +294,7 @@ Salva o SPEC confirmado em `04-Projetos-OpenCode/` e dispara `opencode-cli.exe` 
   "title": "MVP Gerador de Propostas",
   "agent": "gerente",
   "spec_markdown": "# SPEC — ...",
-  "workdir": "C:\\Users\\brmar\\.gemini\\antigravity\\scratch",
+  "workdir": "C:\\Users\\SEU_USUARIO\\.gemini\\antigravity\\scratch",
   "source_notes": ["02-Ideias-Avaliadas/2026-12-13-gerador-propostas.md"]
 }
 ```
