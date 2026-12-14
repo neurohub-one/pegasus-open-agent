@@ -21,7 +21,20 @@ HOST = "127.0.0.1"
 PORT = 4790
 URL = f"http://{HOST}:{PORT}"
 HEALTH_URL = f"{URL}/api/health"
-LOG_PATH = ROOT / "data" / "launcher.log"
+
+
+def _data_dir() -> Path:
+    """Mesma pasta de dados do servidor (PEGASUS_DATA_DIR); fallback para app/data."""
+    try:
+        sys.path.insert(0, str(ROOT))
+        import config  # stdlib apenas
+        return config.DATA_DIR
+    except Exception:
+        return ROOT / "data"
+
+
+DATA_DIR = _data_dir()
+LOG_PATH = DATA_DIR / "launcher.log"
 IS_WINDOWS = os.name == "nt"
 CREATE_NO_WINDOW = 0x08000000
 CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -150,7 +163,7 @@ def main(argv: list) -> int:
             log("Backend não respondeu em 6s.")
             message_box(
                 "O Pegasus não conseguiu iniciar em 6 segundos.\n\n"
-                f"Verifique {ROOT / 'data' / 'pegasus.log'} e se a porta {PORT} está livre."
+                f"Verifique {DATA_DIR / 'pegasus.log'} e se a porta {PORT} está livre."
             )
             return 1
     if not daemon_only:

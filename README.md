@@ -14,7 +14,13 @@ Python 3.11 stdlib + HTML/CSS/JS vanilla. Zero `pip install`.
 ## Uso diário
 - Atalho `Pegasus.lnk` → sobe o backend invisível (se ainda não estiver rodando) e abre a janela do app.
 - "Iniciar com o Windows" em ⚙️ Configurações cria/remove o atalho em `shell:startup` (sobe só o backend).
-- Diagnóstico: `data\pegasus.log` e `data\launcher.log` (sem segredos).
+- Diagnóstico: `pegasus.log` e `launcher.log` na pasta de dados (sem segredos).
+- Backup: `python scripts\backup_pegasus.py backup` (detalhes em [docs/DADOS_E_BACKUP.md](docs/DADOS_E_BACKUP.md)).
+
+## Onde ficam os dados
+O banco de conversas e os logs ficam em `PEGASUS_DATA_DIR`, por padrão `%LOCALAPPDATA%\Pegasus`,
+fora do OneDrive (o OneDrive trava o SQLite ao sincronizar). Na primeira vez, o Pegasus copia o banco
+antigo de `app\data\` para lá, sem apagar o original. Veja [docs/DADOS_E_BACKUP.md](docs/DADOS_E_BACKUP.md).
 - Rodar manualmente com console: `python server.py` → http://127.0.0.1:4790
 
 ## Testes
