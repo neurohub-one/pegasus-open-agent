@@ -20,3 +20,6 @@ Python 3.11 stdlib + HTML/CSS/JS vanilla. Zero `pip install`.
 `python tests\test_backend.py` (Groq simulada; não precisa de chave).
 
 Especificação completa em `docs/`.
+
+## Branches
+`main` é a versão compartilhada; `lucas` e `marcos` são as versões personalizadas. Veja [BRANCHES.md](BRANCHES.md).
