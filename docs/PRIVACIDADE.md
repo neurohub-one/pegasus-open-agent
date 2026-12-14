@@ -1,0 +1,54 @@
+# Regra de privacidade do Pegasus
+
+Define o que pode sair do computador e para onde. Vale para todo código novo a partir da Fase 1:
+quem montar o contexto de uma chamada de IA (montador de contexto, roteador, Hyper Research)
+precisa respeitar estas classes.
+
+## Os três níveis
+
+| Nível | Pode ir para | Exemplos |
+|---|---|---|
+| **Local** | Nunca sai do computador | Chaves de API, `.env`, banco de conversas como arquivo, backups, diário do termômetro, caminhos do Windows |
+| **Modelo forte** | APIs pagas dos modelos fortes (Claude e Gemini), só o trecho necessário para a tarefa | Mensagem atual, histórico da conversa aberta, notas do Vault escolhidas pelo montador de contexto, `MEMORIA.md`, fichas da biblioteca, relatórios da Hyper Research |
+| **Público** | Também modelos gratuitos (Groq, NVIDIA) e buscadores (SearXNG) | Perguntas de pesquisa sem dado pessoal, páginas da web, resumos de fontes públicas |
+
+Regra de ouro: na dúvida, o dado sobe de nível (fica mais protegido), nunca desce.
+
+## Detalhes por tipo de dado
+
+### Nunca sai do computador
+- **Chaves de API e `.env`:** cada chave só vai para o próprio provedor, como autenticação. Nunca em prompt, log, nota, commit, PR ou backup fora do computador (veja [DADOS_E_BACKUP.md](DADOS_E_BACKUP.md)).
+- **Banco de conversas (`pegasus.db`) e backups:** ficam em `PEGASUS_DATA_DIR`, fora do OneDrive. Trechos de conversa podem ir ao modelo forte como contexto; o arquivo inteiro, não.
+- **Perfil e diário do termômetro (Fase 7):** ficam só no computador, fora do OneDrive. **Única exceção:** a leitura semanal pelo modelo forte para atualizar o retrato. Nunca vão para modelos gratuitos, buscadores, notas, decisões, SPECs ou documentação, e nunca mudam o placar da matriz.
+- **Caminhos pessoais** (`C:\Users\...`, pasta do Vault): não entram em prompt de modelo gratuito nem em nada que vá para o repositório.
+- **Repositório público:** nada de dado pessoal, chave, caminho pessoal ou conteúdo do `.env` em commit ou PR (veja [BRANCHES.md](../BRANCHES.md)).
+
+### Pode ir para o modelo forte (Claude, Gemini)
+- Só o necessário para a tarefa: o montador de contexto escolhe as notas, não manda o Vault inteiro.
+- Decisões, recomendações e o placar ficam com o modelo forte e com o Python (o placar é sempre calculado pelo Python).
+- Antes de ativar um provedor pago, conferir a política de dados dele (retenção e uso para treino) e registrar aqui.
+
+### Pode ir para modelos gratuitos e buscadores
+- Só conteúdo **público**: a subpergunta de pesquisa reescrita sem nomes, valores ou detalhes pessoais, e as páginas que a Hyper Research baixou.
+- O modelo forte escreve a instrução para o modelo gratuito já sem dados pessoais; o gratuito devolve fatos com fonte.
+- Notas do Vault, `MEMORIA.md`, conversas e perfil **não** vão para modelos gratuitos.
+
+## Situação atual (antes da Fase 1) e pontos em aberto
+
+Hoje o Groq é o motor principal, então ele recebe o que hoje vai para a IA: mensagens, notas do Vault
+usadas como contexto e o áudio da voz (Whisper). Isso muda na Fase 1, quando o Claude vira o motor principal.
+
+Pontos para o Lucas decidir (não alteram o plano, só a regra):
+
+1. **Groq como reserva do chat:** se o Claude cair, o Groq pode receber a conversa com o mesmo contexto?
+   Proposta: sim, para conversa comum; nunca com perfil.
+2. **Voz:** o áudio vai para o Groq Whisper (plano mantém). Proposta: aceitar e deixar a opção de Whisper
+   local para quem preferir, quando a voz for refeita (Fase 8).
+3. **Vault no OneDrive:** as notas já ficam na nuvem da Microsoft por escolha (leitura no celular).
+   O perfil e o banco ficam fora dele.
+
+## Como aplicar no código (a partir da Fase 1)
+- Cada pedaço de contexto leva uma etiqueta de origem (nota, livro, web, perfil) e um nível (local, forte, público).
+- O cliente de IA recusa mandar um pedaço de nível acima do permitido para o provedor escolhido.
+- Teste automatizado para essa recusa.
+- Logs nunca guardam chaves (já existe: `config.redact`) nem o texto do perfil.
