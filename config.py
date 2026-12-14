@@ -23,6 +23,8 @@ CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if IS_WIN
 AVAILABLE_MODELS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"]
 CHAT_PROVIDERS = ["auto", "claude", "gemini", "groq"]
 CONFERENTE_MODOS = ["auto", "sempre", "desligado"]
+PESQUISA_MODOS = ["auto", "desligado"]
+LEITORES = ["auto", "crawl4ai", "simples"]
 # Chaves de API: nunca aparecem em resposta, log, nota ou commit (só mascaradas).
 SECRET_KEYS = ("groq_api_key", "anthropic_api_key", "gemini_api_key")
 KEY_PREFIX = {"groq_api_key": "gsk_", "anthropic_api_key": "sk-ant-", "gemini_api_key": "AIza"}
@@ -54,6 +56,14 @@ DEFAULTS = {
     "gemini_preco_saida_usd": "0",
     # Conferente (controle de alucinação): auto, sempre ou desligado.
     "conferente": "auto",
+    # Fase 2: pesquisa na web (Hyper Research). Sem SEARXNG_URL respondendo, a ferramenta fica de fora.
+    "pesquisa": "auto",
+    "searxng_url": "http://127.0.0.1:8888",
+    "searxng_buscadores": "google,bing,duckduckgo,brave,startpage,mojeek",
+    "pesquisa_buscas_por_minuto": "15",
+    "pesquisa_cache_horas": "24",
+    "pesquisa_paginas_por_consulta": "3",
+    "pesquisa_leitor": "auto",
     "embeddings_modelo": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
     "pegasus_host": LOOPBACK,
     "pegasus_port": "4790",
@@ -248,6 +258,17 @@ def load_config() -> dict:
         cfg["chat_provedor"] = "auto"
     if cfg["conferente"] not in CONFERENTE_MODOS:
         cfg["conferente"] = "auto"
+    if cfg["pesquisa"] not in PESQUISA_MODOS:
+        cfg["pesquisa"] = "auto"
+    if cfg["pesquisa_leitor"] not in LEITORES:
+        cfg["pesquisa_leitor"] = "auto"
+    for k, padrao, minimo, maximo in (("pesquisa_buscas_por_minuto", 15, 1, 120),
+                                      ("pesquisa_cache_horas", 24, 0, 24 * 30),
+                                      ("pesquisa_paginas_por_consulta", 3, 1, 8)):
+        try:
+            cfg[k] = min(max(int(str(raw[k]).strip()), minimo), maximo)
+        except ValueError:
+            cfg[k] = padrao
     cfg["groq_reserva_conversa"] = _as_bool(raw["groq_reserva_conversa"])
     cfg["busca_semantica"] = _as_bool(raw["busca_semantica"])
     cfg["pegasus_host"] = LOOPBACK  # bind exclusivo em loopback, independente do .env
@@ -289,6 +310,14 @@ def save_config(updates: dict) -> dict:
                 value = str(value).strip()
                 if value not in CHAT_PROVIDERS:
                     raise ValueError("Provedor de IA inválido.")
+            elif key in ("pesquisa", "pesquisa_leitor"):
+                value = str(value).strip()
+                if value not in (PESQUISA_MODOS if key == "pesquisa" else LEITORES):
+                    raise ValueError("Opção de pesquisa inválida.")
+            elif key == "searxng_url":
+                value = str(value).strip().rstrip("/")
+                if not re.fullmatch(r"https?://[^\s/]+(/[^\s]*)?", value):
+                    raise ValueError("Endereço do SearXNG inválido (ex.: http://127.0.0.1:8888).")
             elif key == "conferente":
                 value = str(value).strip()
                 if value not in CONFERENTE_MODOS:
@@ -418,6 +447,8 @@ def public_config(cfg=None) -> dict:
         "limite_mensal_usd": cfg["limite_mensal_usd"],
         "conferente": cfg["conferente"],
         "conferente_modos": list(CONFERENTE_MODOS),
+        "pesquisa": cfg["pesquisa"],
+        "searxng_url": cfg["searxng_url"],
         "vault_path": cfg["obsidian_vault_path"],
         "opencode_default_agent": cfg["opencode_default_agent"],
         "opencode_workdir": cfg["opencode_workdir"],
