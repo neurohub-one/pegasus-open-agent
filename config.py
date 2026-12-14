@@ -10,8 +10,9 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent
 STATIC_DIR = ROOT_DIR / "static"
 SCRIPTS_DIR = ROOT_DIR / "scripts"
-DATA_DIR = Path(os.environ.get("PEGASUS_DATA_DIR") or (ROOT_DIR / "data"))
 ENV_PATH = Path(os.environ.get("PEGASUS_ENV_PATH") or (ROOT_DIR / ".env"))
+# Pasta antiga dos dados (dentro do app). Só é lida para migrar para DATA_DIR.
+LEGACY_DATA_DIR = ROOT_DIR / "data"
 ENV_EXAMPLE_PATH = ROOT_DIR / ".env.example"
 
 APP_NAME = "Pegasus"
@@ -75,6 +76,87 @@ def _read_env() -> dict:
         return _parse_env_text(ENV_PATH.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError):
         return {}
+
+
+# ------------------------------------------------------------ Pasta de dados (PEGASUS_DATA_DIR)
+
+def default_data_dir(environ=None, windows=None) -> Path:
+    """Padrão fora do OneDrive: %LOCALAPPDATA%\\Pegasus no Windows, ~/.local/share/pegasus nos outros."""
+    environ = os.environ if environ is None else environ
+    windows = IS_WINDOWS if windows is None else windows
+    if windows:
+        base = environ.get("LOCALAPPDATA") or str(_HOME / "AppData" / "Local")
+        return Path(base) / APP_NAME
+    base = environ.get("XDG_DATA_HOME") or str(_HOME / ".local" / "share")
+    return Path(base) / APP_NAME.lower()
+
+
+def _expand_path(value: str) -> Path:
+    return Path(os.path.expanduser(os.path.expandvars(value.strip())))
+
+
+def resolve_data_dir(environ=None, env_file_values=None, windows=None) -> Path:
+    """Ordem: variável de ambiente PEGASUS_DATA_DIR > PEGASUS_DATA_DIR no .env > padrão."""
+    environ = os.environ if environ is None else environ
+    from_env = (environ.get("PEGASUS_DATA_DIR") or "").strip()
+    if from_env:
+        return _expand_path(from_env)
+    values = _read_env() if env_file_values is None else env_file_values
+    from_file = (values.get("pegasus_data_dir") or "").strip()
+    if from_file:
+        return _expand_path(from_file)
+    return default_data_dir(environ, windows)
+
+
+def is_cloud_synced(path) -> bool:
+    """True se o caminho parece estar numa pasta sincronizada (OneDrive, Dropbox, Google Drive, iCloud)."""
+    s = str(path).lower().replace("\\", "/")
+    return any(m in s for m in ("onedrive", "dropbox", "google drive", "googledrive", "icloud"))
+
+
+DATA_DIR = resolve_data_dir()
+
+# Arquivos de dados conhecidos (banco SQLite e seus arquivos auxiliares).
+DB_FILENAME = "pegasus.db"
+
+
+def migrate_legacy_data(legacy_dir=None, data_dir=None) -> bool:
+    """Copia o banco da pasta antiga (app/data) para DATA_DIR uma única vez.
+
+    Usa a API de backup do SQLite (cópia consistente). Não apaga nada da pasta antiga.
+    Retorna True se copiou.
+    """
+    import sqlite3
+
+    legacy_dir = Path(legacy_dir or LEGACY_DATA_DIR)
+    data_dir = Path(data_dir or DATA_DIR)
+    src = legacy_dir / DB_FILENAME
+    dst = data_dir / DB_FILENAME
+    try:
+        if legacy_dir.resolve() == data_dir.resolve() or not src.is_file() or dst.exists():
+            return False
+    except OSError:
+        return False
+    data_dir.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(dst.name + ".migrando")
+    src_conn = sqlite3.connect(f"file:{src.as_posix()}?mode=ro", uri=True, timeout=10.0)
+    try:
+        dst_conn = sqlite3.connect(str(tmp))
+        try:
+            src_conn.backup(dst_conn)
+        finally:
+            dst_conn.close()
+    finally:
+        src_conn.close()
+    os.replace(tmp, dst)
+    try:
+        (legacy_dir / "LEIA-ME-DADOS-MOVIDOS.txt").write_text(
+            "O Pegasus agora guarda o banco de conversas em PEGASUS_DATA_DIR (fora do OneDrive).\n"
+            "Esta pasta foi copiada para lá e não é mais usada. Depois de conferir que está tudo certo,\n"
+            "você pode apagá-la.\n", encoding="utf-8")
+    except OSError:
+        pass
+    return True
 
 
 def _format_value(value) -> str:
@@ -258,4 +340,6 @@ def public_config(cfg=None) -> dict:
         "opencode_workdir": cfg["opencode_workdir"],
         "auto_send_voice": cfg["auto_send_voice"],
         "startup_enabled": is_startup_enabled(),
+        "data_dir": str(DATA_DIR),
+        "data_dir_cloud_synced": is_cloud_synced(DATA_DIR),
     }

@@ -54,3 +54,7 @@ Thumbs.db
 Desktop.ini
 *.lnk
 .DS_Store
+
+# Backups do Pegasus (podem conter o .env com chaves)
+pegasus-backup-*.zip
+backups/

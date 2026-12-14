@@ -27,7 +27,7 @@ Antes de considerar o MVP concluído, todos os itens abaixo devem passar sem err
 ## 3. Chat Rápido (Groq) e Memória Real do Vault
 - [ ] Enviar mensagem em modo `⚡ Rápido` retorna resposta coerente em PT-BR via `openai/gpt-oss-120b` (sem tags `<think>` vazando na tela e sem JSON `pegasus_action` visível).
 - [ ] Simular erro/indisponibilidade do modelo primário aciona automaticamente o fallback (`qwen/qwen3.8-27b`).
-- [ ] Reiniciar o app mantém todas as conversas anteriores na barra lateral (`data/pegasus.db`).
+- [ ] Reiniciar o app mantém todas as conversas anteriores na barra lateral (`pegasus.db` em `PEGASUS_DATA_DIR`, padrão `%LOCALAPPDATA%\Pegasus`).
 - [ ] Criar uma nota manualmente no Vault (simulando o Obsidian) e perguntar sobre ela no Pegasus confirma que a secretária lê o conteúdo real do disco sem alucinar.
 
 ---

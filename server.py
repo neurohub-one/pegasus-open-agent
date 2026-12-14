@@ -491,6 +491,18 @@ def create_server(host=None, port=None) -> PegasusServer:
 def startup() -> None:
     config.ensure_env()
     setup_logging()
+    log.info("Pasta de dados: %s", config.DATA_DIR)
+    if config.is_cloud_synced(config.DATA_DIR):
+        log.warning("PEGASUS_DATA_DIR está numa pasta sincronizada (ex.: OneDrive). "
+                    "O SQLite pode travar; prefira %s.", config.default_data_dir())
+    # Migração única de app/data para PEGASUS_DATA_DIR. Ignorada quando a variável de ambiente
+    # é definida explicitamente (testes e usos avançados), para nunca copiar dados reais para lá.
+    if not os.environ.get("PEGASUS_DATA_DIR"):
+        try:
+            if config.migrate_legacy_data():
+                log.info("Banco copiado de %s para %s.", config.LEGACY_DATA_DIR, config.DATA_DIR)
+        except Exception as e:
+            log.warning("Falha ao migrar o banco antigo (nada foi apagado): %s", e)
     chat_store.init()
     cfg = config.load_config()
     if not vault.ensure_vault(cfg["obsidian_vault_path"]):

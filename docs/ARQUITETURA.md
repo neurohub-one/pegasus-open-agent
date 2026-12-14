@@ -18,7 +18,7 @@
 ┌───────────────────────────────▼─────────────────────────────────────────┐
 │  Backend Python 3.11 Stdlib (pegasus/server.py — ThreadingTCPServer)    │
 │  ├── config.py          (.env local + configurações + startup Windows)  │
-│  ├── chat_store.py      (histórico local em data/pegasus.db)            │
+│  ├── chat_store.py      (histórico em PEGASUS_DATA_DIR/pegasus.db)     │
 │  ├── vault.py           (Obsidian Vault CRUD + Frontmatter + Índice)    │
 │  ├── groq_client.py     (Groq Chat + Fallback + Whisper multipart)      │
 │  ├── brain.py           (Prompt Secretária + Contexto + Action Parser)  │
@@ -51,7 +51,7 @@ pegasus/
 │   └── CHECKLIST_TESTES.md
 ├── server.py                    # Ponto de entrada HTTP (127.0.0.1:4790)
 ├── config.py                    # Leitura/escrita atômica de .env e caminhos
-├── chat_store.py                # Persistência de conversas em data/pegasus.db
+├── chat_store.py                # Persistência de conversas em PEGASUS_DATA_DIR/pegasus.db
 ├── vault.py                     # Operações seguras no Vault Obsidian + índice compacto
 ├── groq_client.py               # Cliente HTTP stdlib para Groq Chat & Whisper
 ├── brain.py                     # Orquestração da secretária, contexto e pegasus_action
@@ -63,10 +63,12 @@ pegasus/
 ├── scripts/
 │   ├── launch_pegasus.vbs       # Launcher silencioso (zero janela preta)
 │   ├── launch_pegasus.pyw       # Helper Python silencioso (single-instance + --app)
-│   └── install_shortcuts.ps1    # Cria atalho na Área de Trabalho e gerencia Startup
-└── data/                        # Criado automaticamente em runtime (gitignored)
+│   ├── install_shortcuts.ps1    # Cria atalho na Área de Trabalho e gerencia Startup
+│   └── backup_pegasus.py        # Backup e restauração (dados + .env)
+└── (fora do app) PEGASUS_DATA_DIR  # Padrão %LOCALAPPDATA%\Pegasus, fora do OneDrive
     ├── pegasus.db               # Histórico de chats e execuções disparadas
-    └── pegasus.log              # Log rotativo simples para diagnóstico (sem segredos)
+    ├── pegasus.log              # Log rotativo simples para diagnóstico (sem segredos)
+    └── backups/                 # Backups gerados por scripts/backup_pegasus.py
 ```
 
 ---
@@ -154,7 +156,7 @@ Execução em thread daemon dedicada:
 - `creationflags = subprocess.CREATE_NO_WINDOW` (0x08000000 no Windows — impede qualquer janela de console!).
 - `cwd = str(workdir)` (padrão `C:\Users\SEU_USUARIO\.gemini\antigravity\scratch`).
 - `stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace"`.
-- Salva registro da execução em `data/pegasus.db` (tabela `opencode_runs`: `id, title, agent, spec_path, session_id, status, started_at, finished_at, exit_code, output_tail`).
+- Salva registro da execução em `PEGASUS_DATA_DIR/pegasus.db` (tabela `opencode_runs`: `id, title, agent, spec_path, session_id, status, started_at, finished_at, exit_code, output_tail`).
 
 #### Monitoramento Read-Only do `opencode.db` (Esquema Real Verificado)
 Reutiliza exatamente o padrão provado da Hub Visual (`hub-agentes-opencode/server.py`):
@@ -179,7 +181,7 @@ Reutiliza exatamente o padrão provado da Hub Visual (`hub-agentes-opencode/serv
   - `status == "error"` → extrai `session_message.data.error`.
   - `>= 8` subagentes filhos → alerta de possível loop `dev`/`revisor`.
 
-### 4.5 `chat_store.py` — Histórico Local (`data/pegasus.db`)
+### 4.5 `chat_store.py` — Histórico Local (`PEGASUS_DATA_DIR/pegasus.db`)
 SQLite local dedicado ao Pegasus (separado do `opencode.db` e fora do Vault Obsidian):
 - Tabela `chats`: `id TEXT PRIMARY KEY, title TEXT, created_at INTEGER, updated_at INTEGER`
 - Tabela `messages`: `id TEXT PRIMARY KEY, chat_id TEXT, role TEXT, content TEXT, mode TEXT, actions_json TEXT, model TEXT, created_at INTEGER`

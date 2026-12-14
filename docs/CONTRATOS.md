@@ -12,6 +12,36 @@ Em caso de erro, o formato padrão é:
 { "ok": false, "error": "Mensagem clara em PT-BR" }
 ```
 
+### 1.0 Índice das rotas (28 no total)
+
+Conferido com `server.py`. Algumas rotas estão descritas na seção 4 (sessões contínuas do OpenCode).
+
+| Grupo | Qtd. | Rotas |
+|---|---|---|
+| Sistema | 5 | `GET /api/health`, `GET /api/config`, `POST /api/config`, `POST /api/config/test-groq`, `POST /api/system/open-vault-folder` |
+| Chat | 7 | `GET /api/chats`, `POST /api/chats`, `GET /api/chats/<id>`, `PATCH /api/chats/<id>`, `DELETE /api/chats/<id>`, `POST /api/chats/<id>/pin`, `POST /api/chat` |
+| Voz | 1 | `POST /api/transcribe` |
+| Vault | 8 | `GET /api/vault/tree`, `GET`/`POST`/`PUT`/`DELETE /api/vault/note`, `GET`/`PUT /api/vault/memory`, `POST /api/vault/quick-save` |
+| OpenCode | 7 | `GET /api/opencode/agents`, `POST /api/opencode/prepare-spec`, `POST /api/opencode/run`, `GET /api/opencode/status`, `POST /api/opencode/save-summary`, `POST /api/opencode/chat`, `GET /api/opencode/chat/<id>/live` |
+
+Quem citar "24 rotas" está usando a contagem antiga, de antes das sessões contínuas e da fixação de conversas. O número certo é **28**.
+
+### Agente padrão: dois modos, dois padrões
+
+| Onde | Padrão | Por quê |
+|---|---|---|
+| Modal de SPEC e `POST /api/opencode/run` | `OPENCODE_DEFAULT_AGENT` do `.env` (`gerente`) | Execução de um SPEC: o gerente orquestra os outros agentes |
+| Chat contínuo `POST /api/opencode/chat` (sem `agent` e sem preferência salva no navegador) | `pesquisador` (fixo no código) | Pesquisa segura, que não altera arquivos do Vault |
+
+Não é inconsistência: são modos diferentes. Mudar `OPENCODE_DEFAULT_AGENT` não muda o padrão do chat contínuo.
+
+### Pasta de trabalho do OpenCode (`OPENCODE_WORKDIR`)
+
+É o `cwd` em que o `opencode-cli` roda: serve só para tarefas de **código**, não é o Vault.
+Padrão no código (`config.py`) e no `.env.example`: `%USERPROFILE%\.gemini\antigravity\scratch`.
+Cada pessoa pode apontar para outra pasta no `.env` (por exemplo, uma pasta de projetos fora do Vault).
+Não use a pasta do Vault como `OPENCODE_WORKDIR`.
+
 ### 1.1 Saúde e Configuração
 
 #### `GET /api/health`
@@ -47,7 +77,9 @@ Retorna configurações atuais com a chave da Groq mascarada.
   "opencode_default_agent": "gerente",
   "opencode_workdir": "C:\\Users\\SEU_USUARIO\\.gemini\\antigravity\\scratch",
   "auto_send_voice": false,
-  "startup_enabled": false
+  "startup_enabled": false,
+  "data_dir": "C:\\Users\\SEU_USUARIO\\AppData\\Local\\Pegasus",
+  "data_dir_cloud_synced": false
 }
 ```
 
