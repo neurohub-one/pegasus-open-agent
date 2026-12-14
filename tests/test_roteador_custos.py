@@ -46,6 +46,9 @@ class TestRoteador(unittest.TestCase):
         self.assertEqual(d("x" * 700)["raciocinio"], "longo")
         self.assertEqual(d("decide por mim", forcar="curto"), {"raciocinio": "curto", "motivo": "escolhido na tela"})
         self.assertEqual(d("oi", forcar="longo")["raciocinio"], "longo")
+        # Perguntas casuais com "por que" ou "avalia" não pagam raciocínio longo (o botão cobre isso).
+        self.assertEqual(d("por que o céu é azul?")["raciocinio"], "curto")
+        self.assertEqual(d("avalia essa frase")["raciocinio"], "curto")
 
 
 class TestCustos(unittest.TestCase):
@@ -61,6 +64,9 @@ class TestCustos(unittest.TestCase):
         usage = {"input_tokens": 1_000_000, "output_tokens": 100_000, "cache_read_input_tokens": 500_000}
         # Opus 5.5: 500k sem cache x $4 + 500k de cache x $0,20 + 100k de saída x $20
         self.assertAlmostEqual(custos.custo(cfg, "claude", "claude-opus-5-5", usage), 2.0 + 0.1 + 2.0)
+        # Escrita no cache: 1,25x o preço de entrada.
+        escrita = {"input_tokens": 1_000_000, "output_tokens": 0, "cache_creation_input_tokens": 1_000_000}
+        self.assertAlmostEqual(custos.custo(cfg, "claude", "claude-opus-5-5", escrita), 5.0)
         self.assertEqual(custos.custo(cfg, "groq", "openai/gpt-oss-120b", usage), 0.0)
         self.assertEqual(custos.custo({**cfg, "gemini_preco_entrada_usd": "0.5", "gemini_preco_saida_usd": "3"},
                                       "gemini", "gemini-3.8-flash", {"input_tokens": 2_000_000, "output_tokens": 0}), 1.0)

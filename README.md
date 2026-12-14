@@ -29,7 +29,8 @@ As respostas citam as notas usadas com etiquetas como [N1], e a mensagem mostra 
 ## Custos da IA
 O Pegasus soma o gasto de cada resposta (tokens × preço, conta feita pelo Python) e mostra o total do mês
 em Configurações. Ao chegar no limite (`LIMITE_MENSAL_USD`, padrão US$ 10), ele para de usar os provedores
-pagos até o mês virar. O botão "Pensar mais" pede raciocínio longo para uma mensagem; perguntas de decisão e o
+pagos até o mês virar. O Gemini só entra nessa conta se você preencher `GEMINI_PRECO_ENTRADA_USD` e
+`GEMINI_PRECO_SAIDA_USD`; com preço 0 (padrão, cota gratuita) ele não é somado nem bloqueado. O botão "Pensar mais" pede raciocínio longo para uma mensagem; perguntas de decisão e o
 modo Avaliar já usam raciocínio longo sozinhos.
 
 ## Onde ficam os dados

@@ -11,8 +11,8 @@ import re
 import vault
 
 # Radicais que indicam decisão, comparação, estratégia ou assunto sério (dinheiro, saúde, contrato).
-LONGO = ("decid", "decis", "compar", "estrateg", "planej", "plano", "analis", "avali", "prioriz", "risco",
-         "invest", "dinheiro", "financ", "contrat", "saude", "juridic", "vale a pena", "por que", "porque",
+LONGO = ("decid", "decis", "compar", "estrateg", "planej", "plano", "analis", "prioriz", "risco",
+         "invest", "dinheiro", "financ", "contrat", "saude", "juridic", "vale a pena",
          "pros e contras", "melhor opcao", "qual escolher", "devo ")
 LONG_MESSAGE = 600
 
