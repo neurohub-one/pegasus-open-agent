@@ -34,6 +34,10 @@ EXPECTED_ROUTES = {
 }
 
 
+# Rotas novas da Fase 1.
+NEW_ROUTES = {("POST", "/api/chat/stream"), ("POST", "/api/config/test-provider")}
+
+
 class TestFastApiServer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -63,14 +67,17 @@ class TestFastApiServer(unittest.TestCase):
             if getattr(route, "path", "").startswith("/api/"):
                 for m in route.methods - {"HEAD"}:
                     routes.add((m, route.path))
-        self.assertEqual(routes, EXPECTED_ROUTES)
-        self.assertEqual(len(routes), 28)
+        self.assertEqual(len(EXPECTED_ROUTES), 28)
+        self.assertLessEqual(EXPECTED_ROUTES, routes)  # as 28 rotas antigas continuam
+        self.assertEqual(routes - EXPECTED_ROUTES, NEW_ROUTES)
 
     def test_barra_no_fim_e_head(self):
         s, body, h = self.req("GET", "/api/health/")
         self.assertEqual(s, 200)
         self.assertTrue(json.loads(body)["ok"])
         s, body, h = self.req("HEAD", "/")
+        self.assertEqual((s, body), (200, b""))
+        s, body, _ = self.req("HEAD", "/api/health")
         self.assertEqual((s, body), (200, b""))
         self.assertEqual(h["Cache-Control"], "no-store")
 

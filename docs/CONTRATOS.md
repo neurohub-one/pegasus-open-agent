@@ -12,19 +12,19 @@ Em caso de erro, o formato padrão é:
 { "ok": false, "error": "Mensagem clara em PT-BR" }
 ```
 
-### 1.0 Índice das rotas (28 no total)
+### 1.0 Índice das rotas (30 no total)
 
 Conferido com `server.py`. Algumas rotas estão descritas na seção 4 (sessões contínuas do OpenCode).
 
 | Grupo | Qtd. | Rotas |
 |---|---|---|
-| Sistema | 5 | `GET /api/health`, `GET /api/config`, `POST /api/config`, `POST /api/config/test-groq`, `POST /api/system/open-vault-folder` |
-| Chat | 7 | `GET /api/chats`, `POST /api/chats`, `GET /api/chats/<id>`, `PATCH /api/chats/<id>`, `DELETE /api/chats/<id>`, `POST /api/chats/<id>/pin`, `POST /api/chat` |
+| Sistema | 6 | `GET /api/health`, `GET /api/config`, `POST /api/config`, `POST /api/config/test-groq`, `POST /api/config/test-provider`, `POST /api/system/open-vault-folder` |
+| Chat | 8 | `GET /api/chats`, `POST /api/chats`, `GET /api/chats/<id>`, `PATCH /api/chats/<id>`, `DELETE /api/chats/<id>`, `POST /api/chats/<id>/pin`, `POST /api/chat`, `POST /api/chat/stream` |
 | Voz | 1 | `POST /api/transcribe` |
 | Vault | 8 | `GET /api/vault/tree`, `GET`/`POST`/`PUT`/`DELETE /api/vault/note`, `GET`/`PUT /api/vault/memory`, `POST /api/vault/quick-save` |
 | OpenCode | 7 | `GET /api/opencode/agents`, `POST /api/opencode/prepare-spec`, `POST /api/opencode/run`, `GET /api/opencode/status`, `POST /api/opencode/save-summary`, `POST /api/opencode/chat`, `GET /api/opencode/chat/<id>/live` |
 
-Quem citar "24 rotas" está usando a contagem antiga, de antes das sessões contínuas e da fixação de conversas. O número certo é **28**.
+Quem citar "24 rotas" está usando a contagem antiga, de antes das sessões contínuas e da fixação de conversas. Até a Fase 0 eram **28**; a Fase 1 somou `POST /api/chat/stream` e `POST /api/config/test-provider` (**30**).
 
 ### Agente padrão: dois modos, dois padrões
 
@@ -157,8 +157,23 @@ Retorna metadados e todas as mensagens da conversa.
 Remove conversa e suas mensagens do `pegasus.db` (NÃO apaga notas do Obsidian Vault).
 - **Response (`200`):** `{ "ok": true }`
 
+#### `POST /api/chat/stream` (Fase 1)
+Mesmo corpo do `POST /api/chat`, mais `"raciocinio": "curto" | "longo"` (opcional; padrão: curto no modo Rápido,
+longo no Avaliar). Responde em Server-Sent Events (`text/event-stream`), uma linha `data: {json}` por evento:
+- `{"type": "delta", "text": "..."}`: pedaço da resposta enquanto o modelo escreve (sem raciocínio interno);
+- `{"type": "actions", "actions": [...]}`: gravações feitas pelas ferramentas (mesmo formato de `actions`);
+- `{"type": "done", ...}`: a resposta final, igual à do `POST /api/chat` (a tela troca o texto parcial por ela);
+- `{"type": "error", "status": 400, "error": "..."}`: falha (o HTTP já respondeu 200 antes de começar).
+
+#### `POST /api/config/test-provider` (Fase 1)
+`{"provider": "claude" | "gemini" | "groq", "api_key"?: "..."}` → `{ok, message}` ou erro. Sem `api_key`, testa a
+chave já salva.
+
 #### `POST /api/chat`
-Envia mensagem para o Pegasus (Groq) com contexto real do Vault e executa ações híbridas de gravação no Obsidian.
+Envia mensagem para o Pegasus com contexto real do Vault e grava no Obsidian. Desde a Fase 1, o modelo é o
+primeiro da cadeia de provedores (Claude, Gemini; Groq conforme docs/PRIVACIDADE.md) e grava pelas ferramentas
+nativas `create_note`, `update_note` e `update_memory` (o bloco `pegasus_action` continua aceito como reserva).
+A resposta ganhou `provider`, `used_fallback`, `reasoning` e `usage` (tokens de entrada e saída).
 - **Request:**
 ```json
 {

@@ -335,15 +335,40 @@
         </div>
         <div class="modal-body">
           <div class="field">
+            <label for="set-provider">IA da conversa</label>
+            <select id="set-provider"></select>
+            <p class="field-hint" id="set-provider-hint"></p>
+          </div>
+          <div class="field">
+            <label for="set-claude-key">Claude API Key</label>
+            <div class="inline-row">
+              <input type="password" id="set-claude-key" placeholder="sk-ant-..." autocomplete="off" spellcheck="false">
+              <button type="button" class="btn" id="set-claude-test"><span data-icon="key"></span>Testar chave</button>
+            </div>
+            <p class="field-hint" id="set-claude-hint">Opcional. Fica só no .env local.</p>
+          </div>
+          <div class="field">
+            <label for="set-gemini-key">Gemini API Key</label>
+            <div class="inline-row">
+              <input type="password" id="set-gemini-key" placeholder="AIza..." autocomplete="off" spellcheck="false">
+              <button type="button" class="btn" id="set-gemini-test"><span data-icon="key"></span>Testar chave</button>
+            </div>
+            <p class="field-hint" id="set-gemini-hint">Opcional. Fica só no .env local.</p>
+          </div>
+          <label class="toggle-row">
+            <span><strong>Groq como reserva da conversa</strong><small>Se o Claude e o Gemini falharem, o Groq (gratuito) recebe a conversa e as notas. Desligado por padrão (veja docs/PRIVACIDADE.md).</small></span>
+            <input type="checkbox" id="set-groq-reserve" class="switch">
+          </label>
+          <div class="field">
             <label for="set-key">Groq API Key</label>
             <div class="inline-row">
               <input type="password" id="set-key" placeholder="gsk_..." autocomplete="off" spellcheck="false">
               <button type="button" class="btn" id="set-test"><span data-icon="key"></span>Testar chave</button>
             </div>
-            <p class="field-hint" id="set-key-hint">A chave fica só no arquivo .env local e nunca é exibida.</p>
+            <p class="field-hint" id="set-key-hint">A chave fica só no arquivo .env local e nunca é exibida. A voz (Whisper) usa sempre o Groq.</p>
           </div>
           <div class="field">
-            <label for="set-model">Modelo Rápido</label>
+            <label for="set-model">Modelo do Groq</label>
             <select id="set-model"></select>
             <p class="field-hint" id="set-fallback-hint"></p>
           </div>

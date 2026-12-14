@@ -638,6 +638,15 @@
     setStartup: $('#set-startup'),
     setVaultPath: $('#set-vault-path'),
     setOpenVault: $('#set-open-vault'),
+    setClaudeKey: $('#set-claude-key'),
+    setClaudeHint: $('#set-claude-hint'),
+    setClaudeTest: $('#set-claude-test'),
+    setGeminiKey: $('#set-gemini-key'),
+    setGeminiHint: $('#set-gemini-hint'),
+    setGeminiTest: $('#set-gemini-test'),
+    setProvider: $('#set-provider'),
+    setProviderHint: $('#set-provider-hint'),
+    setGroqReserve: $('#set-groq-reserve'),
     setError: $('#set-error'),
     setOk: $('#set-ok'),
     setSave: $('#set-save'),
@@ -791,19 +800,28 @@
     if (state.config) dom.vaultPathLabel.textContent = state.config.vault_path || 'Obsidian';
   }
 
-  function updateGroqStatus(configured) {
-    const ok = configured !== undefined ? configured : !!(state.config && state.config.groq_key_configured);
+  const PROVIDER_NAMES = { claude: 'Claude', gemini: 'Gemini', groq: 'Groq' };
+
+  function updateGroqStatus(ai) {
+    const info = ai || (state.config && state.config.ai) || { chain: [] };
+    const chain = info.chain || [];
+    const ok = chain.length > 0;
     dom.groqStatus.classList.toggle('warn', !ok);
     dom.groqStatusDot.className = `dot ${ok ? 'ok' : 'off'}`;
-    dom.groqStatusText.textContent = ok ? 'Conectado' : 'Configurar';
-    dom.groqStatus.title = ok ? `Chave Groq configurada (${state.config?.groq_key_masked || ''})` : 'Clique para configurar sua chave Groq';
+    dom.groqStatusText.textContent = ok ? (PROVIDER_NAMES[chain[0]] || 'Conectado') : 'Configurar';
+    dom.groqStatus.title = ok
+      ? `Conversa com ${chain.map((p) => PROVIDER_NAMES[p] || p).join(', depois ')}`
+      : 'Clique para configurar uma chave de IA (Claude, Gemini ou Groq)';
   }
 
   async function heartbeat() {
     try {
       const h = await api('GET', '/api/health');
-      if (state.config) state.config.groq_key_configured = !!h.groq_configured;
-      updateGroqStatus(!!h.groq_configured);
+      if (state.config) {
+        state.config.groq_key_configured = !!h.groq_configured;
+        if (h.ai) state.config.ai = h.ai;
+      }
+      updateGroqStatus(h.ai);
     } catch (_) { /* setOffline já tratado */ }
   }
 
@@ -1660,19 +1678,46 @@
     }
     closeMention();
 
+    let live = null;
     try {
-      const data = await api('POST', '/api/chat', {
+      // Streaming: o texto aparece enquanto o modelo escreve; o evento final traz a mensagem gravada.
+      let acc = '';
+      let frame = 0;
+      const paint = () => {
+        frame = 0;
+        if (!live) {
+          live = renderMessage({ role: 'assistant', content: acc, created_at: Date.now(), actions: [] });
+          live.classList.add('streaming');
+          typing.remove();
+          dom.messages.append(live);
+        } else {
+          // Atualiza só o texto (recriar o nó a cada pedaço reiniciaria a animação de entrada).
+          const md = live.querySelector('.md');
+          if (md) md.innerHTML = MD.render(acc);
+        }
+        scrollToBottom();
+      };
+      const data = await streamChat({
         chat_id: state.chatId,
         message: text,
         mode,
         pinned_notes: state.pinned.map((n) => n.path),
+      }, (piece) => {
+        acc += piece;
+        if (!frame) frame = requestAnimationFrame(paint);
       });
+      if (frame) cancelAnimationFrame(frame);
       typing.remove();
       state.chatId = data.chat_id;
       lsSet(LS.lastChat, state.chatId);
       if (data.user_message_id) userEl.dataset.id = data.user_message_id;
       setChatTitle(data.chat_title);
-      dom.messages.append(renderMessage(data.assistant_message));
+      const finalNode = renderMessage(data.assistant_message);
+      if (live) {
+        finalNode.classList.add('no-anim');  // já estava na tela: troca sem piscar
+        live.replaceWith(finalNode);
+      } else dom.messages.append(finalNode);
+      live = null;
       state.pinned = [];
       renderPinned();
       scrollToBottom();
@@ -1681,6 +1726,7 @@
       return data.assistant_message;
     } catch (e) {
       typing.remove();
+      if (live) live.remove();
       renderSendError(e, text, userEl, (t) => sendMessage(t, opts));
       return null;
     } finally {
@@ -1688,6 +1734,50 @@
       setThinking(false);
       updateSendState();
     }
+  }
+
+  // POST /api/chat/stream (Server-Sent Events): chama onDelta a cada pedaço e devolve o evento "done".
+  async function streamChat(body, onDelta) {
+    let res;
+    try {
+      res = await fetch('/api/chat/stream', {
+        method: 'POST', cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    } catch (_) {
+      setOffline(true);
+      throw new ApiError('Servidor do Pegasus indisponível. Ele está rodando?', 0, 'offline');
+    }
+    setOffline(false);
+    if (!res.ok || !res.body) {
+      let data = null;
+      try { data = await res.json(); } catch (_) { data = null; }
+      throw new ApiError((data && data.error) || `Erro HTTP ${res.status}`, res.status, data && data.code);
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    let done = null;
+    for (;;) {
+      const { value, done: end } = await reader.read();
+      if (value) buf += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf('\n\n')) >= 0) {
+        const chunk = buf.slice(0, idx);
+        buf = buf.slice(idx + 2);
+        const line = chunk.split('\n').find((l) => l.startsWith('data: '));
+        if (!line) continue;
+        let ev;
+        try { ev = JSON.parse(line.slice(6)); } catch (_) { continue; }
+        if (ev.type === 'delta') onDelta(ev.text || '');
+        else if (ev.type === 'done') done = ev;
+        else if (ev.type === 'error') throw new ApiError(ev.error || 'Falha na resposta.', ev.status || 500, ev.code);
+      }
+      if (end) break;
+    }
+    if (!done) throw new ApiError('A resposta foi interrompida. Tente de novo.', 0, 'stream_cut');
+    return done;
   }
 
   function handleQuickChip(kind) {
@@ -3075,6 +3165,26 @@
       dom.setModel.append(opt);
     }
     dom.setFallbackHint.textContent = cfg.groq_fallback_model ? `Fallback automático: ${cfg.groq_fallback_model} · Voz: ${cfg.groq_whisper_model || 'whisper-large-v3-turbo'}` : '';
+    for (const [input, hint, ok, masked, placeholder] of [
+      [dom.setClaudeKey, dom.setClaudeHint, cfg.claude_key_configured, cfg.claude_key_masked, 'sk-ant-... (opcional)'],
+      [dom.setGeminiKey, dom.setGeminiHint, cfg.gemini_key_configured, cfg.gemini_key_masked, 'AIza... (opcional)'],
+    ]) {
+      input.value = '';
+      input.placeholder = ok ? masked : placeholder;
+      hint.textContent = ok ? `Chave atual: ${masked}. Deixe em branco para manter.` : 'Nenhuma chave configurada.';
+    }
+    dom.setProvider.replaceChildren();
+    const labels = { auto: 'Automático (Claude, senão Gemini, senão Groq)', claude: 'Claude', gemini: 'Gemini', groq: 'Groq' };
+    for (const p of cfg.chat_providers || ['auto']) {
+      const opt = el('option', { value: p, text: labels[p] || p });
+      if (p === cfg.chat_provedor) opt.selected = true;
+      dom.setProvider.append(opt);
+    }
+    const chain = (cfg.ai && cfg.ai.chain) || [];
+    dom.setProviderHint.textContent = chain.length
+      ? `Agora a conversa usa: ${chain.map((p) => PROVIDER_NAMES[p] || p).join(' → ')}.`
+      : 'Nenhuma chave de IA configurada ainda.';
+    dom.setGroqReserve.checked = !!cfg.groq_reserva_conversa;
     dom.setAutosend.checked = !!cfg.auto_send_voice;
     dom.setStartup.checked = !!cfg.startup_enabled;
     dom.setVaultPath.textContent = cfg.vault_path || '';
@@ -3098,19 +3208,41 @@
     }
   }
 
+  async function testProvider(provider, input, btn) {
+    setSettingsMessage('', '');
+    setBtnLoading(btn, true);
+    try {
+      const key = input.value.trim();
+      const data = await api('POST', '/api/config/test-provider', key ? { provider, api_key: key } : { provider });
+      setSettingsMessage('ok', data.message || 'Chave válida.');
+    } catch (e) {
+      setSettingsMessage('error', e.message);
+    } finally {
+      setBtnLoading(btn, false);
+    }
+  }
+
   async function saveSettings() {
     setSettingsMessage('', '');
     const body = {
       groq_chat_model: dom.setModel.value,
       auto_send_voice: dom.setAutosend.checked,
       startup_enabled: dom.setStartup.checked,
+      chat_provedor: dom.setProvider.value || 'auto',
+      groq_reserva_conversa: dom.setGroqReserve.checked,
     };
     const key = dom.setKey.value.trim();
     if (key) body.groq_api_key = key;
+    const claudeKey = dom.setClaudeKey.value.trim();
+    if (claudeKey) body.anthropic_api_key = claudeKey;
+    const geminiKey = dom.setGeminiKey.value.trim();
+    if (geminiKey) body.gemini_api_key = geminiKey;
     setBtnLoading(dom.setSave, true);
     try {
       state.config = await api('POST', '/api/config', body);
       dom.setKey.value = '';
+      dom.setClaudeKey.value = '';
+      dom.setGeminiKey.value = '';
       updateGroqStatus();
       closeModal(dom.settingsModal);
       toast('Configurações salvas.', 'ok');
@@ -3243,6 +3375,8 @@
     dom.ocSaveSummary.addEventListener('click', saveSummary);
 
     dom.setTest.addEventListener('click', testGroq);
+    dom.setClaudeTest.addEventListener('click', () => testProvider('claude', dom.setClaudeKey, dom.setClaudeTest));
+    dom.setGeminiTest.addEventListener('click', () => testProvider('gemini', dom.setGeminiKey, dom.setGeminiTest));
     dom.setSave.addEventListener('click', saveSettings);
     dom.setOpenVault.addEventListener('click', openVaultFolder);
     dom.setKey.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); saveSettings(); } });

@@ -20,7 +20,7 @@
 │  ├── config.py          (.env local + configurações + startup Windows)  │
 │  ├── chat_store.py      (histórico em PEGASUS_DATA_DIR/pegasus.db)     │
 │  ├── vault.py           (Obsidian Vault CRUD + Frontmatter + Índice)    │
-│  ├── groq_client.py     (Groq Chat + Fallback + Whisper multipart)      │
+│  ├── providers/         (Claude, Gemini, Groq: streaming + ferramentas)  │
 │  ├── brain.py           (Prompt Secretária + Contexto + Action Parser)  │
 │  └── opencode_bridge.py (Subprocess CLI silencioso + DB read-only)      │
 └───────┬──────────────────────────┬──────────────────────────┬───────────┘
@@ -53,7 +53,8 @@ pegasus/
 ├── config.py                    # Leitura/escrita atômica de .env e caminhos
 ├── chat_store.py                # Persistência de conversas em PEGASUS_DATA_DIR/pegasus.db
 ├── vault.py                     # Operações seguras no Vault Obsidian + índice compacto
-├── groq_client.py               # Cliente HTTP stdlib para Groq Chat & Whisper
+├── providers/                   # Fase 1: Claude, Gemini e Groq (streaming, ferramentas nativas, reserva)
+├── groq_client.py               # Atalho de compatibilidade para providers/groq.py
 ├── brain.py                     # Orquestração da secretária, contexto e pegasus_action
 ├── opencode_bridge.py           # Disparo CLI silencioso + leitura read-only opencode.db
 ├── static/
@@ -121,7 +122,7 @@ Todos os caminhos abaixo foram auditados diretamente nesta máquina:
     2. Até 5 notas mais relevantes por correspondência de palavras-chave com a mensagem do usuário (ou até 8 notas de `01-Inbox` + `02-Ideias-Avaliadas` quando o modo for `avaliar`).
   - Limite rígido de contexto de Vault injetado: `~16.000 caracteres` (~4.000 tokens), mantendo a Groq ultrarrápida (<1,5s) e longe de qualquer limite de rate-limit.
 
-### 4.3 `groq_client.py` — Chat Completions & Whisper (100% Stdlib)
+### 4.3 `providers/groq.py` (antigo `groq_client.py`) — Chat Completions & Whisper
 - **Chat Completions:** `POST https://api.groq.com/openai/v1/chat/completions`
   - Headers: `Authorization: Bearer <GROQ_API_KEY>`, `Content-Type: application/json`, `User-Agent: Pegasus/1.0` (evita bloqueios de User-Agent padrão do `urllib`!).
   - Timeout: `35s`.

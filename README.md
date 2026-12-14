@@ -10,7 +10,8 @@ Python 3.11 + FastAPI/Uvicorn (versões travadas no `uv.lock`) + HTML/CSS/JS van
 3. Copie `.env.example` para `.env` (ou apenas abra o app: ele cria o `.env` sozinho) e confira os caminhos.
 4. Crie o atalho da Área de Trabalho:
    `powershell -ExecutionPolicy Bypass -File scripts\install_shortcuts.ps1`
-5. Abra o **Pegasus** pelo atalho e cole sua chave Groq em ⚙️ Configurações.
+5. Abra o **Pegasus** pelo atalho e cole suas chaves em ⚙️ Configurações: Claude e/ou Gemini (modelos fortes,
+   que conversam com o Vault) e Groq (voz e reserva). Todas opcionais; sem modelo forte, o Groq conversa.
 
 ## Uso diário
 - Atalho `Pegasus.lnk` → sobe o backend invisível (se ainda não estiver rodando) e abre a janela do app.

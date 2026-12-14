@@ -849,3 +849,6 @@ svg.ic { width: 16px; height: 16px; flex-shrink: 0; display: block; }
   .print-sheet .md code { font-family: Consolas, monospace; font-size: 9.5pt; border: 0 !important; }
   .print-sheet .md .code-head, .print-sheet .md button { display: none !important; }
 }
+
+/* Fase 1: mensagem em streaming trocada pela versão final sem repetir a animação */
+.msg.no-anim { animation: none; }

@@ -42,10 +42,24 @@ Pontos para o Lucas decidir (não alteram o plano, só a regra):
 
 1. **Groq como reserva do chat:** se o Claude cair, o Groq pode receber a conversa com o mesmo contexto?
    Proposta: sim, para conversa comum; nunca com perfil.
+   **Fase 1:** virou a opção `GROQ_RESERVA_CONVERSA` (Configurações > "Groq como reserva da conversa"),
+   **desligada por padrão** até o Lucas decidir. Desligada, se o Claude e o Gemini falharem, o erro aparece
+   na tela e nada vai para o Groq.
 2. **Voz:** o áudio vai para o Groq Whisper (plano mantém). Proposta: aceitar e deixar a opção de Whisper
    local para quem preferir, quando a voz for refeita (Fase 8).
 3. **Vault no OneDrive:** as notas já ficam na nuvem da Microsoft por escolha (leitura no celular).
    O perfil e o banco ficam fora dele.
+
+## Quem recebe a conversa (Fase 1, `providers/__init__.py`)
+
+| Situação | Quem conversa com o Vault |
+|---|---|
+| Chave do Claude e/ou do Gemini configurada | Claude, depois Gemini (ou a ordem escolhida em `CHAT_PROVEDOR`) |
+| Modelo forte falhou | O outro modelo forte; o Groq só com `GROQ_RESERVA_CONVERSA=true` |
+| Nenhuma chave de modelo forte | Groq, como era antes da Fase 1 |
+| `CHAT_PROVEDOR=groq` | Groq, por escolha explícita da pessoa |
+
+A voz continua indo para o Groq Whisper (ponto 2 acima).
 
 ## Como aplicar no código (a partir da Fase 1)
 - Cada pedaço de contexto leva uma etiqueta de origem (nota, livro, web, perfil) e um nível (local, forte, público).

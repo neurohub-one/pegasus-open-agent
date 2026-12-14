@@ -90,7 +90,17 @@ def pythonw_path() -> str:
     return sys.executable
 
 
+VENV_HINT = ("Ambiente do Pegasus não encontrado (.venv). Desde a Fase 1 o servidor usa FastAPI: "
+             "abra um terminal na pasta do app e rode `uv sync` uma vez.")
+
+
+def venv_ok() -> bool:
+    return (ROOT / ".venv" / "Scripts" / "pythonw.exe").is_file() or (ROOT / ".venv" / "bin" / "python").is_file()
+
+
 def start_server() -> None:
+    if not venv_ok():
+        log(VENV_HINT)
     cmd = [pythonw_path(), str(ROOT / "server.py")]
     kwargs = {
         "cwd": str(ROOT),
@@ -164,6 +174,9 @@ def main(argv: list) -> int:
         start_server()
         if not wait_healthy(6.0):
             log("Backend não respondeu em 6s.")
+            if not venv_ok():
+                message_box("O Pegasus não conseguiu iniciar.\n\n" + VENV_HINT)
+                return 1
             message_box(
                 "O Pegasus não conseguiu iniciar em 6 segundos.\n\n"
                 f"Verifique {DATA_DIR / 'pegasus.log'} e se a porta {PORT} está livre."
