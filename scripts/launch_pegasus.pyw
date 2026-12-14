@@ -77,6 +77,9 @@ def is_healthy(timeout: float = 0.8) -> bool:
 def pythonw_path() -> str:
     exe = Path(sys.executable)
     candidates = [
+        # Ambiente criado por `uv sync` (a partir da Fase 1 o servidor usa FastAPI e Uvicorn).
+        ROOT / ".venv" / "Scripts" / "pythonw.exe",
+        ROOT / ".venv" / "bin" / "python",
         exe.with_name("pythonw.exe"),
         exe,
         Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Python" / "Python311" / "pythonw.exe",

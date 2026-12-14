@@ -1,12 +1,15 @@
-# Pegasus: metadados para uv/pytest. O app continua sem dependências externas
-# (só biblioteca padrão) até a Fase 1. pytest é opcional, só para desenvolvimento:
-# os testes rodam também com `python -m unittest discover -s tests -v`.
+# Pegasus: dependências do app. A partir da Fase 1 o Pegasus usa bibliotecas prontas, com as versões
+# travadas no `uv.lock`. Instalação (1 comando): `uv sync`. Rodar: `uv run python server.py`.
+# Testes: `uv run python -m unittest discover -s tests -v` (ou `uv run pytest`).
 [project]
 name = "pegasus"
-version = "0.1.0"
+version = "0.2.0"
 description = "Secretária pessoal local: anota, avalia e decide ideias."
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "fastapi>=0.168,<0.169",
+    "uvicorn>=0.56,<0.57",
+]
 
 [dependency-groups]
 dev = ["pytest>=8"]

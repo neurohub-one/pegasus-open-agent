@@ -1,20 +1,30 @@
-"""Pegasus — servidor HTTP local (127.0.0.1:4790), 100% stdlib. Ponto de entrada: python server.py"""
+"""Pegasus — servidor HTTP local (127.0.0.1:4790) com FastAPI + Uvicorn. Ponto de entrada: python server.py
+
+Fase 1: o `http.server` feito à mão foi trocado pelo FastAPI, mantendo as mesmas 28 rotas, os mesmos
+formatos de resposta ({"ok": false, "error": ...}), a checagem de Host/Origin e os limites de corpo.
+"""
 from __future__ import annotations
 
-import http.server
+import asyncio
 import json
 import logging
 import logging.handlers
 import mimetypes
 import os
 import re
-import socketserver
+import socket
 import sqlite3
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlsplit
+
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.routing import APIRoute
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse, Response
 
 import brain
 import chat_store
@@ -108,384 +118,487 @@ def health(cfg: dict) -> dict:
     }
 
 
-# ------------------------------------------------------------------ handler
+# ------------------------------------------------------------------ respostas
 
-class Handler(http.server.BaseHTTPRequestHandler):
-    server_version = "Pegasus/1.0"
-    sys_version = ""
-    protocol_version = "HTTP/1.1"
+SECURITY_HEADERS = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+}
 
-    def log_message(self, fmt, *args):  # pythonw não tem stderr
-        log.debug("%s - %s", self.address_string(), fmt % args)
 
-    # -------------------------------------------------- utilidades de resposta
+def json_response(status: int, data: dict) -> Response:
+    body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+    return Response(body, status_code=status, media_type="application/json; charset=utf-8")
 
-    def _send(self, status: int, body: bytes, content_type: str, extra_headers=None):
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
-        if self.close_connection:
-            self.send_header("Connection", "close")
-        for k, v in (extra_headers or {}).items():
-            self.send_header(k, v)
-        self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(body)
 
-    def send_json(self, status: int, data: dict):
-        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
-        self._send(status, body, "application/json; charset=utf-8")
+def error_response(status: int, message: str, **extra) -> Response:
+    payload = {"ok": False, "error": config.redact(message)}
+    payload.update(extra)
+    return json_response(status, payload)
 
-    def send_error_json(self, status: int, message: str, **extra):
-        payload = {"ok": False, "error": config.redact(message)}
-        payload.update(extra)
-        self.send_json(status, payload)
 
-    # -------------------------------------------------- segurança de origem
+# ------------------------------------------------------------------ segurança de origem
 
-    def _allowed_hosts(self):
-        port = self.server.server_address[1]
-        return {f"127.0.0.1:{port}", f"localhost:{port}"}
+def _allowed_hosts(request: Request) -> set[str]:
+    port = (request.scope.get("server") or ("", 0))[1]
+    return {f"127.0.0.1:{port}", f"localhost:{port}"}
 
-    def _check_origin(self) -> None:
-        host = (self.headers.get("Host") or "").strip().lower()
-        if host not in self._allowed_hosts():
-            raise HttpError(403, "Host não permitido.")
-        if self.command in ("GET", "HEAD"):
-            return
-        origin = (self.headers.get("Origin") or "").strip().lower()
-        if origin and origin not in {f"http://{h}" for h in self._allowed_hosts()}:
-            raise HttpError(403, "Origem não permitida.")
 
-    # -------------------------------------------------- leitura do corpo
+def check_origin(request: Request) -> None:
+    allowed = _allowed_hosts(request)
+    host = (request.headers.get("host") or "").strip().lower()
+    if host not in allowed:
+        raise HttpError(403, "Host não permitido.")
+    if request.method in ("GET", "HEAD"):
+        return
+    origin = (request.headers.get("origin") or "").strip().lower()
+    if origin and origin not in {f"http://{h}" for h in allowed}:
+        raise HttpError(403, "Origem não permitida.")
 
-    def _read_body(self, limit: int) -> bytes:
-        if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
-            raise HttpError(411, "Envie o corpo com Content-Length.")
-        try:
-            length = int(self.headers.get("Content-Length") or 0)
-        except ValueError:
-            raise HttpError(400, "Content-Length inválido.")
-        if length < 0:
-            raise HttpError(400, "Content-Length inválido.")
-        if length > limit:
-            self.close_connection = True
+
+# ------------------------------------------------------------------ leitura do corpo
+
+async def read_body(request: Request, limit: int) -> bytes:
+    if "chunked" in (request.headers.get("transfer-encoding") or "").lower():
+        raise HttpError(411, "Envie o corpo com Content-Length.")
+    try:
+        length = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        raise HttpError(400, "Content-Length inválido.")
+    if length < 0:
+        raise HttpError(400, "Content-Length inválido.")
+    if length > limit:
+        raise HttpError(413, "Conteúdo grande demais.")
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > limit:
             raise HttpError(413, "Conteúdo grande demais.")
-        data = b""
-        while len(data) < length:
-            chunk = self.rfile.read(length - len(data))
-            if not chunk:
-                break
-            data += chunk
-        return data
+    return bytes(data)
 
-    def _json_body(self) -> dict:
-        raw = self._read_body(MAX_JSON_BYTES)
-        if not raw.strip():
-            return {}
-        try:
-            data = json.loads(raw.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
-            raise HttpError(400, "JSON inválido no corpo da requisição.")
-        if not isinstance(data, dict):
-            raise HttpError(400, "O corpo deve ser um objeto JSON.")
-        return data
 
-    # -------------------------------------------------- despacho
+async def json_body(request: Request) -> dict:
+    raw = await read_body(request, MAX_JSON_BYTES)
+    if not raw.strip():
+        return {}
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise HttpError(400, "JSON inválido no corpo da requisição.")
+    if not isinstance(data, dict):
+        raise HttpError(400, "O corpo deve ser um objeto JSON.")
+    return data
 
-    def do_GET(self):
-        self._dispatch("GET")
 
-    def do_HEAD(self):
-        self._dispatch("GET")
+def _query(request: Request) -> dict:
+    return {k: v for k, v in request.query_params.items()}
 
-    def do_POST(self):
-        self._dispatch("POST")
 
-    def do_PUT(self):
-        self._dispatch("PUT")
+async def call(fn, *args, **kwargs):
+    """Roda código bloqueante (disco, SQLite, Groq, OpenCode) fora do loop de eventos."""
+    return await run_in_threadpool(fn, *args, **kwargs)
 
-    def do_DELETE(self):
-        self._dispatch("DELETE")
 
-    def do_PATCH(self):
-        self._dispatch("PATCH")
+# ------------------------------------------------------------------ rota com tratamento de erros
 
-    def do_OPTIONS(self):
-        self.send_error_json(405, "Método não permitido.")
+class PegasusRoute(APIRoute):
+    """Toda rota passa por aqui: checa Host/Origin, converte exceções no JSON de erro do Pegasus
+    (mesmo mapeamento do servidor antigo) e põe os cabeçalhos de segurança."""
 
-    def _dispatch(self, method: str):
-        started = time.perf_counter()
-        try:
-            self._check_origin()
-            parts = urlsplit(self.path)
-            path = unquote(parts.path)
-            query = {k: v[0] for k, v in parse_qs(parts.query, keep_blank_values=True).items()}
-            if path.startswith("/api/"):
-                self._route_api(method, path.rstrip("/") or "/", query)
-            elif method == "GET":
-                self._serve_static(path)
-            else:
-                raise HttpError(405, "Método não permitido.")
-        except HttpError as e:
-            self._safe_error(e.status, e.message, **e.extra)
-        except groq_client.GroqError as e:
-            log.warning("Groq: %s (%s)", e.message, e.code)
-            self._safe_error(e.status, e.message, code=e.code)
-        except KeyError:
-            log.error("Erro interno em %s %s\n%s", method, self.path, traceback.format_exc())
-            self._safe_error(500, "Erro interno do Pegasus. Detalhes em data/pegasus.log.")
-        except LookupError as e:
-            self._safe_error(404, str(e) or "Não encontrado.")
-        except FileNotFoundError as e:
-            self._safe_error(404, str(e) or "Não encontrado.")
-        except ValueError as e:
-            self._safe_error(400, str(e) or "Requisição inválida.")
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-            pass
-        except Exception:
-            log.error("Erro interno em %s %s\n%s", method, self.path, traceback.format_exc())
-            self._safe_error(500, "Erro interno do Pegasus. Detalhes em data/pegasus.log.")
-        finally:
-            log.debug("%s %s %.0fms", method, self.path, (time.perf_counter() - started) * 1000)
+    def get_route_handler(self):
+        original = super().get_route_handler()
 
-    def _safe_error(self, status, message, **extra):
-        self.close_connection = True
-        try:
-            self.send_error_json(status, message, **extra)
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-            pass
+        async def handler(request: Request) -> Response:
+            started = time.perf_counter()
+            try:
+                check_origin(request)
+                response = await original(request)
+            except HttpError as e:
+                response = error_response(e.status, e.message, **e.extra)
+            except groq_client.GroqError as e:
+                log.warning("Groq: %s (%s)", e.message, e.code)
+                response = error_response(e.status, e.message, code=e.code)
+            except KeyError:
+                log.error("Erro interno em %s %s\n%s", request.method, request.url.path, traceback.format_exc())
+                response = error_response(500, "Erro interno do Pegasus. Detalhes em data/pegasus.log.")
+            except (LookupError, FileNotFoundError) as e:
+                response = error_response(404, str(e) or "Não encontrado.")
+            except ValueError as e:
+                response = error_response(400, str(e) or "Requisição inválida.")
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.error("Erro interno em %s %s\n%s", request.method, request.url.path, traceback.format_exc())
+                response = error_response(500, "Erro interno do Pegasus. Detalhes em data/pegasus.log.")
+            finally:
+                log.debug("%s %s %.0fms", request.method, request.url.path, (time.perf_counter() - started) * 1000)
+            for k, v in SECURITY_HEADERS.items():
+                response.headers.setdefault(k, v)
+            return response
 
-    # -------------------------------------------------- estáticos
+        return handler
 
-    def _serve_static(self, path: str):
-        static_root = config.STATIC_DIR.resolve()
-        name = STATIC_FILES.get(path)
-        if name is None:
-            rel = path[len("/static/"):] if path.startswith("/static/") else path.lstrip("/")
-            name = rel
-        target = (static_root / name).resolve()
-        if not target.is_relative_to(static_root):
-            raise HttpError(404, "Arquivo não encontrado.")
-        if not target.is_file():
-            if name == "index.html":
-                port = self.server.server_address[1]
-                body = PLACEHOLDER_HTML.replace("{port}", str(port)).encode("utf-8")
-                return self._send(200, body, MIME[".html"])
-            raise HttpError(404, "Arquivo não encontrado.")
-        ctype = MIME.get(target.suffix.lower()) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-        self._send(200, target.read_bytes(), ctype)
 
-    # -------------------------------------------------- API
+class StripApiTrailingSlash:
+    """`/api/chats/` vale o mesmo que `/api/chats`, como no servidor antigo."""
 
-    def _route_api(self, method: str, path: str, q: dict):
-        cfg = config.load_config()
-        vp = cfg["obsidian_vault_path"]
+    def __init__(self, app):
+        self.app = app
 
-        # ---- saúde e configuração
-        if path == "/api/health" and method == "GET":
-            return self.send_json(200, health(cfg))
-        if path == "/api/config" and method == "GET":
-            return self.send_json(200, config.public_config(cfg))
-        if path == "/api/config" and method == "POST":
-            return self._post_config(self._json_body())
-        if path == "/api/config/test-groq" and method == "POST":
-            body = self._json_body()
-            key = str(body.get("groq_api_key") or "").strip()
-            if not key or "•" in key:
-                key = cfg["groq_api_key"]
-            result = groq_client.test_connection(key)
-            if result.get("ok"):
-                return self.send_json(200, {"ok": True, "message": result["message"]})
-            return self.send_error_json(result.get("status", 400), result.get("error", "Falha ao validar a chave."))
-        if path == "/api/system/open-vault-folder" and method == "POST":
-            self._read_body(MAX_JSON_BYTES)
-            vault.ensure_vault(vp)
-            if not config.IS_WINDOWS:
-                raise HttpError(400, "Abrir a pasta do Vault só está disponível no Windows.")
-            os.startfile(vp)  # type: ignore[attr-defined]
-            return self.send_json(200, {"ok": True})
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            path = scope.get("path") or ""
+            if path.startswith("/api/") and len(path) > 5 and path.endswith("/"):
+                scope = dict(scope, path=path.rstrip("/"))
+        await self.app(scope, receive, send)
 
-        # ---- conversas
-        if path == "/api/chats" and method == "GET":
-            chats = chat_store.list_chats(100)
-            if opencode_bridge is not None:
-                for c in chats:  # run "ativa" de outro processo do servidor: sem como saber, não pulsa
-                    if c.get("oc_status") in ("starting", "running", "working") and c.get("opencode_run_id")                             and not opencode_bridge._is_process_alive(c["opencode_run_id"]):
-                        c["oc_status"] = "unknown"
-            return self.send_json(200, {"ok": True, "chats": chats})
-        if path == "/api/chats" and method == "POST":
-            self._read_body(MAX_JSON_BYTES)
-            return self.send_json(201, {"ok": True, "chat": chat_store.create_chat()})
-        m = re.fullmatch(r"/api/chats/([A-Za-z0-9_\-]{1,80})", path)
-        if m:
-            chat_id = m.group(1)
-            if method == "GET":
-                chat = chat_store.get_chat(chat_id)
-                if not chat:
-                    raise HttpError(404, "Conversa não encontrada.")
-                return self.send_json(200, {"ok": True, "chat": chat, "messages": chat_store.get_messages(chat_id)})
-            if method == "DELETE":
-                if not chat_store.delete_chat(chat_id):
-                    raise HttpError(404, "Conversa não encontrada.")
-                return self.send_json(200, {"ok": True})
-            if method == "PATCH":
-                return self._patch_chat(chat_id, self._json_body())
-        m = re.fullmatch(r"/api/chats/([A-Za-z0-9_\-]{1,80})/pin", path)
-        if m and method == "POST":
-            body = self._json_body()
-            chat = chat_store.get_chat(m.group(1))
-            if not chat:
-                raise HttpError(404, "Conversa não encontrada.")
-            pinned = body["pinned"] if isinstance(body.get("pinned"), bool) else not chat["pinned"]
-            return self._patch_chat(chat["id"], {"pinned": pinned})
-        if path == "/api/chat" and method == "POST":
-            return self.send_json(200, brain.handle_chat(cfg, self._json_body()))
 
-        # ---- voz
-        if path == "/api/transcribe" and method == "POST":
-            ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-            if ctype not in groq_client.AUDIO_TYPES:
-                raise HttpError(415, "Envie o áudio bruto com Content-Type audio/webm, audio/ogg, audio/wav ou audio/mp4.")
-            if not cfg["groq_api_key"]:
-                self._read_body(MAX_AUDIO_BYTES)
-                raise HttpError(400, "Chave Groq não configurada. Abra Configurações e cole sua GROQ_API_KEY.",
-                                code="groq_key_missing")
-            audio = self._read_body(MAX_AUDIO_BYTES)
-            filename = os.path.basename(self.headers.get("X-Filename") or "") or "gravacao.webm"
-            result = groq_client.transcribe_audio(cfg, audio, ctype, filename)
-            return self.send_json(200, {"ok": True, **result})
+CHAT_ID_RE = re.compile(r"[A-Za-z0-9_\-]{1,80}")
 
-        # ---- Vault
-        if path == "/api/vault/tree" and method == "GET":
-            return self.send_json(200, vault.get_tree(vp, q.get("q")))
-        if path == "/api/vault/note":
-            if method == "GET":
-                return self.send_json(200, {"ok": True, **vault.read_note(vp, q.get("path", ""))})
-            if method == "POST":
-                body = self._json_body()
-                folder = body.get("folder") or "01-Inbox"
-                if folder not in vault.FOLDERS:
-                    raise HttpError(400, "Pasta inválida. Use uma das 4 pastas canônicas do Vault.")
-                title = str(body.get("title") or "").strip() or vault.title_from_text(body.get("content") or "")
-                rel = vault.create_note(vp, folder, title, str(body.get("content") or ""))
-                return self.send_json(201, {"ok": True, "path": rel})
-            if method == "PUT":
-                body = self._json_body()
-                if not isinstance(body.get("content"), str):
-                    raise HttpError(400, "Campo 'content' obrigatório.")
-                rel = vault.update_note(vp, str(body.get("path") or ""), body["content"])
-                return self.send_json(200, {"ok": True, "path": rel})
-            if method == "DELETE":
-                vault.delete_note(vp, q.get("path", ""))
-                return self.send_json(200, {"ok": True})
-        if path == "/api/vault/memory":
-            if method == "GET":
-                return self.send_json(200, {"ok": True, "path": vault.MEMORY_FILE,
-                                            "content": vault.read_memory(vp, max_chars=None)})
-            if method == "PUT":
-                body = self._json_body()
-                if not isinstance(body.get("content"), str):
-                    raise HttpError(400, "Campo 'content' obrigatório.")
-                rel = vault.update_memory(vp, content=body["content"])
-                return self.send_json(200, {"ok": True, "path": rel})
-        if path == "/api/vault/quick-save" and method == "POST":
-            body = self._json_body()
-            res = vault.quick_save_inbox(vp, str(body.get("content") or ""), body.get("title"),
-                                         str(body.get("source") or "chat"))
-            return self.send_json(201, {"ok": True, **res})
 
-        # ---- OpenCode (Camada 3)
-        if path.startswith("/api/opencode/"):
-            return self._opencode(method, path, q, cfg)
-
+def _chat_id(chat_id: str) -> str:
+    if not CHAT_ID_RE.fullmatch(chat_id):
         raise HttpError(404, "Endpoint não encontrado.")
+    return chat_id
 
-    def _patch_chat(self, chat_id: str, body: dict):
-        if not chat_store.get_chat(chat_id):
+
+def _patch_chat(chat_id: str, body: dict) -> Response:
+    if not chat_store.get_chat(chat_id):
+        raise HttpError(404, "Conversa não encontrada.")
+    updates = {}
+    if "pinned" in body:
+        if not isinstance(body["pinned"], bool):
+            raise HttpError(400, "Campo 'pinned' deve ser true ou false.")
+        updates["pinned"] = body["pinned"]
+    if "title" in body:
+        title = str(body.get("title") or "").strip()
+        if not title:
+            raise HttpError(400, "O título não pode ficar vazio.")
+        updates["title"] = title
+    if not updates:
+        raise HttpError(400, "Nada para atualizar: envie 'pinned' e/ou 'title'.")
+    return json_response(200, {"ok": True, "chat": chat_store.update_chat(chat_id, **updates)})
+
+
+def _post_config(body: dict) -> Response:
+    updates = {k: body[k] for k in ("groq_api_key", "groq_chat_model", "auto_send_voice",
+                                     "opencode_default_agent", "opencode_workdir") if k in body}
+    cfg = config.save_config(updates)
+    if body.get("startup_enabled") is not None:
+        wanted = bool(body.get("startup_enabled"))
+        if wanted != config.is_startup_enabled():
+            try:
+                config.set_startup_enabled(wanted)
+            except RuntimeError as e:
+                raise HttpError(400, str(e))
+            except Exception as e:
+                log.error("Falha ao alterar inicialização com o Windows: %s", e)
+                raise HttpError(500, "Não foi possível alterar a inicialização com o Windows.")
+    return json_response(200, config.public_config(cfg))
+
+
+def _serve_static(path: str, port: int) -> Response:
+    static_root = config.STATIC_DIR.resolve()
+    name = STATIC_FILES.get(path)
+    if name is None:
+        name = path[len("/static/"):] if path.startswith("/static/") else path.lstrip("/")
+    target = (static_root / name).resolve()
+    if not target.is_relative_to(static_root):
+        raise HttpError(404, "Arquivo não encontrado.")
+    if not target.is_file():
+        if name == "index.html":
+            body = PLACEHOLDER_HTML.replace("{port}", str(port)).encode("utf-8")
+            return Response(body, media_type=MIME[".html"])
+        raise HttpError(404, "Arquivo não encontrado.")
+    ctype = MIME.get(target.suffix.lower()) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+    return Response(target.read_bytes(), media_type=ctype)
+
+
+# ------------------------------------------------------------------ app e rotas (28)
+
+def create_app() -> FastAPI:
+    app = FastAPI(title="Pegasus", docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
+    app.router.route_class = PegasusRoute
+    r = app.router
+
+    # ---- saúde e configuração
+    @r.get("/api/health")
+    async def get_health():
+        return json_response(200, await call(health, config.load_config()))
+
+    @r.get("/api/config")
+    async def get_config():
+        return json_response(200, config.public_config(config.load_config()))
+
+    @r.post("/api/config")
+    async def post_config(request: Request):
+        body = await json_body(request)
+        return await call(_post_config, body)
+
+    @r.post("/api/config/test-groq")
+    async def test_groq(request: Request):
+        body = await json_body(request)
+        key = str(body.get("groq_api_key") or "").strip()
+        if not key or "•" in key:
+            key = config.load_config()["groq_api_key"]
+        result = await call(groq_client.test_connection, key)
+        if result.get("ok"):
+            return json_response(200, {"ok": True, "message": result["message"]})
+        return error_response(result.get("status", 400), result.get("error", "Falha ao validar a chave."))
+
+    @r.post("/api/system/open-vault-folder")
+    async def open_vault_folder(request: Request):
+        await read_body(request, MAX_JSON_BYTES)
+        vp = config.load_config()["obsidian_vault_path"]
+        await call(vault.ensure_vault, vp)
+        if not config.IS_WINDOWS:
+            raise HttpError(400, "Abrir a pasta do Vault só está disponível no Windows.")
+        os.startfile(vp)  # type: ignore[attr-defined]
+        return json_response(200, {"ok": True})
+
+    # ---- conversas
+    @r.get("/api/chats")
+    async def list_chats():
+        chats = await call(chat_store.list_chats, 100)
+        if opencode_bridge is not None:
+            for c in chats:  # run "ativa" de outro processo do servidor: sem como saber, não pulsa
+                if c.get("oc_status") in ("starting", "running", "working") and c.get("opencode_run_id") \
+                        and not opencode_bridge._is_process_alive(c["opencode_run_id"]):
+                    c["oc_status"] = "unknown"
+        return json_response(200, {"ok": True, "chats": chats})
+
+    @r.post("/api/chats")
+    async def create_chat(request: Request):
+        await read_body(request, MAX_JSON_BYTES)
+        return json_response(201, {"ok": True, "chat": await call(chat_store.create_chat)})
+
+    @r.get("/api/chats/{chat_id}")
+    async def get_chat(chat_id: str):
+        chat_id = _chat_id(chat_id)
+        chat = await call(chat_store.get_chat, chat_id)
+        if not chat:
             raise HttpError(404, "Conversa não encontrada.")
-        updates = {}
-        if "pinned" in body:
-            if not isinstance(body["pinned"], bool):
-                raise HttpError(400, "Campo 'pinned' deve ser true ou false.")
-            updates["pinned"] = body["pinned"]
-        if "title" in body:
-            title = str(body.get("title") or "").strip()
-            if not title:
-                raise HttpError(400, "O título não pode ficar vazio.")
-            updates["title"] = title
-        if not updates:
-            raise HttpError(400, "Nada para atualizar: envie 'pinned' e/ou 'title'.")
-        return self.send_json(200, {"ok": True, "chat": chat_store.update_chat(chat_id, **updates)})
+        return json_response(200, {"ok": True, "chat": chat, "messages": await call(chat_store.get_messages, chat_id)})
 
-    def _post_config(self, body: dict):
-        updates = {k: body[k] for k in ("groq_api_key", "groq_chat_model", "auto_send_voice",
-                                         "opencode_default_agent", "opencode_workdir") if k in body}
-        cfg = config.save_config(updates)
-        if body.get("startup_enabled") is not None:
-            wanted = bool(body.get("startup_enabled"))
-            if wanted != config.is_startup_enabled():
-                try:
-                    config.set_startup_enabled(wanted)
-                except RuntimeError as e:
-                    raise HttpError(400, str(e))
-                except Exception as e:
-                    log.error("Falha ao alterar inicialização com o Windows: %s", e)
-                    raise HttpError(500, "Não foi possível alterar a inicialização com o Windows.")
-        return self.send_json(200, config.public_config(cfg))
+    @r.delete("/api/chats/{chat_id}")
+    async def delete_chat(chat_id: str):
+        if not await call(chat_store.delete_chat, _chat_id(chat_id)):
+            raise HttpError(404, "Conversa não encontrada.")
+        return json_response(200, {"ok": True})
 
-    def _opencode(self, method: str, path: str, q: dict, cfg: dict):
+    @r.patch("/api/chats/{chat_id}")
+    async def patch_chat(chat_id: str, request: Request):
+        chat_id = _chat_id(chat_id)
+        return await call(_patch_chat, chat_id, await json_body(request))
+
+    @r.post("/api/chats/{chat_id}/pin")
+    async def pin_chat(chat_id: str, request: Request):
+        chat_id = _chat_id(chat_id)
+        body = await json_body(request)
+        chat = await call(chat_store.get_chat, chat_id)
+        if not chat:
+            raise HttpError(404, "Conversa não encontrada.")
+        pinned = body["pinned"] if isinstance(body.get("pinned"), bool) else not chat["pinned"]
+        return await call(_patch_chat, chat["id"], {"pinned": pinned})
+
+    @r.post("/api/chat")
+    async def post_chat(request: Request):
+        body = await json_body(request)
+        return json_response(200, await call(brain.handle_chat, config.load_config(), body))
+
+    # ---- voz
+    @r.post("/api/transcribe")
+    async def transcribe(request: Request):
+        cfg = config.load_config()
+        ctype = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+        if ctype not in groq_client.AUDIO_TYPES:
+            raise HttpError(415, "Envie o áudio bruto com Content-Type audio/webm, audio/ogg, audio/wav ou audio/mp4.")
+        if not cfg["groq_api_key"]:
+            await read_body(request, MAX_AUDIO_BYTES)
+            raise HttpError(400, "Chave Groq não configurada. Abra Configurações e cole sua GROQ_API_KEY.",
+                            code="groq_key_missing")
+        audio = await read_body(request, MAX_AUDIO_BYTES)
+        filename = os.path.basename(request.headers.get("x-filename") or "") or "gravacao.webm"
+        result = await call(groq_client.transcribe_audio, cfg, audio, ctype, filename)
+        return json_response(200, {"ok": True, **result})
+
+    # ---- Vault
+    def _vp() -> str:
+        return config.load_config()["obsidian_vault_path"]
+
+    @r.get("/api/vault/tree")
+    async def vault_tree(request: Request):
+        return json_response(200, await call(vault.get_tree, _vp(), _query(request).get("q")))
+
+    @r.get("/api/vault/note")
+    async def get_note(request: Request):
+        return json_response(200, {"ok": True, **await call(vault.read_note, _vp(), _query(request).get("path", ""))})
+
+    @r.post("/api/vault/note")
+    async def create_note(request: Request):
+        body = await json_body(request)
+        folder = body.get("folder") or "01-Inbox"
+        if folder not in vault.FOLDERS:
+            raise HttpError(400, "Pasta inválida. Use uma das 4 pastas canônicas do Vault.")
+        title = str(body.get("title") or "").strip() or vault.title_from_text(body.get("content") or "")
+        rel = await call(vault.create_note, _vp(), folder, title, str(body.get("content") or ""))
+        return json_response(201, {"ok": True, "path": rel})
+
+    @r.put("/api/vault/note")
+    async def update_note(request: Request):
+        body = await json_body(request)
+        if not isinstance(body.get("content"), str):
+            raise HttpError(400, "Campo 'content' obrigatório.")
+        rel = await call(vault.update_note, _vp(), str(body.get("path") or ""), body["content"])
+        return json_response(200, {"ok": True, "path": rel})
+
+    @r.delete("/api/vault/note")
+    async def delete_note(request: Request):
+        await call(vault.delete_note, _vp(), _query(request).get("path", ""))
+        return json_response(200, {"ok": True})
+
+    @r.get("/api/vault/memory")
+    async def get_memory():
+        content = await call(vault.read_memory, _vp(), max_chars=None)
+        return json_response(200, {"ok": True, "path": vault.MEMORY_FILE, "content": content})
+
+    @r.put("/api/vault/memory")
+    async def put_memory(request: Request):
+        body = await json_body(request)
+        if not isinstance(body.get("content"), str):
+            raise HttpError(400, "Campo 'content' obrigatório.")
+        rel = await call(vault.update_memory, _vp(), content=body["content"])
+        return json_response(200, {"ok": True, "path": rel})
+
+    @r.post("/api/vault/quick-save")
+    async def quick_save(request: Request):
+        body = await json_body(request)
+        res = await call(vault.quick_save_inbox, _vp(), str(body.get("content") or ""), body.get("title"),
+                         str(body.get("source") or "chat"))
+        return json_response(201, {"ok": True, **res})
+
+    # ---- OpenCode (Camada 3)
+    def _bridge():
         if opencode_bridge is None:
-            if method in ("POST", "PUT"):
-                self._read_body(MAX_JSON_BYTES)
             raise HttpError(501, "Módulo OpenCode ainda não instalado")
-        action = path[len("/api/opencode/"):]
-        m = re.fullmatch(r"chat/([A-Za-z0-9_\-]{1,80})/live", action)
-        if m and method == "GET":
-            return self.send_json(200, opencode_bridge.get_chat_live(cfg, m.group(1)))
-        routes = {
-            ("POST", "chat"): (lambda: opencode_bridge.chat_turn(cfg, self._json_body()), 202),
-            ("GET", "agents"): (lambda: opencode_bridge.list_agents(cfg), 200),
-            ("POST", "prepare-spec"): (lambda: opencode_bridge.prepare_spec(cfg, self._json_body()), 200),
-            ("POST", "run"): (lambda: opencode_bridge.start_run(cfg, self._json_body()), 202),
-            ("GET", "status"): (lambda: opencode_bridge.get_status(cfg, q.get("run_id") or None), 200),
-            ("POST", "save-summary"): (lambda: opencode_bridge.save_summary(cfg, str(self._json_body().get("run_id") or "")), 200),
-        }
-        entry = routes.get((method, action))
-        if not entry:
-            raise HttpError(404, "Endpoint não encontrado.")
-        fn, status = entry
-        result = fn()
+        return opencode_bridge
+
+    def _oc_result(result, status: int) -> Response:
         if not isinstance(result, dict):
             result = {"ok": True, "data": result}
         status = int(result.pop("status_code", status))
         result.setdefault("ok", True)
         if result.get("ok") is False and status < 400:
             status = 400
-        return self.send_json(status, result)
+        return json_response(status, result)
+
+    async def _oc_json(request: Request) -> dict:
+        body = await json_body(request)
+        _bridge()
+        return body
+
+    @r.get("/api/opencode/chat/{chat_id}/live")
+    async def oc_live(chat_id: str):
+        ob = _bridge()
+        return _oc_result(await call(ob.get_chat_live, config.load_config(), _chat_id(chat_id)), 200)
+
+    @r.post("/api/opencode/chat")
+    async def oc_chat(request: Request):
+        body = await _oc_json(request)
+        return _oc_result(await call(opencode_bridge.chat_turn, config.load_config(), body), 202)
+
+    @r.get("/api/opencode/agents")
+    async def oc_agents():
+        ob = _bridge()
+        return _oc_result(await call(ob.list_agents, config.load_config()), 200)
+
+    @r.post("/api/opencode/prepare-spec")
+    async def oc_prepare_spec(request: Request):
+        body = await _oc_json(request)
+        return _oc_result(await call(opencode_bridge.prepare_spec, config.load_config(), body), 200)
+
+    @r.post("/api/opencode/run")
+    async def oc_run(request: Request):
+        body = await _oc_json(request)
+        return _oc_result(await call(opencode_bridge.start_run, config.load_config(), body), 202)
+
+    @r.get("/api/opencode/status")
+    async def oc_status(request: Request):
+        ob = _bridge()
+        return _oc_result(await call(ob.get_status, config.load_config(), _query(request).get("run_id") or None), 200)
+
+    @r.post("/api/opencode/save-summary")
+    async def oc_save_summary(request: Request):
+        body = await _oc_json(request)
+        return _oc_result(await call(opencode_bridge.save_summary, config.load_config(),
+                                     str(body.get("run_id") or "")), 200)
+
+    # ---- resto: 404 na API, estáticos no GET, 405 nos demais métodos
+    @r.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
+                 include_in_schema=False)
+    async def fallback(path: str, request: Request):
+        full = request.url.path
+        if full.startswith("/api/"):
+            if opencode_bridge is None and full.startswith("/api/opencode/"):
+                if request.method in ("POST", "PUT"):
+                    await read_body(request, MAX_JSON_BYTES)
+                raise HttpError(501, "Módulo OpenCode ainda não instalado")
+            raise HttpError(404, "Endpoint não encontrado.")
+        if request.method in ("GET", "HEAD"):
+            port = (request.scope.get("server") or ("", 0))[1]
+            return await call(_serve_static, full, port)
+        raise HttpError(405, "Método não permitido.")
+
+    return StripApiTrailingSlash(app)
 
 
 # ------------------------------------------------------------------ servidor
 
-class PegasusServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
-    daemon_threads = True
-    # No Windows SO_REUSEADDR permite dois processos na mesma porta: manter desligado lá.
-    allow_reuse_address = not config.IS_WINDOWS
-    request_queue_size = 32
+class PegasusServer:
+    """Servidor Uvicorn num socket já aberto em 127.0.0.1. Mantém a interface do servidor antigo
+    (`server_address`, `serve_forever`, `shutdown`, `server_close`), usada pelos testes e pelo `main`."""
 
-    def server_bind(self):
-        socketserver.TCPServer.server_bind(self)
-        host, port = self.server_address[:2]
-        self.server_name = host  # evita socket.getfqdn() (lento no Windows)
-        self.server_port = port
+    def __init__(self, sock: socket.socket):
+        self.socket = sock
+        self.server_address = sock.getsockname()[:2]
+        cfg = uvicorn.Config(create_app(), log_config=None, access_log=False, server_header=False,
+                             lifespan="off", timeout_graceful_shutdown=2)
+        self._server = uvicorn.Server(cfg)
+        self._stopped = threading.Event()
+
+    def serve_forever(self, poll_interval: float = 0.5) -> None:  # poll_interval: compatibilidade
+        self._stopped.clear()
+        try:
+            self._server.run(sockets=[self.socket])
+        finally:
+            self._stopped.set()
+
+    def shutdown(self) -> None:
+        self._server.should_exit = True
+        self._stopped.wait(timeout=10)
+
+    def server_close(self) -> None:
+        try:
+            self.socket.close()
+        except OSError:
+            pass
 
 
 def create_server(host=None, port=None) -> PegasusServer:
     cfg = config.load_config()
-    return PegasusServer((config.LOOPBACK, int(port if port is not None else cfg["pegasus_port"])), Handler)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    # No Windows SO_REUSEADDR permite dois processos na mesma porta: manter desligado lá.
+    if not config.IS_WINDOWS:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind((config.LOOPBACK, int(port if port is not None else cfg["pegasus_port"])))
+        sock.listen(32)
+    except OSError:
+        sock.close()
+        raise
+    sock.set_inheritable(True)
+    return PegasusServer(sock)
 
 
 def startup() -> None:
@@ -526,7 +639,7 @@ def main() -> int:
         return 1
     log.info("Pegasus ouvindo em http://127.0.0.1:%s", httpd.server_address[1])
     try:
-        httpd.serve_forever(poll_interval=0.5)
+        httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
