@@ -294,8 +294,13 @@ class TestBridge(unittest.TestCase):
             s, d = req("GET", f"/api/chats/{chat['id']}")
             msgs = d["messages"]
             self.assertEqual([m["role"] for m in msgs], ["user", "assistant"])
-            # a pergunta segue na 1a linha; o contexto do Vault vem DEPOIS dela (ver chat_turn)
-            self.assertIn("| pergunta | Quais os 3 maiores concorrentes?\n\n[Contexto Pegasus]", msgs[1]["content"])
+            # a pergunta segue na 1a linha; o contexto do Vault vem DEPOIS dela (ver chat_turn).
+            # No Windows o CLI falso é um .cmd, e o cmd.exe corta o argumento na 1a quebra de linha
+            # (o OpenCode real é um .exe e recebe a mensagem inteira). Lá só dá para conferir a 1a linha.
+            corta_linha = os.name == "nt"
+            self.assertIn("| pergunta | Quais os 3 maiores concorrentes?", msgs[1]["content"])
+            if not corta_linha:
+                self.assertIn("| pergunta | Quais os 3 maiores concorrentes?\n\n[Contexto Pegasus]", msgs[1]["content"])
             self.assertNotIn("Rascunho", msgs[1]["content"])
             self.assertEqual((msgs[1]["mode"], msgs[1]["model"]), ("opencode", "opencode/pesquisador"))
             first = json.loads(args_log.read_text(encoding="utf-8").splitlines()[0])
@@ -303,8 +308,10 @@ class TestBridge(unittest.TestCase):
             self.assertNotIn("--session", first)
             self.assertEqual(first.count("--file"), 1)
             self.assertEqual(Path(first[first.index("--file") + 1]), VAULT / self.idea)
-            self.assertTrue(first[-1].startswith("Quais os 3 maiores concorrentes?\n\n[Contexto Pegasus]"), first[-1])
-            self.assertIn(str(VAULT), first[-1])
+            self.assertTrue(first[-1].startswith("Quais os 3 maiores concorrentes?"), first[-1])
+            if not corta_linha:
+                self.assertTrue(first[-1].startswith("Quais os 3 maiores concorrentes?\n\n[Contexto Pegasus]"), first[-1])
+                self.assertIn(str(VAULT), first[-1])
             self.assertFalse(any("SPEC" in a for a in first))
 
             # 2a mensagem: continua a MESMA sessão com --session (e troca de agente)
