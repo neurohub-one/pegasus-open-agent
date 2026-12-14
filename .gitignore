@@ -1,0 +1,20 @@
+# Segredos e ambiente local
+.env
+.env.local
+
+# Dados locais de conversas e logs do Pegasus
+data/
+logs/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+
+# Windows / OS
+Thumbs.db
+Desktop.ini
+*.lnk

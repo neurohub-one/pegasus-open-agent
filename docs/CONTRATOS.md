@@ -1,0 +1,525 @@
+# CONTRATOS.md — Endpoints HTTP, Protocolo LLM e Templates Markdown
+
+Este documento congela todos os contratos entre frontend, backend, Groq LLM e arquivos do Obsidian Vault para garantir implementação sem ambiguidade.
+
+---
+
+## 1. Contratos HTTP (`http://127.0.0.1:4790`)
+
+Todas as respostas JSON usam `Content-Type: application/json; charset=utf-8` e `Cache-Control: no-store`.
+Em caso de erro, o formato padrão é:
+```json
+{ "ok": false, "error": "Mensagem clara em PT-BR" }
+```
+
+### 1.1 Saúde e Configuração
+
+#### `GET /api/health`
+Usado pelo launcher para detecção single-instance e pela UI para heartbeat.
+```json
+{
+  "ok": true,
+  "app": "Pegasus",
+  "port": 4790,
+  "groq_configured": true,
+  "vault_ok": true,
+  "opencode_cli_ok": true,
+  "opencode_db_ok": true
+}
+```
+
+#### `GET /api/config`
+Retorna configurações atuais com a chave da Groq mascarada.
+```json
+{
+  "ok": true,
+  "groq_key_configured": true,
+  "groq_key_masked": "gsk_••••9a1f",
+  "groq_chat_model": "openai/gpt-oss-120b",
+  "groq_fallback_model": "qwen/qwen3.8-27b",
+  "groq_whisper_model": "whisper-large-v3-turbo",
+  "available_models": [
+    "openai/gpt-oss-120b",
+    "qwen/qwen3.8-27b",
+    "llama-3.3-70b-versatile"
+  ],
+  "vault_path": "C:\\Users\\brmar\\Documents\\Pegasus-Vault",
+  "opencode_default_agent": "gerente",
+  "opencode_workdir": "C:\\Users\\brmar\\.gemini\\antigravity\\scratch",
+  "auto_send_voice": false,
+  "startup_enabled": false
+}
+```
+
+#### `POST /api/config`
+Atualiza `.env` (somente campos enviados; `groq_api_key` só é atualizado se enviado não vazio e diferente da máscara) e opcionalmente liga/desliga inicialização automática no Windows.
+- **Request:**
+```json
+{
+  "groq_api_key": "gsk_...",
+  "groq_chat_model": "openai/gpt-oss-120b",
+  "auto_send_voice": false,
+  "startup_enabled": true
+}
+```
+- **Response (`200`):** mesmo formato de `GET /api/config`.
+
+#### `POST /api/config/test-groq`
+Valida a chave salva (ou chave enviada no body para teste prévio) chamando `GET https://api.groq.com/openai/v1/models`.
+- **Response (`200`):** `{ "ok": true, "message": "Conexão com a Groq validada com sucesso." }`
+
+#### `POST /api/system/open-vault-folder`
+Abre a pasta do Vault no Windows Explorer (`os.startfile(vault_path)`).
+- **Response (`200`):** `{ "ok": true }`
+
+---
+
+### 1.2 Conversas e Chat (Modo Rápido / Avaliar)
+
+#### `GET /api/chats`
+Lista conversas ordenadas por `updated_at DESC` (máx. 50).
+```json
+{
+  "ok": true,
+  "chats": [
+    { "id": "chat_abc123", "title": "Ideias de micro-SaaS", "updated_at": 1765620000000 }
+  ]
+}
+```
+
+#### `POST /api/chats`
+Cria nova conversa vazia.
+- **Response (`201`):** `{ "ok": true, "chat": { "id": "chat_...", "title": "Nova conversa", "updated_at": 1765620000000 } }`
+
+#### `GET /api/chats/<chat_id>`
+Retorna metadados e todas as mensagens da conversa.
+```json
+{
+  "ok": true,
+  "chat": { "id": "chat_abc123", "title": "Ideias de micro-SaaS", "updated_at": 1765620000000 },
+  "messages": [
+    {
+      "id": "msg_1",
+      "role": "user",
+      "content": "Anota essa ideia: gerador de propostas para clínicas",
+      "mode": "rapido",
+      "actions": [],
+      "created_at": 1765620000000
+    },
+    {
+      "id": "msg_2",
+      "role": "assistant",
+      "content": "Anotado na sua Inbox! Estruturei os próximos passos...",
+      "mode": "rapido",
+      "model": "openai/gpt-oss-120b",
+      "actions": [
+        { "type": "create_note", "path": "01-Inbox/2026-12-13-gerador-propostas-clinicas.md", "title": "Gerador de propostas para clínicas" }
+      ],
+      "created_at": 1765620001200
+    }
+  ]
+}
+```
+
+#### `DELETE /api/chats/<chat_id>`
+Remove conversa e suas mensagens do `pegasus.db` (NÃO apaga notas do Obsidian Vault).
+- **Response (`200`):** `{ "ok": true }`
+
+#### `POST /api/chat`
+Envia mensagem para o Pegasus (Groq) com contexto real do Vault e executa ações híbridas de gravação no Obsidian.
+- **Request:**
+```json
+{
+  "chat_id": "chat_abc123",
+  "message": "Avalia minhas ideias da Inbox e monta a matriz de decisão",
+  "mode": "avaliar",
+  "pinned_notes": ["01-Inbox/2026-12-13-gerador-propostas-clinicas.md"]
+}
+```
+  - `mode`: `"rapido"` (padrão) ou `"avaliar"`.
+  - Se `chat_id` for `null`/omitido, o backend cria um novo chat automaticamente e define o título a partir dos primeiros 48 caracteres da mensagem.
+- **Response (`200`):**
+```json
+{
+  "ok": true,
+  "chat_id": "chat_abc123",
+  "chat_title": "Avalia minhas ideias da Inbox...",
+  "user_message_id": "msg_10",
+  "assistant_message": {
+    "id": "msg_11",
+    "role": "assistant",
+    "content": "Comparei suas 3 ideias reais da Inbox...",
+    "mode": "avaliar",
+    "model": "openai/gpt-oss-120b",
+    "actions": [
+      {
+        "type": "create_note",
+        "path": "03-Decisoes/2026-12-13-comparativo-ideias.md",
+        "title": "Comparativo de Ideias",
+        "score": 8.15
+      }
+    ],
+    "created_at": 1765620005000
+  },
+  "pending_updates": [],
+  "latency_ms": 920
+}
+```
+- `pending_updates`: quando o modelo emite `update_note` com `body` (sobrescrita total de nota existente), o backend **não grava**. Cada item `{ "type": "pending_update", "path", "title", "old_content", "new_content" }` vem aqui e também em `assistant_message.actions` (persistido no histórico). A UI mostra o diff e só aplica via `PUT /api/vault/note` depois que o usuário clicar em `Aplicar alteração`.
+- Outros tipos possíveis em `actions`: `update_note` (status/append/tags/scores, gravado direto), `update_memory` (`{"type": "update_memory", "path": "MEMORIA.md", "title": "Memória"}`) e `error`.
+
+---
+
+### 1.3 Transcrição de Voz (Groq Whisper)
+
+#### `POST /api/transcribe`
+Recebe áudio gravado pelo microfone (`MediaRecorder`).
+- **Formato aceito:** corpo binário bruto com header `Content-Type: audio/webm` (ou `audio/ogg`, `audio/wav`, `audio/mp4`) e header opcional `X-Filename: gravacao.webm` *(enviar binário bruto evita parser multipart complexo no servidor stdlib e simplifica o `fetch` no frontend!)*.
+- **Response (`200`):**
+```json
+{
+  "ok": true,
+  "text": "Anota uma ideia de criar um painel simples de controle financeiro para autônomos.",
+  "model": "whisper-large-v3-turbo",
+  "latency_ms": 640
+}
+```
+
+---
+
+### 1.4 Obsidian Vault (CRUD + Quick Save)
+
+#### `GET /api/vault/tree?q=<opcional>`
+Retorna a árvore das 4 pastas canônicas + metadados extraídos do frontmatter YAML.
+```json
+{
+  "ok": true,
+  "vault_path": "C:\\Users\\brmar\\Documents\\Pegasus-Vault",
+  "folders": [
+    {
+      "name": "01-Inbox",
+      "label": "Inbox",
+      "count": 2,
+      "notes": [
+        {
+          "path": "01-Inbox/2026-12-13-ideia-x.md",
+          "filename": "2026-12-13-ideia-x.md",
+          "title": "Ideia X",
+          "status": "inbox",
+          "score": null,
+          "updated_at": 1765620000000
+        }
+      ]
+    }
+  ]
+}
+```
+
+#### `GET /api/vault/note?path=01-Inbox/...md`
+Lê o conteúdo Markdown bruto e frontmatter parseado de uma nota.
+```json
+{
+  "ok": true,
+  "path": "01-Inbox/2026-12-13-ideia-x.md",
+  "title": "Ideia X",
+  "frontmatter": { "tipo": "inbox", "criado_em": "2026-12-13", "status": "nova" },
+  "content": "---\ntipo: inbox\n...\n---\n\n# Ideia X\n..."
+}
+```
+
+#### `POST /api/vault/note`
+Cria nota manualmente em uma das 4 pastas canônicas.
+- **Request:** `{ "folder": "01-Inbox", "title": "Nova Ideia", "content": "Texto..." }`
+- **Response (`201`):** `{ "ok": true, "path": "01-Inbox/2026-12-13-nova-ideia.md" }`
+
+#### `PUT /api/vault/note`
+Atualiza conteúdo completo de uma nota existente (usado pelo editor no Drawer).
+- **Request:** `{ "path": "01-Inbox/2026-12-13-nova-ideia.md", "content": "---\n..." }`
+- **Response (`200`):** `{ "ok": true, "path": "01-Inbox/2026-12-13-nova-ideia.md" }`
+
+#### `DELETE /api/vault/note?path=01-Inbox/...md`
+Exclui uma nota do Vault (com confirmação na UI).
+- **Response (`200`):** `{ "ok": true }`
+
+#### `POST /api/vault/quick-save`
+Botão de 1 clique `📥 Salvar na Inbox` presente em qualquer mensagem do chat.
+- **Request:** `{ "title": "Opcional", "content": "Texto da mensagem", "source": "chat" }`
+- Se `title` for omitido, gera automaticamente a partir da primeira linha limpa (máx. 60 chars).
+- **Response (`201`):** `{ "ok": true, "path": "01-Inbox/2026-12-13-slug.md", "title": "..." }`
+
+#### `GET /api/vault/memory`
+Lê `MEMORIA.md` na raiz do Vault (cria o arquivo padrão se faltar). Conteúdo completo, sem truncar.
+- **Response (`200`):** `{ "ok": true, "path": "MEMORIA.md", "content": "---\ntipo: memoria\n..." }`
+
+#### `PUT /api/vault/memory`
+Salva a edição manual do usuário (escrita atômica UTF-8).
+- **Request:** `{ "content": "Markdown completo" }`
+- **Response (`200`):** `{ "ok": true, "path": "MEMORIA.md" }`
+- A memória entra em toda conversa como `<memoria>...</memoria>` antes de `<vault>` (limitada a ~2.500 caracteres).
+
+---
+
+### 1.5 Ponte OpenCode (Modo Profundo)
+
+#### `GET /api/opencode/agents`
+Lista os 7 agentes configurados e seus metadados (mesma ordem da Hub: `gerente`, `estrategista`, `copy`, `pesquisador`, `dev`, `revisor`, `video`).
+```json
+{
+  "ok": true,
+  "default_agent": "gerente",
+  "agents": [
+    { "id": "gerente", "label": "Gerente", "role": "Orquestrador Principal", "icon": "🎯" }
+  ]
+}
+```
+
+#### `POST /api/opencode/prepare-spec`
+Usa a Groq (Modo Rápido) para sintetizar um rascunho de SPEC limpo antes da confirmação do usuário.
+- **Request:** `{ "note_paths": ["02-Ideias-Avaliadas/...md"], "extra_instructions": "Focar em MVP vendável em 48h", "chat_excerpt": "Opcional" }`
+- **Response (`200`):**
+```json
+{
+  "ok": true,
+  "suggested_title": "MVP Gerador de Propostas",
+  "suggested_agent": "gerente",
+  "spec_markdown": "# SPEC — MVP Gerador de Propostas\n..."
+}
+```
+
+#### `POST /api/opencode/run`
+Salva o SPEC confirmado em `04-Projetos-OpenCode/` e dispara `opencode-cli.exe` em background silencioso.
+- **Request:**
+```json
+{
+  "title": "MVP Gerador de Propostas",
+  "agent": "gerente",
+  "spec_markdown": "# SPEC — ...",
+  "workdir": "C:\\Users\\brmar\\.gemini\\antigravity\\scratch",
+  "source_notes": ["02-Ideias-Avaliadas/2026-12-13-gerador-propostas.md"]
+}
+```
+- **Response (`202`):**
+```json
+{
+  "ok": true,
+  "run_id": "run_xyz789",
+  "spec_path": "04-Projetos-OpenCode/2026-12-13-mvp-gerador-de-propostas-spec.md",
+  "status": "starting"
+}
+```
+
+#### `GET /api/opencode/status?run_id=<opcional>`
+Retorna estado ao vivo combinando execuções disparadas pelo Pegasus + leitura read-only do `opencode.db` (sessão correlacionada, 7 agentes, timeline recente, totais de tokens e alertas).
+```json
+{
+  "ok": true,
+  "runs": [
+    {
+      "run_id": "run_xyz789",
+      "title": "MVP Gerador de Propostas",
+      "agent": "gerente",
+      "spec_path": "04-Projetos-OpenCode/2026-12-13-mvp-gerador-de-propostas-spec.md",
+      "session_id": "ses_...",
+      "status": "working",
+      "started_at": 1765620100000,
+      "finished_at": null,
+      "exit_code": null,
+      "summary_path": null
+    }
+  ],
+  "live": {
+    "session_id": "ses_...",
+    "title": "[Pegasus] MVP Gerador de Propostas",
+    "status": "working",
+    "agents": [
+      {
+        "id": "gerente",
+        "label": "Gerente",
+        "icon": "🎯",
+        "status": "working",
+        "model": "Nemotron 3 Ultra 550B",
+        "duration_sec": 24.3,
+        "latest_text": "...",
+        "tools": []
+      }
+    ],
+    "timeline": [],
+    "alerts": [],
+    "totals": { "tokens_in": 12400, "tokens_out": 950, "working_count": 1 }
+  }
+}
+```
+
+#### `POST /api/opencode/save-summary`
+Salva o resumo final da entrega da sessão OpenCode em `04-Projetos-OpenCode/` (ou anexa ao SPEC correspondente).
+- **Request:** `{ "run_id": "run_xyz789" }`
+- **Response (`200`):** `{ "ok": true, "summary_path": "04-Projetos-OpenCode/2026-12-13-mvp-gerador-de-propostas-entrega.md" }`
+
+---
+
+## 2. Protocolo Híbrido LLM → Vault (`pegasus_action`)
+
+Para manter o consumo de tokens mínimo e funcionar perfeitamente em `openai/gpt-oss-120b` e `qwen/qwen3.8-27b` sem tool-calling pesado:
+
+1. O System Prompt instrui o Pegasus a responder sempre em **PT-BR direto, prático e sem enrolação**.
+2. O Pegasus **só emite** o bloco abaixo quando:
+   - O usuário pedir para anotar, salvar, registrar, estruturar, avaliar ou decidir; **OU**
+   - O modo selecionado for `"avaliar"` e houver ideias suficientes para gerar uma nota de avaliação ou decisão.
+3. Formato exato no final da resposta do modelo:
+````markdown
+```pegasus_action
+{
+  "actions": [
+    {
+      "type": "create_note",
+      "folder": "01-Inbox",
+      "title": "Título curto da ideia",
+      "tags": ["saas", "clinicas"],
+      "scores": { "retorno": 8, "velocidade": 7, "esforco": 4 },
+      "body": "## Resumo\n...\n\n## Próximos passos\n- ..."
+    }
+  ]
+}
+```
+````
+4. **Regras no backend (`brain.py`):**
+   - Extrai o bloco com regex tolerante (` ```pegasus_action\s*(\{.*?\})\s*``` `).
+   - Remove o bloco da string final exibida ao usuário (o usuário nunca vê JSON cru!).
+   - Valida `folder` (somente uma das 4 pastas canônicas) e `type` (`create_note`, `update_note` ou `update_memory`).
+   - `update_note` com `body` vira `pending_update` (diff para o usuário confirmar); `status`, `append`, `tags` e `scores` gravam direto.
+   - `update_memory` acrescenta a linha de `append` em `MEMORIA.md` e atualiza `atualizado_em`.
+   - Notas criadas em `02-Ideias-Avaliadas` ou `03-Decisoes` ganham `## Referências` com `[[pasta/nome-sem-extensao]]` das notas de origem (`source_notes` da ação, notas fixadas e notas que o mesmo lote atualiza).
+   - O SPEC em `04-Projetos-OpenCode` recebe `Notas de origem: [[...]]` dentro de `## Contexto do Vault`, e o resumo de entrega liga ao SPEC e às notas de origem com wikilinks.
+   - Para `02-Ideias-Avaliadas`: se `scores` (`retorno`, `velocidade`, `esforco`) vier preenchido, o Python recalcula `score = round(retorno * 0.45 + velocidade * 0.35 + (11 - esforco) * 0.20, 2)` e `recomendacao` deterministicamente antes de gravar o frontmatter YAML!
+   - Se o JSON do modelo vier malformado, o backend **não quebra** a resposta do chat — registra aviso no log local e entrega a resposta textual normalmente (o usuário ainda tem o botão `📥 Salvar na Inbox` de 1 clique!).
+
+---
+
+## 3. Templates Markdown do Obsidian Vault
+
+### 3.1 `01-Inbox/YYYY-MM-DD-<slug>.md`
+```markdown
+---
+tipo: inbox
+titulo: "<Título>"
+criado_em: 2026-12-13
+status: nova
+origem: chat
+tags: [ideia]
+---
+
+# <Título>
+
+<Conteúdo capturado>
+```
+
+### 3.2 `02-Ideias-Avaliadas/YYYY-MM-DD-<slug>.md`
+```markdown
+---
+tipo: ideia-avaliada
+titulo: "<Título>"
+criado_em: 2026-12-13
+status: avaliada
+retorno: 8
+velocidade: 7
+esforco: 4
+score: 7.45
+recomendacao: "Validar Antes"
+tags: [ideia, avaliada]
+---
+
+# <Título>
+
+## Resumo da Oportunidade
+...
+
+## Pontuação (Retorno × Velocidade × Esforço)
+| Critério | Nota (1–10) | Peso |
+|---|---|---|
+| Retorno / Dinheiro | 8 | 45% |
+| Velocidade | 7 | 35% |
+| Esforço (invertido) | 4 | 20% |
+| **Score Final** | **7.45** | **100%** |
+
+## Riscos e Próximo Passo
+...
+```
+
+### 3.3 `03-Decisoes/YYYY-MM-DD-<slug>.md`
+```markdown
+---
+tipo: decisao
+titulo: "<Título da Decisão>"
+criado_em: 2026-12-13
+escolhida: "<Nome da Ideia Escolhida>"
+status: decidida
+---
+
+# <Título da Decisão>
+
+## Matriz Comparativa
+| Ideia | Retorno | Velocidade | Esforço | Score | Veredito |
+|---|---|---|---|---|---|
+| ... | ... | ... | ... | ... | ... |
+
+## Decisão Final e Justificativa
+...
+
+## Próximo Passo Imediato
+...
+```
+
+### 3.4 `04-Projetos-OpenCode/YYYY-MM-DD-<slug>-spec.md`
+```markdown
+---
+tipo: projeto-opencode
+titulo: "<Título>"
+criado_em: 2026-12-13
+agente: gerente
+status: enviado
+notas_origem:
+  - "02-Ideias-Avaliadas/..."
+---
+
+# SPEC — <Título>
+
+## Objetivo
+...
+
+## Contexto do Vault
+...
+
+## Entregáveis Esperados
+- ...
+
+## Critérios de Pronto
+- ...
+```
+
+---
+
+## 4. Sessões contínuas do OpenCode no chat (Prompt D)
+
+### 4.1 Tabela `chats` (migração automática em `chat_store.init()`)
+Colunas novas: `kind` (`'chat'` | `'opencode'`), `pinned` (0/1), `opencode_session_id`, `opencode_agent`, `opencode_run_id`.
+`opencode_runs` ganhou `chat_id` e `reply_msg_id` (resposta já gravada no histórico).
+`GET /api/chats` devolve esses campos, fixados primeiro, e `oc_status` (status da última run do projeto).
+
+### 4.2 `POST /api/opencode/chat` → 202
+Corpo: `{ "chat_id"?: str, "message": str, "agent"?: str (padrão "pesquisador"), "pinned_notes"?: [str], "workdir"?: str }`.
+- Sem `chat_id`: cria chat `kind='opencode'` e roda `opencode-cli run --title "[Pegasus] <título>" --agent <a> [--file <nota>]... --auto <mensagem>`.
+- Com `chat_id` (projeto já com sessão): `opencode-cli run --session <id> --agent <a> [--file ...] --auto <mensagem>`.
+- A mensagem vai natural (sem SPEC). 400 se o projeto ainda está respondendo, se o chat não é `opencode` ou se o agente é inválido; 404 se o chat não existe.
+- Resposta: `{ ok, chat, user_message, run_id, status: "working" }`.
+- Ao terminar o CLI, a resposta completa (texto final da sessão raiz no `opencode.db` em `mode=ro`, ou o stdout limpo como fallback) é gravada em `messages` com `role='assistant'`, `mode='opencode'`, `model='opencode/<agente>'`.
+
+### 4.3 `GET /api/opencode/chat/<chat_id>/live` → 200
+`{ ok, chat_id, run_id, status: "working"|"done"|"error"|"idle"|"unknown", agent, active_agents, session_id, partial_text, duration_sec, tokens_in, tokens_out, alerts, reply_saved, reply_message_id }`.
+O frontend faz polling a cada 2,5 s enquanto `status == "working"` e recarrega o feed quando `reply_message_id` aparece.
+
+### 4.4 Fixar e renomear
+- `PATCH /api/chats/<chat_id>` com `{ "pinned"?: bool, "title"?: str }` → `{ ok, chat }`.
+- `POST /api/chats/<chat_id>/pin` com `{ "pinned"?: bool }` (sem corpo: alterna) → `{ ok, chat }`.
+
+### 4.5 `POST /api/opencode/run` (Modal detalhado)
+Continua igual, e agora também cria um chat `kind='opencode'` vinculado (devolvido em `chat`) para o projeto aparecer na sidebar e poder ser continuado.

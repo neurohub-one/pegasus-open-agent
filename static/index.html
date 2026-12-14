@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="dark">
+  <title>Pegasus</title>
+  <link rel="icon" href="/pegasus.ico" type="image/x-icon">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app" id="app">
+
+    <!-- ===================== Barra lateral ===================== -->
+    <aside class="sidebar" id="sidebar" aria-label="Barra lateral">
+      <div class="sb-brand">
+        <img class="brand-logo" src="/pegasus-logo.png" width="26" height="26" alt="Pegasus">
+        <span class="brand-name">PEGASUS</span>
+        <button class="icon-btn" id="btn-collapse" type="button" title="Recolher barra lateral" aria-label="Recolher barra lateral"><span data-icon="panel"></span></button>
+      </div>
+
+      <label class="sb-search">
+        <span data-icon="search"></span>
+        <input type="search" id="sb-search" placeholder="Buscar conversas e notas" autocomplete="off" spellcheck="false">
+      </label>
+
+      <button class="new-chat-btn" id="btn-new-chat" type="button"><span data-icon="plus"></span><span>Nova conversa</span></button>
+
+      <div class="sb-scroll">
+        <section class="sb-section hidden" id="sb-pinned" aria-label="Fixados">
+          <h2 class="sb-title sb-title-icon"><span data-icon="pushpin"></span><span>Fixados</span></h2>
+          <ul class="chat-list" id="pinned-list"></ul>
+        </section>
+
+        <section class="sb-section hidden" id="sb-projects" aria-label="Projetos OpenCode">
+          <h2 class="sb-title">Projetos OpenCode</h2>
+          <ul class="chat-list" id="project-list"></ul>
+        </section>
+
+        <section class="sb-section" aria-label="Conversas">
+          <h2 class="sb-title">Conversas</h2>
+          <div id="chat-groups"></div>
+          <p class="sb-empty hidden" id="chat-list-empty">Nenhuma conversa ainda.</p>
+        </section>
+
+        <section class="sb-section" aria-label="Vault">
+          <div class="sb-title-row">
+            <h2 class="sb-title">Vault</h2>
+            <div class="spacer"></div>
+            <button class="mini-btn" id="btn-memory" type="button" title="Abrir MEMORIA.md (memória persistente)"><span data-icon="brain"></span><span>Memória</span></button>
+            <button class="icon-btn xs" id="btn-vault-refresh" type="button" title="Recarregar Vault" aria-label="Recarregar Vault"><span data-icon="refresh"></span></button>
+          </div>
+          <div class="vault-tree" id="vault-tree"></div>
+        </section>
+      </div>
+
+      <div class="sb-footer">
+        <button class="foot-btn" id="groq-status" type="button" title="Status da chave Groq">
+          <span class="dot" id="groq-status-dot"></span>
+          <span class="foot-label">Groq</span>
+          <span class="foot-sub" id="groq-status-text">Configurar</span>
+        </button>
+        <button class="foot-btn" id="btn-settings" type="button" title="Configurações">
+          <span data-icon="settings"></span>
+          <span class="foot-label">Configurações</span>
+        </button>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+
+    <!-- ===================== Área principal ===================== -->
+    <main class="main" id="main">
+      <header class="topbar">
+        <button class="icon-btn" id="btn-expand" type="button" title="Abrir barra lateral" aria-label="Abrir barra lateral"><span data-icon="menu"></span></button>
+        <div class="segmented" role="tablist" aria-label="Seção">
+          <button type="button" class="seg active" data-view="chat" role="tab" aria-selected="true">Chat</button>
+          <button type="button" class="seg" data-view="vault" role="tab" aria-selected="false">Vault</button>
+        </div>
+        <div class="topbar-title" id="chat-title"></div>
+        <span class="offline-badge hidden" id="offline-badge"><span data-icon="alert"></span>Servidor offline</span>
+        <button class="oc-pill" id="oc-pill" type="button" title="OpenCode Ao Vivo">
+          <span class="dot idle" id="oc-pill-dot"></span>
+          <span class="oc-pill-label">OpenCode</span>
+          <span class="oc-pill-sub" id="oc-pill-sub"></span>
+        </button>
+      </header>
+
+      <!-- ---------- Visão Chat ---------- -->
+      <section class="view view-chat" id="view-chat">
+        <div class="feed-scroll" id="feed-scroll">
+          <div class="feed" id="feed">
+            <div class="hero" id="hero">
+              <div class="emblem">
+                <div class="emblem-halo"></div>
+                <div class="emblem-ring">
+                  <img class="emblem-logo" src="/pegasus-logo.png" width="108" height="108" alt="Pegasus">
+                </div>
+              </div>
+              <h1 class="hero-title">O que vamos capturar ou decidir hoje?</h1>
+              <p class="hero-sub">Brainstorm, memória real no Obsidian e decisões com critério.</p>
+              <div class="hero-slot" id="hero-slot"></div>
+              <div class="hero-cards">
+                <button class="hero-card" type="button" data-chip="capturar">
+                  <span class="hero-card-icon" data-icon="bulb"></span>
+                  <span class="hero-card-title">Capturar Ideia</span>
+                  <span class="hero-card-text">Anote em segundos, por texto ou voz, direto na Inbox.</span>
+                </button>
+                <button class="hero-card" type="button" data-chip="avaliar">
+                  <span class="hero-card-icon" data-icon="scale"></span>
+                  <span class="hero-card-title">Avaliar &amp; Decidir</span>
+                  <span class="hero-card-text">Retorno × Velocidade × Esforço com matriz no Vault.</span>
+                </button>
+                <button class="hero-card" type="button" data-chip="opencode">
+                  <span class="hero-card-icon" data-icon="rocket"></span>
+                  <span class="hero-card-title">Executar no OpenCode</span>
+                  <span class="hero-card-text">Gere o SPEC e dispare seus agentes em 1 clique.</span>
+                </button>
+              </div>
+            </div>
+            <div class="messages" id="messages"></div>
+          </div>
+        </div>
+
+        <div class="voice-live hidden" id="voice-live" role="dialog" aria-label="Conversa por voz" aria-live="polite">
+          <div class="vl-ring" id="vl-ring"><span data-icon="waveform"></span></div>
+          <div class="vl-text">
+            <div class="vl-status" id="vl-status">Ouvindo...</div>
+            <div class="vl-sub" id="vl-sub">Fale normalmente. Envio automático após uma pausa.</div>
+          </div>
+          <button type="button" class="btn" id="vl-send"><span data-icon="arrow-up"></span><span id="vl-send-label">Enviar agora</span></button>
+          <button type="button" class="btn primary" id="vl-end"><span data-icon="x"></span>Encerrar</button>
+        </div>
+
+        <div class="dock" id="dock">
+          <div class="composer-wrap" id="composer-wrap">
+            <div class="mention-pop hidden" id="mention-pop" role="listbox" aria-label="Notas do Vault"></div>
+            <form class="composer" id="composer" autocomplete="off">
+              <div class="pinned-chips hidden" id="pinned-chips"></div>
+              <textarea id="input" rows="1" placeholder="Pergunte, anote ou dite uma ideia" aria-label="Mensagem"></textarea>
+              <div class="composer-bar">
+                <div class="mode-switch" role="radiogroup" aria-label="Modo">
+                  <button type="button" class="mode-pill active" data-mode="rapido" role="radio" aria-checked="true"><span data-icon="bolt"></span>Rápido</button>
+                  <button type="button" class="mode-pill" data-mode="avaliar" role="radio" aria-checked="false"><span data-icon="scale"></span>Avaliar &amp; Decidir</button>
+                  <button type="button" class="mode-pill" data-mode="opencode" role="radio" aria-checked="false" title="Envia a mensagem direto como missão para o OpenCode"><span data-icon="rocket"></span>OpenCode</button>
+                </div>
+                <div class="agent-picker hidden" id="agent-picker">
+                  <button type="button" class="agent-btn" id="agent-btn" aria-haspopup="listbox" aria-expanded="false" title="Agente do OpenCode">
+                    <span class="agent-btn-icon" id="agent-btn-icon"></span>
+                    <span class="agent-btn-label" id="agent-btn-label">Gerente</span>
+                    <span class="agent-btn-caret" data-icon="chevron"></span>
+                  </button>
+                  <div class="agent-menu hidden" id="agent-menu" role="listbox" aria-label="Agente do OpenCode"></div>
+                </div>
+                <div class="spacer"></div>
+                <div class="rec-indicator hidden" id="rec-indicator"><span class="rec-dot"></span><span id="rec-timer">00:00</span></div>
+                <button type="button" class="icon-btn voice-btn" id="btn-voice" title="Conversa por voz" aria-label="Conversa por voz"><span data-icon="waveform"></span></button>
+                <button type="button" class="icon-btn mic-btn" id="btn-mic" title="Gravar voz" aria-label="Gravar voz"><span data-icon="mic"></span></button>
+                <button type="submit" class="send-btn" id="btn-send" title="Enviar (Enter)" aria-label="Enviar" disabled><span data-icon="arrow-up"></span></button>
+              </div>
+            </form>
+            <p class="composer-hint">Enter envia · Shift+Enter quebra linha · @ fixa uma nota do Vault · Lê o seu Vault real a cada mensagem</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ---------- Visão Vault ---------- -->
+      <section class="view view-vault hidden" id="view-vault">
+        <div class="vault-page">
+          <div class="vault-head">
+            <div>
+              <h2 class="page-title">Vault</h2>
+              <p class="page-sub" id="vault-path-label">Obsidian</p>
+            </div>
+            <div class="spacer"></div>
+            <label class="search-field">
+              <span data-icon="search"></span>
+              <input type="search" id="vault-view-search" placeholder="Buscar por título ou texto" autocomplete="off" spellcheck="false">
+            </label>
+            <button type="button" class="btn" id="btn-memory-vault" title="Abrir MEMORIA.md (memória persistente)"><span data-icon="brain"></span>Memória</button>
+            <button type="button" class="btn primary" id="btn-new-note"><span data-icon="plus"></span>Nova nota</button>
+          </div>
+          <div class="vault-summary" id="vault-summary" aria-label="Resumo do Vault"></div>
+          <div class="vault-filters" id="vault-filters" role="tablist" aria-label="Pastas"></div>
+          <div class="vault-list" id="vault-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ===================== Drawer: Nota ===================== -->
+    <aside class="drawer" id="note-drawer" aria-hidden="true" aria-label="Nota do Vault">
+      <div class="drawer-head">
+        <div class="drawer-title-wrap">
+          <div class="drawer-kicker" id="note-path"></div>
+          <h3 class="drawer-title" id="note-title">Nota</h3>
+        </div>
+        <button class="icon-btn" type="button" data-close="note-drawer" title="Fechar" aria-label="Fechar"><span data-icon="x"></span></button>
+      </div>
+      <div class="drawer-tabs">
+        <div class="segmented small">
+          <button type="button" class="seg active" data-note-tab="view">Visualizar</button>
+          <button type="button" class="seg" data-note-tab="edit">Editar Markdown</button>
+        </div>
+      </div>
+      <div class="drawer-body">
+        <div class="fm-chips" id="note-fm"></div>
+        <div class="md note-view" id="note-view"></div>
+        <textarea class="note-editor hidden" id="note-editor" spellcheck="false"></textarea>
+      </div>
+      <div class="note-next hidden" id="note-next" aria-label="Próximo passo"></div>
+      <div class="drawer-foot">
+        <button type="button" class="btn" id="note-pin"><span data-icon="pin"></span>Fixar no chat</button>
+        <button type="button" class="btn" id="note-opencode"><span data-icon="rocket"></span>Enviar ao OpenCode</button>
+        <button type="button" class="btn" id="note-pdf" title="Imprimir ou salvar como PDF"><span data-icon="file-down"></span>Exportar PDF</button>
+        <div class="spacer"></div>
+        <button type="button" class="icon-btn" id="note-delete" title="Excluir nota" aria-label="Excluir nota"><span data-icon="trash"></span></button>
+        <button type="button" class="btn primary hidden" id="note-save"><span data-icon="check"></span>Salvar</button>
+      </div>
+    </aside>
+
+    <!-- ===================== Drawer: OpenCode Ao Vivo ===================== -->
+    <aside class="drawer wide" id="oc-drawer" aria-hidden="true" aria-label="OpenCode Ao Vivo">
+      <div class="drawer-head">
+        <div class="drawer-title-wrap">
+          <div class="drawer-kicker">Modo Profundo</div>
+          <h3 class="drawer-title">OpenCode Ao Vivo</h3>
+        </div>
+        <button class="icon-btn" type="button" data-close="oc-drawer" title="Fechar" aria-label="Fechar"><span data-icon="x"></span></button>
+      </div>
+      <div class="drawer-body">
+        <div class="oc-summary" id="oc-summary"></div>
+        <div class="oc-alerts" id="oc-alerts"></div>
+        <h4 class="section-title">Agentes</h4>
+        <div class="agent-grid" id="oc-agents"></div>
+        <h4 class="section-title">Timeline</h4>
+        <ol class="timeline" id="oc-timeline"></ol>
+        <h4 class="section-title">Execuções do Pegasus</h4>
+        <ul class="run-list" id="oc-runs"></ul>
+      </div>
+      <div class="drawer-foot">
+        <span class="muted small" id="oc-updated"></span>
+        <div class="spacer"></div>
+        <button type="button" class="btn" id="oc-new"><span data-icon="rocket"></span>Novo envio</button>
+        <button type="button" class="btn primary hidden" id="oc-save-summary"><span data-icon="file"></span><span class="btn-label">Salvar Resumo no Vault</span></button>
+      </div>
+    </aside>
+
+    <!-- ===================== Modal: Prévia de SPEC ===================== -->
+    <div class="modal" id="spec-modal" aria-hidden="true" role="dialog" aria-label="Prévia de SPEC">
+      <div class="modal-card large">
+        <div class="modal-head">
+          <h3><span data-icon="rocket"></span>Enviar ao OpenCode</h3>
+          <button class="icon-btn" type="button" data-close="spec-modal" title="Fechar" aria-label="Fechar"><span data-icon="x"></span></button>
+        </div>
+        <div class="modal-body">
+          <div class="field">
+            <label>Notas de origem</label>
+            <div class="note-picker" id="spec-notes"></div>
+          </div>
+          <div class="field">
+            <label for="spec-extra">Instruções extras (opcional)</label>
+            <div class="inline-row">
+              <input type="text" id="spec-extra" placeholder="Ex.: focar em MVP vendável em 48h">
+              <button type="button" class="btn" id="spec-generate"><span data-icon="sparkle"></span>Gerar SPEC</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="spec-title">Título do projeto</label>
+            <input type="text" id="spec-title" placeholder="Ex.: MVP Gerador de Propostas">
+          </div>
+          <div class="field">
+            <label for="spec-markdown">SPEC (edite livremente)</label>
+            <textarea id="spec-markdown" class="spec-editor" spellcheck="false" placeholder="Gere a prévia com a Groq ou escreva o SPEC aqui"></textarea>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="spec-agent">Agente</label>
+              <select id="spec-agent"></select>
+            </div>
+            <div class="field">
+              <label for="spec-workdir">Diretório de trabalho</label>
+              <input type="text" id="spec-workdir" spellcheck="false">
+              <p class="field-hint" id="spec-workdir-hint">Pasta onde o OpenCode cria e edita arquivos. Para projetos de código use uma pasta fora do Vault.</p>
+            </div>
+          </div>
+          <p class="form-msg error hidden" id="spec-error"></p>
+        </div>
+        <div class="modal-foot">
+          <span class="muted small" id="spec-status"></span>
+          <div class="spacer"></div>
+          <button type="button" class="btn ghost" data-close="spec-modal">Cancelar</button>
+          <button type="button" class="btn primary" id="spec-run">Confirmar e Disparar OpenCode</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================== Modal: Nova nota ===================== -->
+    <div class="modal" id="note-modal" aria-hidden="true" role="dialog" aria-label="Nova nota">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3><span data-icon="file"></span>Nova nota</h3>
+          <button class="icon-btn" type="button" data-close="note-modal" title="Fechar" aria-label="Fechar"><span data-icon="x"></span></button>
+        </div>
+        <div class="modal-body">
+          <div class="grid-2 even">
+            <div class="field">
+              <label for="new-note-folder">Pasta</label>
+              <select id="new-note-folder"></select>
+            </div>
+            <div class="field">
+              <label for="new-note-title">Título</label>
+              <input type="text" id="new-note-title" placeholder="Ex.: App de agendamento">
+            </div>
+          </div>
+          <div class="field">
+            <label for="new-note-content">Conteúdo (Markdown)</label>
+            <textarea id="new-note-content" class="spec-editor short" spellcheck="false" placeholder="Escreva a ideia, contexto ou decisão"></textarea>
+          </div>
+          <p class="form-msg error hidden" id="new-note-error"></p>
+        </div>
+        <div class="modal-foot">
+          <div class="spacer"></div>
+          <button type="button" class="btn ghost" data-close="note-modal">Cancelar</button>
+          <button type="button" class="btn primary" id="new-note-save">Criar nota</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================== Modal: Configurações ===================== -->
+    <div class="modal" id="settings-modal" aria-hidden="true" role="dialog" aria-label="Configurações">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3><span data-icon="settings"></span>Configurações</h3>
+          <button class="icon-btn" type="button" data-close="settings-modal" title="Fechar" aria-label="Fechar"><span data-icon="x"></span></button>
+        </div>
+        <div class="modal-body">
+          <div class="field">
+            <label for="set-key">Groq API Key</label>
+            <div class="inline-row">
+              <input type="password" id="set-key" placeholder="gsk_..." autocomplete="off" spellcheck="false">
+              <button type="button" class="btn" id="set-test"><span data-icon="key"></span>Testar chave</button>
+            </div>
+            <p class="field-hint" id="set-key-hint">A chave fica só no arquivo .env local e nunca é exibida.</p>
+          </div>
+          <div class="field">
+            <label for="set-model">Modelo Rápido</label>
+            <select id="set-model"></select>
+            <p class="field-hint" id="set-fallback-hint"></p>
+          </div>
+          <label class="toggle-row">
+            <span><strong>Auto-enviar após transcrição de voz</strong><small>Desligado: você revisa o texto antes de enviar.</small></span>
+            <input type="checkbox" id="set-autosend" class="switch">
+          </label>
+          <label class="toggle-row">
+            <span><strong>Iniciar com o Windows</strong><small>Cria ou remove o atalho na pasta Inicializar.</small></span>
+            <input type="checkbox" id="set-startup" class="switch">
+          </label>
+          <div class="field">
+            <label>Vault Obsidian</label>
+            <div class="inline-row">
+              <code class="path-box" id="set-vault-path"></code>
+              <button type="button" class="btn" id="set-open-vault"><span data-icon="folder"></span>Abrir pasta</button>
+            </div>
+          </div>
+          <p class="form-msg error hidden" id="set-error"></p>
+          <p class="form-msg ok hidden" id="set-ok"></p>
+        </div>
+        <div class="modal-foot">
+          <div class="spacer"></div>
+          <button type="button" class="btn ghost" data-close="settings-modal">Cancelar</button>
+          <button type="button" class="btn primary" id="set-save">Salvar</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================== Modal: Confirmação ===================== -->
+    <div class="modal" id="confirm-modal" aria-hidden="true" role="alertdialog">
+      <div class="modal-card small">
+        <div class="modal-body">
+          <h3 id="confirm-title">Confirmar</h3>
+          <p class="muted" id="confirm-text"></p>
+        </div>
+        <div class="modal-foot">
+          <div class="spacer"></div>
+          <button type="button" class="btn ghost" id="confirm-cancel">Cancelar</button>
+          <button type="button" class="btn primary" id="confirm-ok">Confirmar</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toasts" id="toasts" aria-live="polite"></div>
+  </div>
+  <div class="print-sheet" id="print-sheet" aria-hidden="true"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

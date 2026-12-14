@@ -1,0 +1,22 @@
+# 🪽 Pegasus
+
+Secretária pessoal local (Windows) de brainstorm, memória no Obsidian e decisões.
+Python 3.11 stdlib + HTML/CSS/JS vanilla. Zero `pip install`.
+
+## Instalação (1 vez)
+1. Extraia esta pasta em `C:\Users\brmar\OneDrive\Documentos\Pegasus\app\`.
+2. Copie `.env.example` para `.env` (ou apenas abra o app: ele cria o `.env` sozinho) e confira os caminhos.
+3. Crie o atalho da Área de Trabalho:
+   `powershell -ExecutionPolicy Bypass -File scripts\install_shortcuts.ps1`
+4. Abra o **Pegasus** pelo atalho e cole sua chave Groq em ⚙️ Configurações.
+
+## Uso diário
+- Atalho `Pegasus.lnk` → sobe o backend invisível (se ainda não estiver rodando) e abre a janela do app.
+- "Iniciar com o Windows" em ⚙️ Configurações cria/remove o atalho em `shell:startup` (sobe só o backend).
+- Diagnóstico: `data\pegasus.log` e `data\launcher.log` (sem segredos).
+- Rodar manualmente com console: `python server.py` → http://127.0.0.1:4790
+
+## Testes
+`python tests\test_backend.py` (Groq simulada; não precisa de chave).
+
+Especificação completa em `docs/`.
