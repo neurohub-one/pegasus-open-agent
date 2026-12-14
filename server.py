@@ -24,13 +24,15 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import JSONResponse, Response
+from starlette.responses import Response, StreamingResponse
 
 import brain
 import chat_store
 import config
 import groq_client
+import providers
 import vault
+from providers.base import ProviderError
 
 try:
     import opencode_bridge  # Camada 3 (opcional)
@@ -112,6 +114,7 @@ def health(cfg: dict) -> dict:
         "app": config.APP_NAME,
         "port": cfg["pegasus_port"],
         "groq_configured": bool(cfg["groq_api_key"]),
+        "ai": providers.status(cfg),
         "vault_ok": vault.ensure_vault(cfg["obsidian_vault_path"]),
         "opencode_cli_ok": Path(cfg["opencode_cli_path"]).is_file(),
         "opencode_db_ok": opencode_db_ok(cfg),
@@ -216,8 +219,8 @@ class PegasusRoute(APIRoute):
                 response = await original(request)
             except HttpError as e:
                 response = error_response(e.status, e.message, **e.extra)
-            except groq_client.GroqError as e:
-                log.warning("Groq: %s (%s)", e.message, e.code)
+            except ProviderError as e:
+                log.warning("IA (%s): %s (%s)", e.provider or "?", e.message, e.code)
                 response = error_response(e.status, e.message, code=e.code)
             except KeyError:
                 log.error("Erro interno em %s %s\n%s", request.method, request.url.path, traceback.format_exc())
@@ -283,7 +286,9 @@ def _patch_chat(chat_id: str, body: dict) -> Response:
 
 def _post_config(body: dict) -> Response:
     updates = {k: body[k] for k in ("groq_api_key", "groq_chat_model", "auto_send_voice",
-                                     "opencode_default_agent", "opencode_workdir") if k in body}
+                                     "opencode_default_agent", "opencode_workdir",
+                                     "anthropic_api_key", "gemini_api_key", "chat_provedor",
+                                     "groq_reserva_conversa") if k in body}
     cfg = config.save_config(updates)
     if body.get("startup_enabled") is not None:
         wanted = bool(body.get("startup_enabled"))
@@ -347,6 +352,22 @@ def create_app() -> FastAPI:
             return json_response(200, {"ok": True, "message": result["message"]})
         return error_response(result.get("status", 400), result.get("error", "Falha ao validar a chave."))
 
+    @r.post("/api/config/test-provider")
+    async def test_provider(request: Request):
+        body = await json_body(request)
+        name = str(body.get("provider") or "")
+        if name not in providers.PROVIDERS:
+            raise HttpError(400, "Provedor inválido. Use claude, gemini ou groq.")
+        key_field = {"claude": "anthropic_api_key", "gemini": "gemini_api_key", "groq": "groq_api_key"}[name]
+        key = str(body.get("api_key") or "").strip()
+        if not key or "•" in key:
+            key = None  # usa a chave já salva
+        result = await call(providers.get(name).test_key, config.load_config(), key)
+        if result.get("ok"):
+            return json_response(200, {"ok": True, "message": result["message"]})
+        return error_response(result.get("status", 400), result.get("error", "Falha ao validar a chave."),
+                              field=key_field)
+
     @r.post("/api/system/open-vault-folder")
     async def open_vault_folder(request: Request):
         await read_body(request, MAX_JSON_BYTES)
@@ -406,6 +427,48 @@ def create_app() -> FastAPI:
     async def post_chat(request: Request):
         body = await json_body(request)
         return json_response(200, await call(brain.handle_chat, config.load_config(), body))
+
+    @r.post("/api/chat/stream")
+    async def post_chat_stream(request: Request):
+        """Mesmo que /api/chat, mas em Server-Sent Events: `delta` (texto parcial), `actions` (gravações),
+        `done` (resposta final, igual à do /api/chat) ou `error`."""
+        body = await json_body(request)
+        cfg = config.load_config()
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue = asyncio.Queue()
+
+        def emit(event: dict) -> None:
+            loop.call_soon_threadsafe(queue.put_nowait, event)
+
+        def worker() -> None:
+            try:
+                emit({"type": "done", **brain.handle_chat(cfg, body, on_event=emit)})
+            except HttpError as e:
+                emit({"type": "error", "status": e.status, "error": config.redact(e.message)})
+            except ProviderError as e:
+                log.warning("IA (%s): %s (%s)", e.provider or "?", e.message, e.code)
+                emit({"type": "error", "status": e.status, "error": config.redact(e.message), "code": e.code})
+            except (LookupError, FileNotFoundError) as e:
+                emit({"type": "error", "status": 404, "error": config.redact(str(e) or "Não encontrado.")})
+            except ValueError as e:
+                emit({"type": "error", "status": 400, "error": config.redact(str(e) or "Requisição inválida.")})
+            except Exception:
+                log.error("Erro interno em /api/chat/stream\n%s", traceback.format_exc())
+                emit({"type": "error", "status": 500, "error": "Erro interno do Pegasus. Detalhes em data/pegasus.log."})
+            finally:
+                emit({"type": "_end"})
+
+        threading.Thread(target=worker, name="pegasus-chat-stream", daemon=True).start()
+
+        async def events():
+            while True:
+                event = await queue.get()
+                if event.get("type") == "_end":
+                    return
+                yield "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
+
+        return StreamingResponse(events(), media_type="text/event-stream; charset=utf-8",
+                                 headers={"X-Accel-Buffering": "no"})
 
     # ---- voz
     @r.post("/api/transcribe")

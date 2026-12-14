@@ -21,6 +21,10 @@ IS_WINDOWS = os.name == "nt"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if IS_WINDOWS else 0
 
 AVAILABLE_MODELS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"]
+CHAT_PROVIDERS = ["auto", "claude", "gemini", "groq"]
+# Chaves de API: nunca aparecem em resposta, log, nota ou commit (só mascaradas).
+SECRET_KEYS = ("groq_api_key", "anthropic_api_key", "gemini_api_key")
+KEY_PREFIX = {"groq_api_key": "gsk_", "anthropic_api_key": "sk-ant-", "gemini_api_key": "AIza"}
 AGENT_IDS = ["gerente", "estrategista", "copy", "pesquisador", "dev", "revisor", "video"]
 
 _HOME = Path.home()
@@ -31,6 +35,16 @@ DEFAULTS = {
     "groq_chat_model": "openai/gpt-oss-120b",
     "groq_fallback_model": "qwen/qwen3.8-27b",
     "groq_whisper_model": "whisper-large-v3-turbo",
+    # Fase 1: provedores fortes. O Claude é opcional (sem chave, fica desligado).
+    "anthropic_api_key": "",
+    "gemini_api_key": "",
+    "chat_provedor": "auto",
+    "claude_modelo_orquestrador": "claude-opus-5-5",
+    "claude_modelo_especialista": "claude-sonnet-5-5",
+    "claude_modelo_rapido": "claude-haiku-5-5",
+    "gemini_modelo": "gemini-3.8-flash",
+    # Decisão em aberto (docs/PRIVACIDADE.md): o Groq recebe a conversa se o modelo forte cair?
+    "groq_reserva_conversa": "false",
     "pegasus_host": LOOPBACK,
     "pegasus_port": "4790",
     "obsidian_vault_path": str(_HOME / "Documents" / "Pegasus-Vault"),
@@ -44,7 +58,11 @@ DEFAULTS = {
 KEYS = list(DEFAULTS.keys())
 
 _lock = threading.RLock()
-_SECRET_RE = re.compile(r"gsk_[A-Za-z0-9]{6,}")
+_SECRET_RES = (
+    (re.compile(r"gsk_[A-Za-z0-9]{6,}"), "gsk_••••"),
+    (re.compile(r"sk-ant-[A-Za-z0-9_\-]{6,}"), "sk-ant-••••"),
+    (re.compile(r"AIza[0-9A-Za-z_\-]{20,}"), "AIza••••"),
+)
 
 
 def _unquote(value: str) -> str:
@@ -186,11 +204,12 @@ def ensure_env() -> None:
         try:
             if ENV_EXAMPLE_PATH.exists():
                 for k, v in _parse_env_text(ENV_EXAMPLE_PATH.read_text(encoding="utf-8")).items():
-                    if v and k != "groq_api_key":
+                    if v and k not in SECRET_KEYS:
                         values[k] = v
         except (OSError, UnicodeDecodeError):
             pass
-        values["groq_api_key"] = ""
+        for k in SECRET_KEYS:
+            values[k] = ""
         try:
             _write_env(values)
         except OSError:
@@ -206,11 +225,18 @@ def _as_bool(value) -> bool:
 def load_config() -> dict:
     with _lock:
         raw = dict(DEFAULTS)
-        for k, v in _read_env().items():
-            if v != "" or k == "groq_api_key":
+        env = _read_env()
+        for k, v in env.items():
+            if v != "" or k in SECRET_KEYS:
                 raw[k] = v
+        if not (raw.get("gemini_api_key") or "").strip() and env.get("google_api_key"):
+            raw["gemini_api_key"] = env["google_api_key"]  # nome alternativo usado pelo Google
     cfg = {k: raw[k] for k in KEYS}
-    cfg["groq_api_key"] = (cfg["groq_api_key"] or "").strip()
+    for k in SECRET_KEYS:
+        cfg[k] = (cfg[k] or "").strip()
+    if cfg["chat_provedor"] not in CHAT_PROVIDERS:
+        cfg["chat_provedor"] = "auto"
+    cfg["groq_reserva_conversa"] = _as_bool(raw["groq_reserva_conversa"])
     cfg["pegasus_host"] = LOOPBACK  # bind exclusivo em loopback, independente do .env
     try:
         cfg["pegasus_port"] = int(str(raw["pegasus_port"]).strip())
@@ -222,9 +248,9 @@ def load_config() -> dict:
     return cfg
 
 
-def mask_key(key: str) -> str:
+def mask_key(key: str, name: str = "groq_api_key") -> str:
     key = (key or "").strip()
-    return ("gsk_••••" + key[-4:]) if key else ""
+    return (KEY_PREFIX.get(name, "") + "••••" + key[-4:]) if key else ""
 
 
 def save_config(updates: dict) -> dict:
@@ -238,12 +264,20 @@ def save_config(updates: dict) -> dict:
             key = str(key).lower()
             if key not in DEFAULTS or value is None:
                 continue
-            if key == "groq_api_key":
+            if key in SECRET_KEYS:
                 value = str(value).strip()
-                if not value or "•" in value or value == mask_key(merged.get("groq_api_key", "")):
+                if not value or "•" in value or value == mask_key(merged.get(key, ""), key):
                     continue
-                if not re.fullmatch(r"[A-Za-z0-9_\-]{10,200}", value):
-                    raise ValueError("Chave Groq em formato inválido.")
+                if not re.fullmatch(r"[A-Za-z0-9_\-]{10,300}", value):
+                    nome = {"groq_api_key": "Groq", "anthropic_api_key": "do Claude",
+                            "gemini_api_key": "do Gemini"}[key]
+                    raise ValueError(f"Chave {nome} em formato inválido.")
+            elif key == "chat_provedor":
+                value = str(value).strip()
+                if value not in CHAT_PROVIDERS:
+                    raise ValueError("Provedor de IA inválido.")
+            elif key == "groq_reserva_conversa":
+                value = "true" if _as_bool(value) else "false"
             elif key == "groq_chat_model":
                 value = str(value).strip()
                 if value not in AVAILABLE_MODELS:
@@ -267,12 +301,16 @@ def save_config(updates: dict) -> dict:
 
 
 def redact(text) -> str:
-    """Remove qualquer chave Groq de um texto (logs e mensagens de erro)."""
+    """Remove qualquer chave de API (Groq, Claude, Gemini) de um texto (logs e mensagens de erro)."""
     s = str(text)
-    key = (_read_env().get("groq_api_key") or "").strip()
-    if len(key) >= 8:
-        s = s.replace(key, "gsk_••••")
-    return _SECRET_RE.sub("gsk_••••", s)
+    env = _read_env()
+    for name in SECRET_KEYS + ("google_api_key",):
+        key = (env.get(name) or "").strip()
+        if len(key) >= 8:
+            s = s.replace(key, KEY_PREFIX.get(name, "") + "••••")
+    for rx, repl in _SECRET_RES:
+        s = rx.sub(repl, s)
+    return s
 
 
 # ------------------------------------------------------------ Inicialização com o Windows
@@ -325,6 +363,11 @@ def set_startup_enabled(enabled: bool) -> bool:
 
 # ------------------------------------------------------------ Visão pública (GET /api/config)
 
+def _ai_status(cfg: dict) -> dict:
+    import providers  # import tardio: providers depende de config
+    return providers.status(cfg)
+
+
 def public_config(cfg=None) -> dict:
     cfg = cfg or load_config()
     return {
@@ -335,6 +378,18 @@ def public_config(cfg=None) -> dict:
         "groq_fallback_model": cfg["groq_fallback_model"],
         "groq_whisper_model": cfg["groq_whisper_model"],
         "available_models": list(AVAILABLE_MODELS),
+        "claude_key_configured": bool(cfg["anthropic_api_key"]),
+        "claude_key_masked": mask_key(cfg["anthropic_api_key"], "anthropic_api_key"),
+        "gemini_key_configured": bool(cfg["gemini_api_key"]),
+        "gemini_key_masked": mask_key(cfg["gemini_api_key"], "gemini_api_key"),
+        "chat_provedor": cfg["chat_provedor"],
+        "chat_providers": list(CHAT_PROVIDERS),
+        "claude_modelos": {"orquestrador": cfg["claude_modelo_orquestrador"],
+                           "especialista": cfg["claude_modelo_especialista"],
+                           "rapido": cfg["claude_modelo_rapido"]},
+        "gemini_modelo": cfg["gemini_modelo"],
+        "groq_reserva_conversa": cfg["groq_reserva_conversa"],
+        "ai": _ai_status(cfg),
         "vault_path": cfg["obsidian_vault_path"],
         "opencode_default_agent": cfg["opencode_default_agent"],
         "opencode_workdir": cfg["opencode_workdir"],

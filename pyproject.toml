@@ -9,6 +9,9 @@ requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.168,<0.169",
     "uvicorn>=0.56,<0.57",
+    # Provedores de IA (Fase 1, PR 2). O Claude é opcional: sem ANTHROPIC_API_KEY ele fica desligado.
+    "anthropic>=2.20,<3",
+    "google-genai>=3.9,<4",
 ]
 
 [dependency-groups]

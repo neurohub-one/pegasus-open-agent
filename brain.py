@@ -1,4 +1,9 @@
-"""Pegasus — orquestração da secretária: contexto real do Vault, prompt, parser de pegasus_action e gravação."""
+"""Pegasus — orquestração da secretária: contexto real do Vault, prompt, ferramentas nativas e gravação.
+
+Fase 1: o modelo grava no Vault chamando ferramentas nativas (create_note, update_note, update_memory)
+em vez de escrever o bloco `pegasus_action`. O parser do bloco continua como reserva, para modelos que
+ainda o escrevam. A resposta pode vir em streaming (`on_event`).
+"""
 from __future__ import annotations
 
 import json
@@ -6,8 +11,9 @@ import logging
 import re
 
 import chat_store
-import groq_client
+import providers
 import vault
+from providers.base import REASONING, ProviderError
 
 log = logging.getLogger("pegasus.brain")
 
@@ -17,6 +23,7 @@ HISTORY_MESSAGES = 12
 HISTORY_CHARS = 2000
 MAX_ACTIONS = 10
 MODES = ("rapido", "avaliar")
+MAX_TOOL_ROUNDS = 3  # rodadas modelo -> ferramentas -> modelo numa mesma mensagem
 
 SYSTEM_PROMPT = """Você é o **Pegasus**, secretária pessoal de brainstorm, memória e decisões do usuário.
 Responda SEMPRE em português do Brasil, direto, prático e sem enrolação. Use Markdown simples (títulos curtos, listas, negrito, tabelas quando ajudarem).
@@ -40,27 +47,21 @@ Responda SEMPRE em português do Brasil, direto, prático e sem enrolação. Use
 - `esforco`: complexidade/tempo/atrito técnico (10 = muito difícil).
 NÃO calcule o score final você mesmo: o sistema calcula `score = retorno*0.45 + velocidade*0.35 + (11-esforco)*0.20` e grava o resultado. Faixas: >= 7.50 Prioridade Alta (Executar); 5.50–7.49 Validar Antes; < 5.50 Congelar / Descartar.
 
-## Gravação no Vault (pegasus_action)
-Emita UM bloco `pegasus_action` no FINAL da resposta SOMENTE quando o usuário pedir para anotar, salvar, registrar, estruturar, avaliar ou decidir — ou quando o modo for "Avaliar & Decidir" e houver ideias suficientes. Nas demais conversas, NÃO emita o bloco.
-O usuário não vê o bloco; ele vê sua resposta em texto e um chip de confirmação. Formato exato (JSON válido, aspas duplas, sem comentários):
-
-```pegasus_action
-{"actions": [
-  {"type": "create_note", "folder": "01-Inbox", "title": "Título curto", "tags": ["tag"], "body": "## Resumo\\n...\\n\\n## Próximos passos\\n- ..."}
-]}
-```
+## Gravação no Vault (ferramentas)
+Você grava no Vault chamando as ferramentas `create_note`, `update_note` e `update_memory`. Chame-as SOMENTE quando o usuário pedir para anotar, salvar, registrar, estruturar, avaliar ou decidir — ou quando o modo for "Avaliar & Decidir" e houver ideias suficientes. Nas demais conversas, não chame ferramentas.
+O usuário vê sua resposta em texto e um chip de confirmação para cada gravação. Depois de gravar, confirme em 1 frase curta o que foi salvo.
 
 Regras por tipo:
-- Captura simples → `create_note` em `01-Inbox` com `title`, `tags` e `body` (resumo fiel do que o usuário disse + próximos passos curtos).
+- Captura simples → `create_note` com `folder` = `01-Inbox`, `title`, `tags` e `body` (resumo fiel do que o usuário disse + próximos passos curtos).
 - Ao salvar uma ideia nova em `01-Inbox`, termine o texto da resposta com 1 linha de estimativa inicial: `Estimativa inicial: Retorno X/10 · Velocidade Y/10 · Esforço Z/10 — quer que eu já avalie e mova para 02-Ideias-Avaliadas?` (X, Y e Z são inteiros de 1 a 10).
 - A estimativa inicial é só texto da resposta: não crie nota em `02-Ideias-Avaliadas` nem use `scores` até o usuário confirmar.
-- Avaliação de uma ideia → `create_note` em `02-Ideias-Avaliadas` com `scores`: {"retorno": n, "velocidade": n, "esforco": n} e `body` com as seções `## Resumo da Oportunidade` e `## Riscos e Próximo Passo`. Não escreva a tabela de pontuação: o sistema gera. Se a ideia veio da Inbox, adicione também `{"type": "update_note", "path": "<caminho exato da Inbox>", "status": "avaliada"}`.
-- Comparação/decisão → `create_note` em `03-Decisoes` com `matrix`: [{"ideia": "Nome", "retorno": n, "velocidade": n, "esforco": n}, ...], `escolhida` (opcional) e `body` com `## Decisão Final e Justificativa` e `## Próximo Passo Imediato`. Não escreva a tabela: o sistema monta a Matriz Comparativa ordenada pelo score.
+- Avaliação de uma ideia → `create_note` em `02-Ideias-Avaliadas` com `scores` (retorno, velocidade, esforco) e `body` com as seções `## Resumo da Oportunidade` e `## Riscos e Próximo Passo`. Não escreva a tabela de pontuação: o sistema gera. Se a ideia veio da Inbox, chame também `update_note` com o `path` exato da Inbox e `status` = `avaliada`.
+- Comparação/decisão → `create_note` em `03-Decisoes` com `matrix` (lista de ideias com retorno, velocidade e esforco), `escolhida` (opcional) e `body` com `## Decisão Final e Justificativa` e `## Próximo Passo Imediato`. Não escreva a tabela: o sistema monta a Matriz Comparativa ordenada pelo score.
 - Atualizar nota existente → `update_note` com `path` exato do <vault> e um ou mais de: `append` (texto a acrescentar), `body` (substitui o conteúdo), `status`, `tags`, `scores`.
 - `body` é Markdown sem frontmatter e sem o título `#` (o sistema adiciona).
 - `update_note` com `body` substitui a nota inteira: o sistema mostra um diff e só grava depois que o usuário confirmar. Prefira `append` quando bastar acrescentar.
-- Ao criar nota em `02-Ideias-Avaliadas` ou `03-Decisoes` a partir de notas existentes, inclua `"source_notes": ["<caminho exato>", ...]`: o sistema gera a seção `## Referências` com [[wikilinks]] do Obsidian.
-- Memória permanente: quando o usuário pedir "lembra que eu...", "salva na memória..." ou declarar uma preferência/decisão duradoura, emita `{"type": "update_memory", "append": "- fato curto e objetivo"}`. Nunca grave segredos, senhas ou chaves na memória.
+- Ao criar nota em `02-Ideias-Avaliadas` ou `03-Decisoes` a partir de notas existentes, preencha `source_notes` com os caminhos exatos: o sistema gera a seção `## Referências` com [[wikilinks]] do Obsidian.
+- Memória permanente: quando o usuário pedir "lembra que eu...", "salva na memória..." ou declarar uma preferência/decisão duradoura, chame `update_memory` com um fato curto e objetivo. Nunca grave segredos, senhas ou chaves na memória.
 """
 
 AVALIAR_INSTRUCTIONS = """
@@ -75,6 +76,83 @@ RAPIDO_INSTRUCTIONS = """
 ## Modo atual: Rápido
 Brainstorm, captura e organização. Seja breve. Grave no Vault só quando o usuário pedir.
 """
+
+_SCORES_SCHEMA = {
+    "type": "object",
+    "description": "Notas inteiras de 1 a 10. O sistema calcula o score; não envie o score.",
+    "properties": {
+        "retorno": {"type": "integer", "minimum": 1, "maximum": 10},
+        "velocidade": {"type": "integer", "minimum": 1, "maximum": 10},
+        "esforco": {"type": "integer", "minimum": 1, "maximum": 10},
+    },
+    "required": ["retorno", "velocidade", "esforco"],
+}
+
+# Ferramentas nativas (formato neutro: cada provedor converte para o seu). Os nomes são os mesmos tipos
+# de ação do antigo bloco pegasus_action, então a gravação passa pelo mesmo código (execute_actions).
+TOOLS = [
+    {
+        "name": "create_note",
+        "description": "Cria uma nota nova no Vault do Obsidian (captura, avaliação, decisão ou SPEC).",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "folder": {"type": "string", "enum": list(vault.FOLDERS)},
+                "title": {"type": "string", "description": "Título curto."},
+                "body": {"type": "string", "description": "Markdown sem frontmatter e sem o título #."},
+                "tags": {"type": "array", "items": {"type": "string"}},
+                "scores": _SCORES_SCHEMA,
+                "matrix": {
+                    "type": "array",
+                    "description": "Só em 03-Decisoes: ideias comparadas.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "ideia": {"type": "string"},
+                            "retorno": {"type": "integer", "minimum": 1, "maximum": 10},
+                            "velocidade": {"type": "integer", "minimum": 1, "maximum": 10},
+                            "esforco": {"type": "integer", "minimum": 1, "maximum": 10},
+                        },
+                        "required": ["ideia", "retorno", "velocidade", "esforco"],
+                    },
+                },
+                "escolhida": {"type": "string", "description": "Só em 03-Decisoes: ideia escolhida."},
+                "source_notes": {"type": "array", "items": {"type": "string"},
+                                 "description": "Caminhos exatos das notas de origem (viram [[wikilinks]])."},
+            },
+            "required": ["folder", "title", "body"],
+        },
+    },
+    {
+        "name": "update_note",
+        "description": "Atualiza uma nota existente do Vault. `body` substitui a nota inteira e só é gravado "
+                       "depois que o usuário confirmar o diff; prefira `append`.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Caminho exato da nota, como aparece no <vault>."},
+                "append": {"type": "string"},
+                "body": {"type": "string"},
+                "status": {"type": "string"},
+                "tags": {"type": "array", "items": {"type": "string"}},
+                "scores": _SCORES_SCHEMA,
+            },
+            "required": ["path"],
+        },
+    },
+    {
+        "name": "update_memory",
+        "description": "Acrescenta um fato duradouro ao MEMORIA.md (preferência ou decisão permanente). "
+                       "Nunca grave segredos, senhas ou chaves.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"append": {"type": "string", "description": "Fato curto e objetivo."}},
+            "required": ["append"],
+        },
+    },
+]
+TOOL_NAMES = {t["name"] for t in TOOLS}
+
 
 _THINK_RE = re.compile(r"<think(?:ing)?>.*?</think(?:ing)?>", re.S | re.I)
 _ACTION_RE = re.compile(r"```[ \t]*pegasus_action[ \t]*\r?\n?\s*(\{.*?\})\s*```", re.S | re.I)
@@ -157,6 +235,62 @@ def extract_actions(text: str):
     return clean, actions[:MAX_ACTIONS], error
 
 
+class StreamFilter:
+    """Filtra o texto em streaming: esconde <think>...</think> e tudo a partir de um bloco
+    ```pegasus_action (reserva antiga). A versão final da mensagem vem no evento "done"."""
+
+    MARKERS = ("<think>", "<thinking>", "```pegasus_action")
+
+    def __init__(self, emit):
+        self.emit = emit
+        self.buf = ""
+        self.inside_think = False
+        self.stopped = False
+
+    def feed(self, piece: str) -> None:
+        if self.stopped or not piece:
+            return
+        self.buf += piece
+        while self.buf:
+            low = self.buf.lower()
+            if self.inside_think:
+                end = re.search(r"</think(?:ing)?>", low)
+                if not end:
+                    self.buf = self.buf[-12:]  # guarda só o suficiente para achar o fechamento
+                    return
+                self.buf = self.buf[end.end():]
+                self.inside_think = False
+                continue
+            hits = [(low.find(m), m) for m in self.MARKERS if low.find(m) >= 0]
+            if hits:
+                pos, marker = min(hits)
+                if pos:
+                    self.emit(self.buf[:pos])
+                if marker.startswith("```"):
+                    self.stopped = True
+                    self.buf = ""
+                    return
+                self.buf = self.buf[pos + len(marker):]
+                self.inside_think = True
+                continue
+            # segura um possível começo de marcador no fim do pedaço
+            hold = 0
+            for m in self.MARKERS:
+                for k in range(min(len(m) - 1, len(low)), 0, -1):
+                    if low.endswith(m[:k]):
+                        hold = max(hold, k)
+                        break
+            out, self.buf = (self.buf[:-hold], self.buf[-hold:]) if hold else (self.buf, "")
+            if out:
+                self.emit(out)
+            return
+
+    def flush(self) -> None:
+        if self.buf and not self.inside_think and not self.stopped:
+            self.emit(self.buf)
+        self.buf = ""
+
+
 # ------------------------------------------------------------------ contexto
 
 def _truncate(text: str, limit: int) -> str:
@@ -213,15 +347,22 @@ def build_context(vault_path: str, message: str, mode: str, pinned_notes=None) -
     return {"text": "\n".join(parts), "included": included, "pinned": pinned_ok}
 
 
-def build_messages(history: list, message: str, mode: str, context_text: str) -> list:
+def build_prompt(history: list, message: str, mode: str, context_text: str):
+    """Retorna (system, mensagens) no formato neutro dos provedores."""
     system = SYSTEM_PROMPT + (AVALIAR_INSTRUCTIONS if mode == "avaliar" else RAPIDO_INSTRUCTIONS)
     system += f"\nData de hoje: {vault.today()}.\n\n{context_text}"
-    msgs = [{"role": "system", "content": system}]
+    msgs = []
     for m in history[-HISTORY_MESSAGES:]:
         if m.get("role") in ("user", "assistant") and m.get("content"):
             msgs.append({"role": m["role"], "content": _truncate(m["content"], HISTORY_CHARS)})
     msgs.append({"role": "user", "content": message})
-    return msgs
+    return system, msgs
+
+
+def build_messages(history: list, message: str, mode: str, context_text: str) -> list:
+    """Formato antigo (system como 1a mensagem). Mantido por compatibilidade."""
+    system, msgs = build_prompt(history, message, mode, context_text)
+    return [{"role": "system", "content": system}] + msgs
 
 
 # ------------------------------------------------------------------ execução das ações
@@ -425,13 +566,35 @@ def execute_actions(vault_path: str, actions: list, pinned_notes=None) -> list:
 
 # ------------------------------------------------------------------ fluxo completo do chat
 
-def handle_chat(cfg: dict, payload: dict) -> dict:
+def _tool_result_text(r: dict) -> tuple[str, bool]:
+    """Resumo curto do resultado de uma ferramenta, devolvido ao modelo (sem o conteúdo das notas)."""
+    kind = r.get("type")
+    if kind == "error":
+        return r.get("message") or "Falhou.", True
+    if kind == "pending_update":
+        return (f"Alteração em {r.get('path')} preparada. O usuário vai revisar o diff e confirmar; "
+                "ainda não foi gravada."), False
+    info = {k: r[k] for k in ("type", "path", "title", "score") if k in r}
+    return "Gravado: " + json.dumps(info, ensure_ascii=False), False
+
+
+def _add_usage(total: dict, usage: dict) -> None:
+    for k, v in (usage or {}).items():
+        if isinstance(v, int):
+            total[k] = total.get(k, 0) + v
+
+
+def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
+    """Uma mensagem do chat. Com `on_event`, emite {"type": "delta", "text"} enquanto o modelo escreve,
+    {"type": "actions", "actions"} quando grava no Vault, e devolve a resposta final (como /api/chat)."""
     message = str(payload.get("message") or "").strip()
     if not message:
         raise ValueError("A mensagem está vazia.")
     if len(message) > 20000:
         raise ValueError("Mensagem longa demais (máx. 20.000 caracteres).")
     mode = payload.get("mode") if payload.get("mode") in MODES else "rapido"
+    reasoning = payload.get("raciocinio") if payload.get("raciocinio") in REASONING else (
+        "longo" if mode == "avaliar" else "curto")
     pinned = payload.get("pinned_notes") if isinstance(payload.get("pinned_notes"), list) else []
     chat_id = payload.get("chat_id") or None
     vault_path = cfg["obsidian_vault_path"]
@@ -442,13 +605,57 @@ def handle_chat(cfg: dict, payload: dict) -> dict:
     history = chat_store.get_messages(chat_id, limit=HISTORY_MESSAGES) if chat else []
 
     ctx = build_context(vault_path, message, mode, pinned)
-    result = groq_client.chat_completion(cfg, build_messages(history, message, mode, ctx["text"]),
-                                         temperature=0.3 if mode == "avaliar" else 0.5)
-    text = strip_think(result["text"])
-    clean, actions, parse_error = extract_actions(text)
+    system, convo = build_prompt(history, message, mode, ctx["text"])
+    stream = StreamFilter(lambda t: on_event({"type": "delta", "text": t})) if on_event else None
+
+    texts, executed, usage, chain, first = [], [], {}, None, None
+    for round_no in range(MAX_TOOL_ROUNDS):
+        try:
+            result = providers.chat(cfg, system=system, messages=convo, tools=TOOLS,
+                                    temperature=0.3 if mode == "avaliar" else 0.5, reasoning=reasoning,
+                                    on_text=stream.feed if stream else None, chain=chain)
+        except ProviderError as err:
+            if first is None:
+                raise
+            # Já houve gravação nesta mensagem: não perde o que foi feito por causa da 2a rodada.
+            log.warning("Rodada %s do modelo falhou depois das ferramentas: %s", round_no + 1, err.code)
+            break
+        first = first or result
+        chain = [result.provider]  # as rodadas seguintes ficam no mesmo provedor
+        _add_usage(usage, result.usage)
+        texts.append(result.text)
+        calls = [c for c in result.tool_calls if c["name"] in TOOL_NAMES]
+        unknown = [c for c in result.tool_calls if c["name"] not in TOOL_NAMES]
+        if not result.tool_calls:
+            break
+        round_results = execute_actions(vault_path, [{**c["input"], "type": c["name"]} for c in calls], pinned)
+        executed.extend(round_results)
+        if on_event and round_results:
+            on_event({"type": "actions", "actions": round_results})
+        if round_no == MAX_TOOL_ROUNDS - 1:
+            break
+        convo.append(result.assistant_message())
+        for call, res in zip(calls, round_results):
+            content, is_error = _tool_result_text(res)
+            convo.append({"role": "tool", "tool_call_id": call["id"], "name": call["name"],
+                          "content": content, "is_error": is_error})
+        for call in unknown:
+            convo.append({"role": "tool", "tool_call_id": call["id"], "name": call["name"],
+                          "content": f"Ferramenta desconhecida: {call['name']}", "is_error": True})
+        if stream and texts[-1].strip():
+            stream.feed("\n\n")
+    if stream:
+        stream.flush()
+
+    text = strip_think("\n\n".join(t for t in texts if t and t.strip()))
+    clean, legacy_actions, parse_error = extract_actions(text)
     if parse_error:
         log.warning("Resposta do modelo com pegasus_action inválido: %s", parse_error)
-    executed = execute_actions(vault_path, actions, pinned) if actions else []
+    if legacy_actions:  # reserva: modelo que ainda escreveu o bloco antigo
+        legacy_results = execute_actions(vault_path, legacy_actions, pinned)
+        executed.extend(legacy_results)
+        if on_event and legacy_results:
+            on_event({"type": "actions", "actions": legacy_results})
     pending = [a for a in executed if a.get("type") == "pending_update"]
     if not clean:
         saved = [a for a in executed if a.get("path") and a.get("type") != "pending_update"]
@@ -468,7 +675,7 @@ def handle_chat(cfg: dict, payload: dict) -> dict:
         chat["title"] = auto_title
 
     user_msg = chat_store.add_message(chat["id"], "user", message, mode)
-    assistant = chat_store.add_message(chat["id"], "assistant", clean, mode, executed, result["model"])
+    assistant = chat_store.add_message(chat["id"], "assistant", clean, mode, executed, first.model)
     return {
         "ok": True,
         "chat_id": chat["id"],
@@ -476,5 +683,9 @@ def handle_chat(cfg: dict, payload: dict) -> dict:
         "user_message_id": user_msg["id"],
         "assistant_message": assistant,
         "pending_updates": pending,
-        "latency_ms": result["latency_ms"],
+        "latency_ms": first.latency_ms,
+        "provider": first.provider,
+        "used_fallback": first.used_fallback,
+        "reasoning": reasoning,
+        "usage": usage,
     }
