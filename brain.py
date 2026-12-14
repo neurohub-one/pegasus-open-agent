@@ -11,6 +11,7 @@ import logging
 import re
 
 import chat_store
+import contexto
 import providers
 import vault
 from providers.base import REASONING, ProviderError
@@ -34,6 +35,12 @@ Responda SEMPRE em português do Brasil, direto, prático e sem enrolação. Use
 - Só cite notas, ideias, scores e decisões que aparecem em <vault>. Nunca invente notas, caminhos, números ou datas.
 - Se algo não estiver no Vault, diga claramente que não encontrou e ofereça anotar.
 - Ao citar uma nota, use o caminho exato (ex.: `01-Inbox/2026-12-13-minha-ideia.md`).
+
+## Fontes e fatos (controle de alucinação)
+- Cada nota em <vault> vem dentro de `<fonte id="N1" ...>`. Quando usar uma informação de uma nota, cite a etiqueta entre colchetes logo depois da frase, por exemplo: `Você estimou Retorno 8 para essa ideia [N2].`
+- Fato é o que está escrito nas fontes; marque o resto como opinião sua, começando com "Minha leitura:" ou "Palpite:". Nunca apresente palpite como fato.
+- Sem base nas fontes, diga "não encontrei isso no seu Vault" em vez de inventar.
+- Contas e números (como o score) quem calcula é o sistema, não você.
 
 ## Pastas do Vault
 - `01-Inbox`: ideias soltas recém-capturadas.
@@ -298,53 +305,10 @@ def _truncate(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit].rstrip() + "\n…(nota truncada)"
 
 
-def build_context(vault_path: str, message: str, mode: str, pinned_notes=None) -> dict:
-    vault.ensure_vault(vault_path)
-    index = vault.build_context_index(vault_path, max_chars=7000)
-    try:
-        memory = vault.read_memory(vault_path).strip()
-    except OSError as e:
-        log.warning("MEMORIA.md indisponível: %s", e)
-        memory = ""
-    parts = ["<memoria>", memory or "(vazia)", "</memoria>", "<vault>", "# Índice do Vault (todas as notas)", index]
-    used = sum(len(p) + 1 for p in parts)
-    included, pinned_ok = [], []
-
-    def add_note(path, content, label):
-        nonlocal used
-        remaining = CONTEXT_LIMIT - used - 120
-        if remaining < 400:
-            return False
-        block = f"\n## {label}: {path}\n{_truncate(content, min(NOTE_LIMIT, remaining))}\n"
-        parts.append(block)
-        used += len(block)
-        included.append(path)
-        return True
-
-    for rel in (pinned_notes or [])[:10]:
-        if not isinstance(rel, str):
-            continue
-        try:
-            note = vault.read_note(vault_path, rel)
-        except (ValueError, FileNotFoundError, OSError):
-            continue
-        if note["path"] in included:
-            continue
-        if add_note(note["path"], note["content"], "Nota fixada pelo usuário (conteúdo completo)"):
-            pinned_ok.append(note["path"])
-
-    if mode == "avaliar":
-        candidates = vault.list_notes(vault_path, ["01-Inbox", "02-Ideias-Avaliadas"])[:8]
-    else:
-        candidates = vault.relevant_notes(vault_path, message, limit=5, exclude=set(included))
-    for n in candidates:
-        if n["path"] in included:
-            continue
-        if not add_note(n["path"], n["content"], "Nota relevante (conteúdo completo)"):
-            break
-
-    parts.append("</vault>")
-    return {"text": "\n".join(parts), "included": included, "pinned": pinned_ok}
+def build_context(vault_path: str, message: str, mode: str, pinned_notes=None, cfg=None) -> dict:
+    """Compatibilidade: o montador de contexto agora fica em contexto.py."""
+    ctx = contexto.montar({**(cfg or {}), "obsidian_vault_path": vault_path}, message, mode, pinned_notes)
+    return {"text": ctx.texto, "included": ctx.included, "pinned": ctx.pinned, "ctx": ctx}
 
 
 def build_prompt(history: list, message: str, mode: str, context_text: str):
@@ -604,8 +568,8 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
         raise LookupError("Conversa não encontrada.")
     history = chat_store.get_messages(chat_id, limit=HISTORY_MESSAGES) if chat else []
 
-    ctx = build_context(vault_path, message, mode, pinned)
-    system, convo = build_prompt(history, message, mode, ctx["text"])
+    ctx = contexto.montar(cfg, message, mode, pinned)
+    system, convo = build_prompt(history, message, mode, ctx.texto)
     stream = StreamFilter(lambda t: on_event({"type": "delta", "text": t})) if on_event else None
 
     texts, executed, usage, chain, first = [], [], {}, None, None
@@ -613,7 +577,7 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
         try:
             result = providers.chat(cfg, system=system, messages=convo, tools=TOOLS,
                                     temperature=0.3 if mode == "avaliar" else 0.5, reasoning=reasoning,
-                                    on_text=stream.feed if stream else None, chain=chain)
+                                    on_text=stream.feed if stream else None, chain=chain, nivel=ctx.nivel)
         except ProviderError as err:
             if first is None:
                 raise
@@ -674,8 +638,11 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
         chat_store.rename_chat(chat["id"], auto_title)
         chat["title"] = auto_title
 
+    sources = ctx.citadas(clean)
+    meta = {"provider": first.provider, "reasoning": reasoning, "sources": sources,
+            "semantica": ctx.semantica, "usage": usage}
     user_msg = chat_store.add_message(chat["id"], "user", message, mode)
-    assistant = chat_store.add_message(chat["id"], "assistant", clean, mode, executed, first.model)
+    assistant = chat_store.add_message(chat["id"], "assistant", clean, mode, executed, first.model, meta=meta)
     return {
         "ok": True,
         "chat_id": chat["id"],
@@ -688,4 +655,5 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
         "used_fallback": first.used_fallback,
         "reasoning": reasoning,
         "usage": usage,
+        "sources": sources,
     }

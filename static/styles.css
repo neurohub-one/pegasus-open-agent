@@ -852,3 +852,5 @@ svg.ic { width: 16px; height: 16px; flex-shrink: 0; display: block; }
 
 /* Fase 1: mensagem em streaming trocada pela versão final sem repetir a animação */
 .msg.no-anim { animation: none; }
+.saved-chips.sources { align-items: center; }
+.sources-label { font-size: 12px; color: var(--text-muted, #888); margin-right: 4px; }

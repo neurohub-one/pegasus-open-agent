@@ -61,8 +61,11 @@ Pontos para o Lucas decidir (não alteram o plano, só a regra):
 
 A voz continua indo para o Groq Whisper (ponto 2 acima).
 
-## Como aplicar no código (a partir da Fase 1)
-- Cada pedaço de contexto leva uma etiqueta de origem (nota, livro, web, perfil) e um nível (local, forte, público).
-- O cliente de IA recusa mandar um pedaço de nível acima do permitido para o provedor escolhido.
-- Teste automatizado para essa recusa.
-- Logs nunca guardam chaves (já existe: `config.redact`) nem o texto do perfil.
+## Como está aplicado no código (Fase 1)
+- O montador de contexto (`contexto.py`) marca cada pedaço com origem (memória, índice, nota) e nível.
+- O cliente de IA (`providers/__init__.py`) recusa mandar um pedido de nível acima do permitido para o
+  provedor: notas e conversa (nível forte) só vão ao Groq nos casos da tabela acima; perfil nunca vai ao
+  Groq; nível local nunca sai. Testes em `tests/test_indice.py` (TestPrivacidade).
+- O índice das notas e os vetores ficam em `PEGASUS_DATA_DIR/indice`; os embeddings são calculados no
+  computador (modelo local), então as notas não são enviadas a ninguém para indexar.
+- Logs nunca guardam chaves (`config.redact` cobre Groq, Claude e Gemini) nem o texto do perfil.

@@ -14,9 +14,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-# Níveis de privacidade (docs/PRIVACIDADE.md): até onde um provedor pode receber dados.
-NIVEL_FORTE = "forte"      # Claude e Gemini: podem receber conversa, notas e memória
-NIVEL_PUBLICO = "publico"  # Groq e NVIDIA: só conteúdo público, salvo decisão explícita do usuário
+# Níveis de privacidade (docs/PRIVACIDADE.md), do mais aberto ao mais protegido.
+NIVEL_PUBLICO = "publico"  # pode ir para modelos gratuitos (Groq, NVIDIA) e buscadores
+NIVEL_FORTE = "forte"      # conversa, notas e memória: só modelos fortes (Claude, Gemini)
+NIVEL_PERFIL = "perfil"    # perfil/termômetro (Fase 7): só modelos fortes, nunca gratuitos
+NIVEL_LOCAL = "local"      # chaves, .env, banco inteiro: nunca sai do computador
+NIVEIS = (NIVEL_PUBLICO, NIVEL_FORTE, NIVEL_PERFIL, NIVEL_LOCAL)
+
+
+def max_nivel(niveis) -> str:
+    """Nível mais protegido de uma lista (regra de ouro: na dúvida, o dado sobe de nível)."""
+    best = NIVEL_PUBLICO
+    for n in niveis:
+        n = n if n in NIVEIS else NIVEL_LOCAL
+        if NIVEIS.index(n) > NIVEIS.index(best):
+            best = n
+    return best
 
 REASONING = ("curto", "longo")
 

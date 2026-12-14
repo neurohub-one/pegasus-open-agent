@@ -38,7 +38,7 @@ GEMINI_KEY = "AIzaFAKEKEYPROVIDERS1234567890abcdef"
 def cfg_with(**over):
     cfg = config.load_config()
     cfg.update({"groq_api_key": "", "anthropic_api_key": "", "gemini_api_key": "", "chat_provedor": "auto",
-                "groq_reserva_conversa": False, "obsidian_vault_path": str(VAULT)})
+                "groq_reserva_conversa": False, "obsidian_vault_path": str(VAULT), "busca_semantica": False})
     cfg.update(over)
     return cfg
 
@@ -385,7 +385,7 @@ class TestStreaming(unittest.TestCase):
         saved_cfg = config.load_config
         p(config, "load_config", lambda: {**saved_cfg(), "groq_api_key": GROQ_KEY, "anthropic_api_key": "",
                                           "gemini_api_key": "", "chat_provedor": "auto",
-                                          "obsidian_vault_path": str(VAULT)})
+                                          "obsidian_vault_path": str(VAULT), "busca_semantica": False})
         httpd = server.create_server(port=0)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(httpd.server_close)
@@ -414,7 +414,7 @@ class TestStreaming(unittest.TestCase):
         p = Patch(self)
         saved_cfg = config.load_config
         p(config, "load_config", lambda: {**saved_cfg(), "groq_api_key": "", "anthropic_api_key": "",
-                                          "gemini_api_key": "", "obsidian_vault_path": str(VAULT)})
+                                          "gemini_api_key": "", "obsidian_vault_path": str(VAULT), "busca_semantica": False})
         httpd = server.create_server(port=0)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(httpd.server_close)

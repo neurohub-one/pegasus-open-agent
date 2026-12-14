@@ -19,6 +19,12 @@ Python 3.11 + FastAPI/Uvicorn (versões travadas no `uv.lock`) + HTML/CSS/JS van
 - Diagnóstico: `pegasus.log` e `launcher.log` na pasta de dados (sem segredos).
 - Backup: `python scripts\backup_pegasus.py backup` (detalhes em [docs/DADOS_E_BACKUP.md](docs/DADOS_E_BACKUP.md)).
 
+## Busca nas notas
+O Pegasus mantém um índice das notas para achar as relevantes pelo significado, não só pela palavra.
+Na primeira vez ele baixa um modelo pequeno (~220 MB) para a pasta de dados; depois tudo roda offline.
+Sem o modelo, ele usa a busca por palavra-chave. Para desligar: `BUSCA_SEMANTICA=false` no `.env`.
+As respostas citam as notas usadas com etiquetas como [N1], e a mensagem mostra a lista de fontes.
+
 ## Onde ficam os dados
 O banco de conversas e os logs ficam em `PEGASUS_DATA_DIR`, por padrão `%LOCALAPPDATA%\Pegasus`,
 fora do OneDrive (o OneDrive trava o SQLite ao sincronizar). Na primeira vez, o Pegasus copia o banco

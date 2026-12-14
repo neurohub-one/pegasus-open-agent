@@ -1036,13 +1036,22 @@
       wrap.append(el('div', { class: 'bubble', text: msg.content }));
     } else {
       const body = el('div', { class: 'assistant-body' }, el('div', { class: 'md', html: MD.render(msg.content) }));
-      const metaBits = [fmtTime(msg.created_at), msg.model, msg.mode === 'avaliar' ? 'Avaliar & Decidir' : null].filter(Boolean);
+      const metaBits = [fmtTime(msg.created_at), msg.model, msg.mode === 'avaliar' ? 'Avaliar & Decidir' : null,
+        msg.meta && msg.meta.reasoning === 'longo' ? 'raciocínio longo' : null].filter(Boolean);
       if (metaBits.length) body.append(el('div', { class: 'msg-meta', text: metaBits.join(' · ') }));
       wrap.append(el('div', { class: 'assistant-row' }, logoAvatar(), body));
       const all = Array.isArray(msg.actions) ? msg.actions : [];
       const actions = all.filter((a) => a.type !== 'pending_update');
       const pending = all.filter((a) => a.type === 'pending_update');
       if (actions.length) wrap.append(el('div', { class: 'saved-chips' }, actions.map(savedChip)));
+      const sources = (msg.meta && Array.isArray(msg.meta.sources)) ? msg.meta.sources : [];
+      if (sources.length) {
+        // Fontes citadas pelo modelo ([N1], [N2]...), conferidas pelo Python contra o contexto enviado.
+        wrap.append(el('div', { class: 'saved-chips sources' }, el('span', { class: 'sources-label', text: 'Fontes' }),
+          sources.map((src) => el('button', {
+            class: 'saved-chip source', type: 'button', title: src.path, onclick: () => openNote(src.path),
+          }, el('span', { class: 'chip-path', text: `[${src.id}] ${src.title || src.path}` })))));
+      }
       for (const p of pending) wrap.append(pendingCard(msg, p));
     }
     const bar = el('div', { class: 'msg-actions' });
