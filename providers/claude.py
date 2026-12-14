@@ -146,7 +146,8 @@ def _result(message, t0: float) -> ChatResult:
              + int(getattr(u, "cache_read_input_tokens", 0) or 0)
              + int(getattr(u, "cache_creation_input_tokens", 0) or 0),
              "output_tokens": int(getattr(u, "output_tokens", 0) or 0),
-             "cache_read_input_tokens": int(getattr(u, "cache_read_input_tokens", 0) or 0)}
+             "cache_read_input_tokens": int(getattr(u, "cache_read_input_tokens", 0) or 0),
+             "cache_creation_input_tokens": int(getattr(u, "cache_creation_input_tokens", 0) or 0)}
     raw = [b.model_dump(exclude_none=True) for b in message.content]
     return ChatResult(text="".join(text), model=message.model, provider=NAME, tool_calls=calls, usage=usage,
                       latency_ms=int((time.perf_counter() - t0) * 1000), stop_reason=stop, raw=raw)

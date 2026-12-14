@@ -32,6 +32,9 @@ def _mes(ts: _dt.datetime | None = None) -> str:
     return (ts or _dt.datetime.now()).strftime("%Y-%m")
 
 
+CACHE_ESCRITA_FATOR = 1.25  # cache de 5 minutos (ephemeral)
+
+
 def preco(cfg: dict, provider: str, model: str):
     """(entrada, saída, cache) em US$/1M tokens, ou None se o preço não é conhecido."""
     if provider in GRATUITOS:
@@ -51,9 +54,11 @@ def preco(cfg: dict, provider: str, model: str):
 def custo(cfg: dict, provider: str, model: str, usage: dict) -> float:
     p = preco(cfg, provider, model) or (0.0, 0.0, 0.0)
     cache = int(usage.get("cache_read_input_tokens") or 0)
-    entrada = max(int(usage.get("input_tokens") or 0) - cache, 0)
+    escrita = int(usage.get("cache_creation_input_tokens") or 0)  # gravar no cache custa 1,25x a entrada
+    entrada = max(int(usage.get("input_tokens") or 0) - cache - escrita, 0)
     saida = int(usage.get("output_tokens") or 0)
-    return round((entrada * p[0] + saida * p[1] + cache * p[2]) / 1_000_000, 6)
+    return round((entrada * p[0] + escrita * p[0] * CACHE_ESCRITA_FATOR + saida * p[1] + cache * p[2])
+                 / 1_000_000, 6)
 
 
 def _conn():
