@@ -18,6 +18,11 @@ dependencies = [
     "fastembed>=0.9,<1",
 ]
 
+[project.optional-dependencies]
+# Fase 2: leitor de páginas com navegador (opcional). Instalar: `uv sync --extra pesquisa` e depois
+# `uv run crawl4ai-setup` (baixa o navegador). Sem ele, a pesquisa usa o leitor simples (stdlib).
+pesquisa = ["crawl4ai>=0.9,<0.10"]
+
 [dependency-groups]
 dev = ["pytest>=8"]
 

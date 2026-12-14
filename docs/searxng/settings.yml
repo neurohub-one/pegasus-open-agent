@@ -1,0 +1,36 @@
+# SearXNG para o Pegasus (Fase 2). Copie este arquivo para uma pasta FORA do repositório
+# (passo a passo em docs/PESQUISA.md). A chave secreta NÃO fica aqui: vai na variável
+# SEARXNG_SECRET do `docker run`, gerada na hora.
+use_default_settings: true
+
+general:
+  instance_name: "Pegasus"
+
+server:
+  # Uso só local (127.0.0.1): o limitador público do SearXNG não é necessário.
+  limiter: false
+  public_instance: false
+  image_proxy: false
+
+search:
+  safe_search: 0
+  default_lang: "pt-BR"
+  # O Pegasus lê os resultados em JSON.
+  formats:
+    - html
+    - json
+
+# Buscadores usados em rodízio pelo Pegasus (SEARXNG_BUSCADORES no .env).
+engines:
+  - name: google
+    disabled: false
+  - name: bing
+    disabled: false
+  - name: duckduckgo
+    disabled: false
+  - name: brave
+    disabled: false
+  - name: startpage
+    disabled: false
+  - name: mojeek
+    disabled: false
