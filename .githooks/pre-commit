@@ -1,0 +1,10 @@
+#!/bin/sh
+# Pegasus: bloqueia commit com credenciais, .env ou caminhos pessoais.
+# Ative uma vez por clone:  git config core.hooksPath .githooks
+for PY in python python3 py; do
+  if command -v "$PY" >/dev/null 2>&1; then
+    exec "$PY" "$(git rev-parse --show-toplevel)/scripts/check_secrets.py" --staged
+  fi
+done
+echo "pre-commit: Python não encontrado; não foi possível checar segredos." >&2
+exit 1

@@ -1,10 +1,10 @@
 # PROMPT_EVOLUCAO_CLAUDE.md — 2 Prompts Cirúrgicos para o Claude Code
 
 **Pasta do projeto (rodar o Claude Code aqui):**
-`C:\Users\brmar\OneDrive\Documentos\Pegasus\app`
+`C:\Users\SEU_USUARIO\OneDrive\Documentos\Pegasus\app`
 
 **Vault Obsidian real:**
-`C:\Users\brmar\OneDrive\Documentos\Pegasus`
+`C:\Users\SEU_USUARIO\OneDrive\Documentos\Pegasus`
 
 **Assets já preparados no projeto:**
 - `static/pegasus-logo.png` (512×512 monocromático em alta definição)
@@ -17,7 +17,7 @@
 ## Como rodar no Claude Code
 Abra o PowerShell na pasta do app:
 ```powershell
-cd "C:\Users\brmar\OneDrive\Documentos\Pegasus\app"
+cd "C:\Users\SEU_USUARIO\OneDrive\Documentos\Pegasus\app"
 claude
 ```
 Rode o **Prompt A** primeiro (deixe terminar e validar os testes) e depois rode o **Prompt B** (pode ser na mesma sessão ou em nova sessão com `/clear`).
@@ -27,7 +27,7 @@ Rode o **Prompt A** primeiro (deixe terminar e validar os testes) e depois rode 
 ## PROMPT A — Redesign Preto & Branco + Neon Branco + Zero Emojis + Logo Pegasus
 
 ```text
-Você está trabalhando no projeto Pegasus dentro de `C:\Users\brmar\OneDrive\Documentos\Pegasus\app` (Vault Obsidian em `C:\Users\brmar\OneDrive\Documentos\Pegasus`).
+Você está trabalhando no projeto Pegasus dentro de `C:\Users\SEU_USUARIO\OneDrive\Documentos\Pegasus\app` (Vault Obsidian em `C:\Users\SEU_USUARIO\OneDrive\Documentos\Pegasus`).
 
 Execute um redesign visual completo do frontend (`static/index.html`, `static/styles.css`, `static/app.js`) e remova todos os emojis residuais de textos de UI/erro no backend (`server.py`, `groq_client.py`, `brain.py`, `opencode_bridge.py`) sem quebrar nenhum endpoint nem nenhum dos 22 testes existentes.
 
@@ -68,13 +68,13 @@ Ao finalizar:
 ## PROMPT B — 4 Melhorias Reais do Dossiê (Memória, @nota + Wikilinks, Pipeline 1-Clique e Diff de Edição)
 
 ```text
-Você está trabalhando no projeto Pegasus em `C:\Users\brmar\OneDrive\Documentos\Pegasus\app` (Vault Obsidian em `C:\Users\brmar\OneDrive\Documentos\Pegasus`).
+Você está trabalhando no projeto Pegasus em `C:\Users\SEU_USUARIO\OneDrive\Documentos\Pegasus\app` (Vault Obsidian em `C:\Users\SEU_USUARIO\OneDrive\Documentos\Pegasus`).
 Mantenha 100% Python 3.11 stdlib (zero pip install), visual 100% Preto & Branco + Neon Branco e zero emojis.
 
 Implemente estas 4 melhorias cirúrgicas e de baixo risco no backend e frontend:
 
 ### 1. Memória Persistente Leve (`MEMORIA.md` na raiz do Vault)
-- Arquivo já existe em `C:\Users\brmar\OneDrive\Documentos\Pegasus\MEMORIA.md`.
+- Arquivo já existe em `C:\Users\SEU_USUARIO\OneDrive\Documentos\Pegasus\MEMORIA.md`.
 - `vault.py`: adicione `read_memory(vault_path) -> str` (cria padrão se faltar; limita leitura para contexto em ~2.500 chars) e `update_memory(vault_path, content=None, append=None) -> str` (escrita atômica UTF-8).
 - `server.py`: adicione `GET /api/vault/memory` (retorna `{"ok": true, "path": "MEMORIA.md", "content": "..."}`) e `PUT /api/vault/memory` (salva edição manual do usuário).
 - `brain.py`: injete `<memoria>...</memoria>` no contexto enviado à Groq em toda conversa (antes de `<vault>`), e adicione suporte à ação `{"type": "update_memory", "append": "- ..."}` no bloco `pegasus_action` (para quando o usuário disser *"lembra que eu..."*, *"salva na memória..."*).
@@ -114,7 +114,7 @@ Implemente estas 4 melhorias cirúrgicas e de baixo risco no backend e frontend:
 ## PROMPT C — Gatilho Rápido OpenCode no Chat + Emblema Pegasus sem Quadrado + Pulso Neon Reativo à Voz
 
 ```text
-Você está trabalhando na pasta local `C:\Users\brmar\OneDrive\Documentos\Pegasus\app`.
+Você está trabalhando na pasta local `C:\Users\SEU_USUARIO\OneDrive\Documentos\Pegasus\app`.
 Mantenha 100% HTML/CSS/JS vanilla (zero biblioteca externa, respeite a CSP `default-src 'self'`), visual 100% Preto & Branco com Neon Branco sutil e ZERO emojis.
 
 Implemente estas 2 evoluções cirúrgicas em `static/index.html`, `static/styles.css` e `static/app.js` (sem quebrar nenhum endpoint nem nenhum dos 25 testes existentes):
@@ -162,7 +162,7 @@ Implemente estas 2 evoluções cirúrgicas em `static/index.html`, `static/style
 ## PROMPT D — Sessões Contínuas do OpenCode no Chat + Seção "Projetos OpenCode" na Sidebar (estilo Claude)
 
 ```text
-Você está trabalhando na pasta local `C:\Users\brmar\OneDrive\Documentos\Pegasus\app` (Vault Obsidian em `C:\Users\brmar\OneDrive\Documentos\Pegasus`).
+Você está trabalhando na pasta local `C:\Users\SEU_USUARIO\OneDrive\Documentos\Pegasus\app` (Vault Obsidian em `C:\Users\SEU_USUARIO\OneDrive\Documentos\Pegasus`).
 Mantenha 100% Python 3.11 stdlib (zero pip install), visual 100% Preto & Branco com Neon Branco sutil e ZERO emojis.
 
 Resolva 3 problemas reais descobertos no uso do modo OpenCode:
@@ -229,7 +229,7 @@ Implemente esta arquitetura limpa e testada:
 ## PROMPT E — Polimento Final V2 (Conversa por Voz estilo Gemini Live + Botão Ouvir + Exportar PDF + Top 3 Score + Pré-score)
 
 ```text
-Você está trabalhando na pasta local `C:\Users\brmar\OneDrive\Documentos\Pegasus\app` (Vault Obsidian em `C:\Users\brmar\OneDrive\Documentos\Pegasus`).
+Você está trabalhando na pasta local `C:\Users\SEU_USUARIO\OneDrive\Documentos\Pegasus\app` (Vault Obsidian em `C:\Users\SEU_USUARIO\OneDrive\Documentos\Pegasus`).
 Mantenha 100% Python 3.11 stdlib, 100% HTML/CSS/JS vanilla (zero CDN, zero biblioteca externa, respeite a CSP `default-src 'self'`), visual 100% Preto & Branco + Neon Branco e ZERO emojis.
 
 Implemente este pacote final de 4 ajustes enxutos e sem bugs (sem quebrar nenhum endpoint nem nenhum dos 29 testes existentes):

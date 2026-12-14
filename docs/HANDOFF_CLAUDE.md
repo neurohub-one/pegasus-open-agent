@@ -3,7 +3,7 @@
 ## 0. Preparação do Projeto "Pegasus" no Claude Pro (fazer 1 vez)
 
 1. Crie o Projeto **Pegasus** no Claude Pro.
-2. Adicione em **Project Knowledge (Conhecimento do Projeto)** apenas os 4 arquivos de `C:\Users\brmar\.gemini\antigravity\scratch\pegasus\docs\`:
+2. Adicione em **Project Knowledge (Conhecimento do Projeto)** apenas os 4 arquivos de `C:\Users\SEU_USUARIO\.gemini\antigravity\scratch\pegasus\docs\`:
    - `SPEC.md`
    - `ARQUITETURA.md`
    - `CONTRATOS.md`
@@ -20,7 +20,7 @@ Regras fixas:
 - Nunca exponha GROQ_API_KEY em logs, respostas HTTP ou arquivos do Vault.
 ```
 
-> **Dica de Vault:** mantivemos o Vault em `C:\Users\brmar\Documents\Pegasus-Vault` para evitar travamentos de arquivo (*file lock*) do OneDrive durante escritas atômicas do Python/Obsidian. Se quiser backup em nuvem depois, basta alterar `OBSIDIAN_VAULT_PATH` no `.env`.
+> **Dica de Vault:** mantivemos o Vault em `C:\Users\SEU_USUARIO\Documents\Pegasus-Vault` para evitar travamentos de arquivo (*file lock*) do OneDrive durante escritas atômicas do Python/Obsidian. Se quiser backup em nuvem depois, basta alterar `OBSIDIAN_VAULT_PATH` no `.env`.
 
 ---
 

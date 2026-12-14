@@ -1,7 +1,7 @@
 # ARQUITETURA.md — Pegasus
 
 ## 1. Visão Geral e Princípios
-- **Runtime:** Python `3.11` (`C:\Users\brmar\AppData\Local\Programs\Python\Python311\python.exe` / `pythonw.exe`).
+- **Runtime:** Python `3.11` (`C:\Users\SEU_USUARIO\AppData\Local\Programs\Python\Python311\python.exe` / `pythonw.exe`).
 - **Dependências externas Python:** **ZERO** (100% biblioteca padrão: `http.server`, `socketserver`, `sqlite3`, `urllib.request`, `urllib.error`, `subprocess`, `json`, `pathlib`, `re`, `uuid`, `threading`, `time`, `datetime`, `unicodedata`, `os`).
 - **Dependências externas Frontend:** **ZERO** (HTML5 + CSS3 + JS ES2020 vanilla servido localmente por `server.py`).
 - **RAM esperada:** ~25–35 MB no backend Python + janela leve `--app` reaproveitando o processo do Edge/Chrome já existente no Windows.
@@ -28,7 +28,7 @@
         ▼                          ▼                          ▼
 ┌──────────────────┐   ┌────────────────────────┐   ┌───────────────────────────┐
 │ Groq API ($0)    │   │ Obsidian Vault (.md)   │   │ OpenCode Desktop v2.5.1   │
-│ • gpt-oss-120b   │   │ C:\Users\brmar\        │   │ • opencode-cli.exe run    │
+│ • gpt-oss-120b   │   │ C:\Users\SEU_USUARIO\        │   │ • opencode-cli.exe run    │
 │ • qwen3.8-27b    │   │ Documents\Pegasus-Vault│   │ • opencode.db (mode=ro)   │
 │ • whisper-v3-trb │   │ 01..04 pastas reais    │   │ • 7 agentes NVIDIA ($0)   │
 └──────────────────┘   └────────────────────────┘   └───────────────────────────┘
@@ -37,7 +37,7 @@
 ---
 
 ## 2. Estrutura de Diretórios do Projeto
-Caminho raiz do projeto: `C:\Users\brmar\.gemini\antigravity\scratch\pegasus\`
+Caminho raiz do projeto: `C:\Users\SEU_USUARIO\.gemini\antigravity\scratch\pegasus\`
 
 ```text
 pegasus/
@@ -76,14 +76,14 @@ Todos os caminhos abaixo foram auditados diretamente nesta máquina:
 
 | Componente | Caminho / Valor Verificado |
 |---|---|
-| Python 3.11 (CLI) | `C:\Users\brmar\AppData\Local\Programs\Python\Python311\python.exe` |
-| Python 3.11 (Silencioso) | `C:\Users\brmar\AppData\Local\Programs\Python\Python311\pythonw.exe` |
+| Python 3.11 (CLI) | `C:\Users\SEU_USUARIO\AppData\Local\Programs\Python\Python311\python.exe` |
+| Python 3.11 (Silencioso) | `C:\Users\SEU_USUARIO\AppData\Local\Programs\Python\Python311\pythonw.exe` |
 | Microsoft Edge (preferencial) | `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe` |
 | Google Chrome (fallback) | `C:\Program Files\Google\Chrome\Application\chrome.exe` |
-| Obsidian Vault Pegasus | `C:\Users\brmar\Documents\Pegasus-Vault` |
-| OpenCode CLI v2.5.1 | `C:\Users\brmar\AppData\Roaming\ai.opencode.desktop\cli\2.5.1-x64\opencode-cli.exe` |
-| OpenCode SQLite DB | `C:\Users\brmar\.local\share\opencode\opencode.db` |
-| OpenCode Agentes | `C:\Users\brmar\.config\opencode\agents\*.md` |
+| Obsidian Vault Pegasus | `C:\Users\SEU_USUARIO\Documents\Pegasus-Vault` |
+| OpenCode CLI v2.5.1 | `C:\Users\SEU_USUARIO\AppData\Roaming\ai.opencode.desktop\cli\2.5.1-x64\opencode-cli.exe` |
+| OpenCode SQLite DB | `C:\Users\SEU_USUARIO\.local\share\opencode\opencode.db` |
+| OpenCode Agentes | `C:\Users\SEU_USUARIO\.config\opencode\agents\*.md` |
 | Agentes configurados (7) | `gerente`, `estrategista`, `copy`, `pesquisador`, `dev`, `revisor`, `video` |
 | Hub Visual existente | Porta `4789` (NÃO usar) |
 | Porta fixa do Pegasus | `4790` (`http://127.0.0.1:4790`) |
@@ -152,7 +152,7 @@ cmd = [
 ```
 Execução em thread daemon dedicada:
 - `creationflags = subprocess.CREATE_NO_WINDOW` (0x08000000 no Windows — impede qualquer janela de console!).
-- `cwd = str(workdir)` (padrão `C:\Users\brmar\.gemini\antigravity\scratch`).
+- `cwd = str(workdir)` (padrão `C:\Users\SEU_USUARIO\.gemini\antigravity\scratch`).
 - `stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace"`.
 - Salva registro da execução em `data/pegasus.db` (tabela `opencode_runs`: `id, title, agent, spec_path, session_id, status, started_at, finished_at, exit_code, output_tail`).
 
