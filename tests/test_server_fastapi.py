@@ -1,4 +1,5 @@
 """Fase 1, PR 1: servidor FastAPI no lugar do http.server, com as mesmas 28 rotas e o mesmo contrato."""
+import http.client
 import json
 import os
 import sys
@@ -88,8 +89,16 @@ class TestFastApiServer(unittest.TestCase):
         self.assertEqual((s, json.loads(body)["error"]), (400, "JSON inválido no corpo da requisição."))
         s, body, _ = self.req("POST", "/api/vault/quick-save", raw=b"[1, 2]")
         self.assertEqual(s, 400)
-        s, body, _ = self.req("POST", "/api/vault/quick-save", raw=b"x" * (server.MAX_JSON_BYTES + 1))
-        self.assertEqual(s, 413)
+        # Content-Length acima do limite: 413 antes de ler o corpo (só cabeçalhos, sem corrida de envio).
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            conn.putrequest("POST", "/api/vault/quick-save")
+            conn.putheader("Content-Type", "application/json")
+            conn.putheader("Content-Length", str(server.MAX_JSON_BYTES + 1))
+            conn.endheaders()
+            self.assertEqual(conn.getresponse().status, 413)
+        finally:
+            conn.close()
 
     def test_opencode_ausente_responde_501(self):
         saved = server.opencode_bridge
