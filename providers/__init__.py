@@ -111,6 +111,14 @@ def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: flo
                             f"({', '.join(chain)}). Configure o Claude ou o Gemini.", status=400,
                             code="privacidade_recusada", retryable=False)
     chain = allowed
+    import custos  # import tardio: custos usa o banco local
+    if custos.bloqueia_pagos(cfg):
+        free = [n for n in chain if custos.preco(cfg, n, model_for(cfg, n, role) or "") == (0.0, 0.0, 0.0)]
+        if not free:
+            raise ProviderError(f"Limite mensal de custo com IA (US$ {custos.limite(cfg):g}) atingido. "
+                                "Aumente em Configurações ou espere o próximo mês.", status=400,
+                                code="limite_mensal", retryable=False)
+        chain = free
     emitted = []
 
     def tracked(piece):
@@ -126,6 +134,10 @@ def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: flo
                                    model=model_for(cfg, name, role))
             if i > 0:
                 result.used_fallback = True
+            try:
+                result.usage["custo_usd"] = custos.registrar(cfg, result.provider, result.model, role, result.usage)
+            except Exception as e:  # registrar custo nunca derruba a conversa
+                log.warning("Não foi possível registrar o custo: %s", e)
             return result
         except ProviderError as err:
             err.provider = err.provider or name

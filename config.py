@@ -22,6 +22,7 @@ CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if IS_WIN
 
 AVAILABLE_MODELS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"]
 CHAT_PROVIDERS = ["auto", "claude", "gemini", "groq"]
+CONFERENTE_MODOS = ["auto", "sempre", "desligado"]
 # Chaves de API: nunca aparecem em resposta, log, nota ou commit (só mascaradas).
 SECRET_KEYS = ("groq_api_key", "anthropic_api_key", "gemini_api_key")
 KEY_PREFIX = {"groq_api_key": "gsk_", "anthropic_api_key": "sk-ant-", "gemini_api_key": "AIza"}
@@ -47,6 +48,12 @@ DEFAULTS = {
     "groq_reserva_conversa": "false",
     # Busca por significado nas notas (índice local; o modelo é baixado uma vez para a pasta de dados).
     "busca_semantica": "true",
+    # Custo: limite mensal em dólar (0 = sem limite) e preço do Gemini se usar a camada paga.
+    "limite_mensal_usd": "10",
+    "gemini_preco_entrada_usd": "0",
+    "gemini_preco_saida_usd": "0",
+    # Conferente (controle de alucinação): auto, sempre ou desligado.
+    "conferente": "auto",
     "embeddings_modelo": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
     "pegasus_host": LOOPBACK,
     "pegasus_port": "4790",
@@ -239,6 +246,8 @@ def load_config() -> dict:
         cfg[k] = (cfg[k] or "").strip()
     if cfg["chat_provedor"] not in CHAT_PROVIDERS:
         cfg["chat_provedor"] = "auto"
+    if cfg["conferente"] not in CONFERENTE_MODOS:
+        cfg["conferente"] = "auto"
     cfg["groq_reserva_conversa"] = _as_bool(raw["groq_reserva_conversa"])
     cfg["busca_semantica"] = _as_bool(raw["busca_semantica"])
     cfg["pegasus_host"] = LOOPBACK  # bind exclusivo em loopback, independente do .env
@@ -280,6 +289,18 @@ def save_config(updates: dict) -> dict:
                 value = str(value).strip()
                 if value not in CHAT_PROVIDERS:
                     raise ValueError("Provedor de IA inválido.")
+            elif key == "conferente":
+                value = str(value).strip()
+                if value not in CONFERENTE_MODOS:
+                    raise ValueError("Modo do conferente inválido.")
+            elif key == "limite_mensal_usd":
+                try:
+                    num = float(str(value).replace(",", "."))
+                except ValueError:
+                    raise ValueError("Limite mensal inválido.")
+                if num < 0 or num > 10000:
+                    raise ValueError("Limite mensal deve ficar entre 0 e 10.000 dólares.")
+                value = f"{num:g}"
             elif key in ("groq_reserva_conversa", "busca_semantica"):
                 value = "true" if _as_bool(value) else "false"
             elif key == "groq_chat_model":
@@ -394,6 +415,9 @@ def public_config(cfg=None) -> dict:
         "gemini_modelo": cfg["gemini_modelo"],
         "groq_reserva_conversa": cfg["groq_reserva_conversa"],
         "ai": _ai_status(cfg),
+        "limite_mensal_usd": cfg["limite_mensal_usd"],
+        "conferente": cfg["conferente"],
+        "conferente_modos": list(CONFERENTE_MODOS),
         "vault_path": cfg["obsidian_vault_path"],
         "opencode_default_agent": cfg["opencode_default_agent"],
         "opencode_workdir": cfg["opencode_workdir"],

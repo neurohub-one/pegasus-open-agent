@@ -15,6 +15,7 @@ import urllib.request
 import uuid
 
 import config
+from providers import base
 from providers.base import NIVEL_PUBLICO, ChatResult, ProviderError
 
 log = logging.getLogger("pegasus.groq")
@@ -159,7 +160,7 @@ def _should_fallback(err: GroqError) -> bool:
 
 
 def _to_openai_messages(system: str, messages: list) -> list:
-    out = [{"role": "system", "content": system}] if system else []
+    out = [{"role": "system", "content": base.plain_system(system)}] if system else []
     for m in messages:
         role = m.get("role")
         if role == "tool":

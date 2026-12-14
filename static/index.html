@@ -144,6 +144,7 @@
                   <button type="button" class="mode-pill" data-mode="avaliar" role="radio" aria-checked="false"><span data-icon="scale"></span>Avaliar &amp; Decidir</button>
                   <button type="button" class="mode-pill" data-mode="opencode" role="radio" aria-checked="false" title="Envia a mensagem direto como missão para o OpenCode"><span data-icon="rocket"></span>OpenCode</button>
                 </div>
+                <button type="button" class="mode-pill think-toggle" id="think-toggle" aria-pressed="false" title="Pede raciocínio longo nesta mensagem (mais lento e mais caro)"><span data-icon="scale"></span>Pensar mais</button>
                 <div class="agent-picker hidden" id="agent-picker">
                   <button type="button" class="agent-btn" id="agent-btn" aria-haspopup="listbox" aria-expanded="false" title="Agente do OpenCode">
                     <span class="agent-btn-icon" id="agent-btn-icon"></span>
@@ -354,6 +355,19 @@
               <button type="button" class="btn" id="set-gemini-test"><span data-icon="key"></span>Testar chave</button>
             </div>
             <p class="field-hint" id="set-gemini-hint">Opcional. Fica só no .env local.</p>
+          </div>
+          <div class="field">
+            <label for="set-limite">Limite mensal de gasto com IA (US$)</label>
+            <input type="number" id="set-limite" min="0" step="1" inputmode="decimal">
+            <p class="field-hint" id="set-custos">Carregando gastos do mês...</p>
+          </div>
+          <div class="field">
+            <label for="set-conferente">Conferente de fatos</label>
+            <select id="set-conferente">
+              <option value="auto">Automático (só no raciocínio longo e quando há fontes)</option>
+              <option value="sempre">Sempre</option>
+              <option value="desligado">Desligado</option>
+            </select>
           </div>
           <label class="toggle-row">
             <span><strong>Groq como reserva da conversa</strong><small>Se o Claude e o Gemini falharem, o Groq (gratuito) recebe a conversa e as notas. Desligado por padrão (veja docs/PRIVACIDADE.md).</small></span>

@@ -141,6 +141,29 @@ class TestIndice(Base):
         self.assertFalse(ctx.semantica)
 
 
+class TestIndiceOcupado(Base):
+    def test_busca_nao_espera_o_indice_ocupado(self):
+        import threading, time
+        pronto, soltar = threading.Event(), threading.Event()
+
+        def segura():
+            with self.index._lock:
+                pronto.set()
+                soltar.wait(5)
+
+        t = threading.Thread(target=segura)
+        t.start()
+        pronto.wait(2)
+        antes = time.monotonic()
+        try:
+            self.assertEqual(self.index.search("qualquer coisa"), [])
+            self.assertTrue(self.index.stats().get("ocupado"))
+        finally:
+            soltar.set()
+            t.join()
+        self.assertLess(time.monotonic() - antes, 3)
+
+
 class TestContextoEFontes(Base):
     def setUp(self):
         super().setUp()
