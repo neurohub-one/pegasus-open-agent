@@ -24,6 +24,7 @@ log = logging.getLogger("pegasus.indice")
 
 TABLE = "notas"
 CHUNK_CHARS = 1200
+SEARCH_WAIT_S = 0.5  # quanto a busca espera o índice antes de cair na palavra-chave
 MIN_SIMILARITY = 0.35  # abaixo disso o trecho não entra como "relevante"
 DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
@@ -218,13 +219,19 @@ class NoteIndex:
         query = (query or "").strip()
         if not query:
             return []
-        with self._lock:
+        # Se o índice está sendo montado (ou o modelo baixando), não trava o chat: a palavra-chave assume.
+        if not self._lock.acquire(timeout=SEARCH_WAIT_S):
+            log.info("Índice ocupado; usando só a busca por palavra-chave nesta mensagem.")
+            return []
+        try:
             self.sync()
             table = self._open_table()
             if table is None:
                 return []
             vec = self.embedder.embed_query(query)
             rows = table.search(vec).distance_type("cosine").limit(limit).to_list()
+        finally:
+            self._lock.release()
         hits = []
         for r in rows:
             sim = 1.0 - float(r.get("_distance", 1.0))
@@ -234,7 +241,9 @@ class NoteIndex:
         return hits
 
     def stats(self) -> dict:
-        with self._lock:
+        if not self._lock.acquire(timeout=SEARCH_WAIT_S):
+            return {"ativo": self.error is None, "modelo": self.embedder.name, "ocupado": True, "erro": self.error}
+        try:
             manifest = self._manifest or {}
             table = self._table
             try:
@@ -243,6 +252,8 @@ class NoteIndex:
                 chunks = 0
             return {"ativo": self.error is None, "modelo": self.embedder.name,
                     "notas": len(manifest.get("notes", {})), "trechos": chunks, "erro": self.error}
+        finally:
+            self._lock.release()
 
 
 # ------------------------------------------------------------------ instância do app
