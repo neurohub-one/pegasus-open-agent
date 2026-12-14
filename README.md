@@ -25,6 +25,7 @@ antigo de `app\data\` para lá, sem apagar o original. Veja [docs/DADOS_E_BACKUP
 
 ## Testes
 `python -m unittest discover -s tests -v` (Groq simulada; não precisa de chave).
+Com [uv](https://docs.astral.sh/uv/), opcional: `uv run --group dev pytest` (instala o pytest só no ambiente de desenvolvimento; o app continua sem dependências).
 Varredura de segredos: `python scripts/check_secrets.py --all`.
 
 Especificação completa em `docs/`. O que pode ir para as APIs de IA e o que nunca sai do computador: [docs/PRIVACIDADE.md](docs/PRIVACIDADE.md).

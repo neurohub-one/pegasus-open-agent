@@ -1,0 +1,20 @@
+# Pegasus: metadados para uv/pytest. O app continua sem dependências externas
+# (só biblioteca padrão) até a Fase 1. pytest é opcional, só para desenvolvimento:
+# os testes rodam também com `python -m unittest discover -s tests -v`.
+[project]
+name = "pegasus"
+version = "0.1.0"
+description = "Secretária pessoal local: anota, avalia e decide ideias."
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
