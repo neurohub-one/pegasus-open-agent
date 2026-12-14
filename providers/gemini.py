@@ -10,6 +10,7 @@ import time
 import uuid
 
 import config
+from providers import base
 from providers.base import NIVEL_FORTE, ChatResult, ProviderError, friendly_status
 
 log = logging.getLogger("pegasus.gemini")
@@ -76,7 +77,7 @@ def _to_contents(messages: list, types) -> list:
 
 def _config(system: str, tools, temperature: float, reasoning: str, types):
     kwargs = {
-        "system_instruction": system,
+        "system_instruction": base.plain_system(system),
         "temperature": temperature,
         "max_output_tokens": 8192 if reasoning == "curto" else 32768,
         "thinking_config": types.ThinkingConfig(thinking_level="HIGH" if reasoning == "longo" else "LOW"),

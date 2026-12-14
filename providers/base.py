@@ -76,3 +76,16 @@ def friendly_status(upstream: int) -> int:
     if upstream >= 500 or upstream in (408, 429, 529):
         return 502
     return 400
+
+
+# Separa a parte fixa do prompt de sistema (cacheável) da parte que muda a cada mensagem.
+SYSTEM_SPLIT = "\n<<<PEGASUS_DINAMICO>>>\n"
+
+
+def split_system(system: str) -> tuple[str, str]:
+    fixo, sep, dinamico = (system or "").partition(SYSTEM_SPLIT)
+    return fixo, dinamico if sep else ""
+
+
+def plain_system(system: str) -> str:
+    return (system or "").replace(SYSTEM_SPLIT, "\n")

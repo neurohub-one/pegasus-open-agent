@@ -313,10 +313,48 @@ def build_context(vault_path: str, message: str, mode: str, pinned_notes=None, c
     return {"text": ctx.texto, "included": ctx.included, "pinned": ctx.pinned, "ctx": ctx}
 
 
+_TIPOS = {"string": str, "object": dict, "array": list, "integer": int, "number": (int, float), "boolean": bool}
+
+
+def _validar(valor, schema: dict, caminho: str) -> str | None:
+    tipo = schema.get("type")
+    if tipo == "integer" and isinstance(valor, float) and valor.is_integer():
+        valor = int(valor)  # Gemini e Groq às vezes mandam 7.0
+    esperado = _TIPOS.get(tipo)
+    if esperado and (not isinstance(valor, esperado) or (tipo in ("integer", "number") and isinstance(valor, bool))):
+        return f"{caminho or 'entrada'} deveria ser {tipo}"
+    if "enum" in schema and valor not in schema["enum"]:
+        return f"{caminho} fora das opções permitidas"
+    if tipo == "object":
+        for campo in schema.get("required", []):
+            if campo not in valor:
+                return f"falta o campo {(caminho + '.' if caminho else '') + campo}"
+        for campo, sub in (schema.get("properties") or {}).items():
+            if campo in valor:
+                erro = _validar(valor[campo], sub, (caminho + "." if caminho else "") + campo)
+                if erro:
+                    return erro
+    if tipo == "array" and isinstance(schema.get("items"), dict):
+        for i, item in enumerate(valor):
+            erro = _validar(item, schema["items"], f"{caminho}[{i}]")
+            if erro:
+                return erro
+    return None
+
+
+def validar_entrada(nome: str, entrada) -> str | None:
+    """Confere a entrada da ferramenta contra o input_schema (o streaming não valida no servidor)."""
+    tool = next((t for t in TOOLS if t["name"] == nome), None)
+    if tool is None:
+        return "ferramenta desconhecida"
+    return _validar(entrada, tool["input_schema"], "")
+
+
 def build_prompt(history: list, message: str, mode: str, context_text: str):
     """Retorna (system, mensagens) no formato neutro dos provedores."""
     system = SYSTEM_PROMPT + (AVALIAR_INSTRUCTIONS if mode == "avaliar" else RAPIDO_INSTRUCTIONS)
-    system += f"\nData de hoje: {vault.today()}.\n\n{context_text}"
+    # Parte fixa primeiro (o Claude guarda em cache); data e contexto do Vault mudam a cada mensagem.
+    system += providers.base.SYSTEM_SPLIT + f"Data de hoje: {vault.today()}.\n\n{context_text}"
     msgs = []
     for m in history[-HISTORY_MESSAGES:]:
         if m.get("role") in ("user", "assistant") and m.get("content"):
@@ -328,7 +366,7 @@ def build_prompt(history: list, message: str, mode: str, context_text: str):
 def build_messages(history: list, message: str, mode: str, context_text: str) -> list:
     """Formato antigo (system como 1a mensagem). Mantido por compatibilidade."""
     system, msgs = build_prompt(history, message, mode, context_text)
-    return [{"role": "system", "content": system}] + msgs
+    return [{"role": "system", "content": providers.base.plain_system(system)}] + msgs
 
 
 # ------------------------------------------------------------------ execução das ações
@@ -590,7 +628,11 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
         chain = [result.provider]  # as rodadas seguintes ficam no mesmo provedor
         _add_usage(usage, result.usage)
         texts.append(result.text)
-        calls = [c for c in result.tool_calls if c["name"] in TOOL_NAMES]
+        calls, invalid = [], []
+        for c in result.tool_calls:
+            if c["name"] in TOOL_NAMES:
+                erro = validar_entrada(c["name"], c.get("input"))
+                (invalid.append((c, erro)) if erro else calls.append(c))
         unknown = [c for c in result.tool_calls if c["name"] not in TOOL_NAMES]
         if not result.tool_calls:
             break
@@ -605,6 +647,9 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
             content, is_error = _tool_result_text(res)
             convo.append({"role": "tool", "tool_call_id": call["id"], "name": call["name"],
                           "content": content, "is_error": is_error})
+        for call, erro in invalid:
+            convo.append({"role": "tool", "tool_call_id": call["id"], "name": call["name"],
+                          "content": f"Entrada inválida: {erro}. Corrija e chame de novo.", "is_error": True})
         for call in unknown:
             convo.append({"role": "tool", "tool_call_id": call["id"], "name": call["name"],
                           "content": f"Ferramenta desconhecida: {call['name']}", "is_error": True})

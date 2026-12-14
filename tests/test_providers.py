@@ -354,8 +354,10 @@ class TestFerramentasNativas(unittest.TestCase):
             {"content": "Não consegui gravar: pasta inválida."},
         ])
         out = brain.handle_chat(cfg_with(groq_api_key=GROQ_KEY), {"message": "anota"})
-        self.assertEqual(out["assistant_message"]["actions"][0]["type"], "error")
-        self.assertIn("Pasta inválida", fake.sent[1]["messages"][-1]["content"])
+        # A validação contra o input_schema barra antes de gravar e devolve o erro ao modelo.
+        self.assertEqual(out["assistant_message"]["actions"], [])
+        self.assertIn("Entrada inválida", fake.sent[1]["messages"][-1]["content"])
+        self.assertIn("folder", fake.sent[1]["messages"][-1]["content"])
 
     def test_raciocinio_curto_e_longo(self):
         fake = FakeGroq(self, [{"content": "a"}, {"content": "b"}])
@@ -427,6 +429,33 @@ class TestStreaming(unittest.TestCase):
         self.assertEqual(events[-1]["type"], "error")
         self.assertEqual(events[-1]["status"], 400)
         self.assertIn("Configurações", events[-1]["error"])
+
+
+class TestRevisaoPR6(unittest.TestCase):
+    def test_cache_so_na_parte_fixa(self):
+        from providers import base, claude
+        system, _ = brain.build_prompt([], "oi", "rapido", "<vault>contexto</vault>")
+        blocks = claude._system_blocks(system)
+        self.assertEqual(len(blocks), 2)
+        self.assertIn("cache_control", blocks[0])
+        self.assertNotIn("cache_control", blocks[1])
+        self.assertIn("contexto", blocks[1]["text"])
+        self.assertNotIn("contexto", blocks[0]["text"])
+        self.assertNotIn(base.SYSTEM_SPLIT, base.plain_system(system))
+        # A parte fixa não muda entre mensagens (é o que permite ler o cache).
+        outro, _ = brain.build_prompt([], "outra", "rapido", "<vault>outro</vault>")
+        self.assertEqual(claude._system_blocks(outro)[0], blocks[0])
+
+    def test_valida_entrada_das_ferramentas(self):
+        self.assertIsNone(brain.validar_entrada("update_memory", {"append": "fato"}))
+        self.assertIn("append", brain.validar_entrada("update_memory", {}))
+        self.assertIn("folder", brain.validar_entrada("create_note", {"folder": "X", "title": "t", "body": "b"}))
+        ok = {"folder": "02-Ideias-Avaliadas", "title": "t", "body": "b",
+              "scores": {"retorno": 7.0, "velocidade": 5, "esforco": 3}}
+        self.assertIsNone(brain.validar_entrada("create_note", ok))
+        ruim = {**ok, "scores": {"retorno": "alto", "velocidade": 5, "esforco": 3}}
+        self.assertIsNotNone(brain.validar_entrada("create_note", ruim))
+        self.assertIsNotNone(brain.validar_entrada("update_note", "texto"))
 
 
 if __name__ == "__main__":

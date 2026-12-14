@@ -10,6 +10,7 @@ import logging
 import time
 
 import config
+from providers import base
 from providers.base import NIVEL_FORTE, ChatResult, ProviderError, friendly_status
 
 log = logging.getLogger("pegasus.claude")
@@ -72,12 +73,20 @@ def _to_claude_messages(messages: list) -> list:
     return out
 
 
+def _system_blocks(system: str) -> list:
+    fixo, dinamico = base.split_system(system)
+    blocks = [{"type": "text", "text": fixo, "cache_control": {"type": "ephemeral"}}]
+    if dinamico.strip():
+        blocks.append({"type": "text", "text": dinamico})
+    return blocks
+
+
 def _params(model: str, system: str, messages: list, tools, reasoning: str, stream: bool) -> dict:
     params = {
         "model": model,
         "max_tokens": 64000 if stream else 16000,
-        # Cache do prompt: instruções fixas primeiro; a parte que muda (contexto do Vault) vem depois.
-        "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+        # Cache do prompt: só a parte fixa leva cache_control; data e contexto do Vault vêm depois.
+        "system": _system_blocks(system),
         "messages": _to_claude_messages(messages),
         # Raciocínio adaptativo sempre ligado nesses modelos; o esforço controla curto/longo.
         "output_config": {"effort": "high" if reasoning == "longo" else "low"},
