@@ -69,3 +69,17 @@ A voz continua indo para o Groq Whisper (ponto 2 acima).
 - O índice das notas e os vetores ficam em `PEGASUS_DATA_DIR/indice`; os embeddings são calculados no
   computador (modelo local), então as notas não são enviadas a ninguém para indexar.
 - Logs nunca guardam chaves (`config.redact` cobre Groq, Claude e Gemini) nem o texto do perfil.
+
+## Pesquisa na web (Fase 2, `research/`)
+- Tudo que a pesquisa manda para fora é nível **público**: a pergunta escrita pelo orquestrador e o texto
+  das páginas baixadas. Os modelos auxiliares (Groq) e o SearXNG nunca recebem notas, `MEMORIA.md`,
+  conversa ou perfil.
+- Antes de sair, a pergunta passa por `research/seguranca.limpar_pergunta` (tira e-mails, caminhos,
+  chaves, CPF, telefones e números longos). A mensagem do usuário só é lida no computador, para decidir
+  se o modelo forte deve pesquisar sozinho (assunto sério ou pedido explícito).
+- O leitor de páginas só abre `http`/`https` de endereços públicos: nada de `localhost`, rede local ou o
+  próprio Pegasus, inclusive depois de redirecionamentos.
+- O SearXNG roda só em `127.0.0.1`; a chave secreta dele é gerada no `docker run` e não fica em arquivo do
+  repositório (docs/PESQUISA.md).
+- O cache de buscas e páginas fica em `PEGASUS_DATA_DIR/pesquisa_cache.db` (só conteúdo público).
+- Testes em `tests/test_pesquisa_base.py` e `tests/test_pesquisa_hyper.py`.

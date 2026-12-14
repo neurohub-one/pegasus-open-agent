@@ -318,6 +318,7 @@ svg.ic { width: 16px; height: 16px; flex-shrink: 0; display: block; }
 .chip-open { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; flex-shrink: 0; }
 .saved-chip.error { border-style: dashed; border-color: var(--border-hover); color: var(--text-2); cursor: default; }
 .saved-chip.error:hover { box-shadow: none; background: transparent; }
+.saved-chip.web { text-decoration: none; border-style: dotted; }
 
 .typing { display: flex; gap: 14px; align-items: center; color: var(--text-3); font-size: 13px; }
 .typing-dots { display: inline-flex; gap: 4px; }

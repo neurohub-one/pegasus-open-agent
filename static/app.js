@@ -1050,11 +1050,16 @@
       if (actions.length) wrap.append(el('div', { class: 'saved-chips' }, actions.map(savedChip)));
       const sources = (msg.meta && Array.isArray(msg.meta.sources)) ? msg.meta.sources : [];
       if (sources.length) {
-        // Fontes citadas pelo modelo ([N1], [N2]...), conferidas pelo Python contra o contexto enviado.
+        // Fontes citadas pelo modelo ([N1] notas, [S1] web), conferidas pelo Python contra o que foi enviado.
+        const isWeb = (src) => src.tipo === 'web' && /^https?:\/\//i.test(src.url || '');
         wrap.append(el('div', { class: 'saved-chips sources' }, el('span', { class: 'sources-label', text: 'Fontes' }),
-          sources.map((src) => el('button', {
-            class: 'saved-chip source', type: 'button', title: src.path, onclick: () => openNote(src.path),
-          }, el('span', { class: 'chip-path', text: `[${src.id}] ${src.title || src.path}` })))));
+          sources.map((src) => isWeb(src)
+            ? el('a', {
+              class: 'saved-chip source web', href: src.url, target: '_blank', rel: 'noopener noreferrer', title: src.url,
+            }, el('span', { class: 'chip-path', text: `[${src.id}] ${src.title || src.url}` }))
+            : el('button', {
+              class: 'saved-chip source', type: 'button', title: src.path, onclick: () => openNote(src.path),
+            }, el('span', { class: 'chip-path', text: `[${src.id}] ${src.title || src.path}` })))));
       }
       for (const p of pending) wrap.append(pendingCard(msg, p));
     }
@@ -1719,6 +1724,12 @@
       }, (piece) => {
         acc += piece;
         if (!frame) frame = requestAnimationFrame(paint);
+      }, (status) => {
+        // Andamento da pesquisa na web (Fase 2): mostra no indicador "Pensando".
+        const label = typing.querySelector('.typing > span:last-child');
+        if (label) label.textContent = status;
+        if (!typing.isConnected) dom.messages.append(typing);
+        scrollToBottom();
       });
       if (frame) cancelAnimationFrame(frame);
       typing.remove();
@@ -1751,7 +1762,7 @@
   }
 
   // POST /api/chat/stream (Server-Sent Events): chama onDelta a cada pedaço e devolve o evento "done".
-  async function streamChat(body, onDelta) {
+  async function streamChat(body, onDelta, onStatus) {
     let res;
     try {
       res = await fetch('/api/chat/stream', {
@@ -1785,6 +1796,7 @@
         let ev;
         try { ev = JSON.parse(line.slice(6)); } catch (_) { continue; }
         if (ev.type === 'delta') onDelta(ev.text || '');
+        else if (ev.type === 'status') { if (onStatus) onStatus(ev.text || ''); }
         else if (ev.type === 'done') done = ev;
         else if (ev.type === 'error') throw new ApiError(ev.error || 'Falha na resposta.', ev.status || 500, ev.code);
       }
