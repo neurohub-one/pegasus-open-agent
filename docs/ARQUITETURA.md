@@ -2,7 +2,7 @@
 
 ## 1. Visão Geral e Princípios
 - **Runtime:** Python `3.11` (`C:\Users\SEU_USUARIO\AppData\Local\Programs\Python\Python311\python.exe` / `pythonw.exe`).
-- **Dependências externas Python:** **ZERO** (100% biblioteca padrão: `http.server`, `socketserver`, `sqlite3`, `urllib.request`, `urllib.error`, `subprocess`, `json`, `pathlib`, `re`, `uuid`, `threading`, `time`, `datetime`, `unicodedata`, `os`).
+- **Dependências externas Python:** a partir da Fase 1, FastAPI + Uvicorn no servidor, com versões travadas no `uv.lock` e instaladas com `uv sync`. O resto continua na biblioteca padrão (`sqlite3`, `urllib`, `subprocess`, `json`, `pathlib`...).
 - **Dependências externas Frontend:** **ZERO** (HTML5 + CSS3 + JS ES2020 vanilla servido localmente por `server.py`).
 - **RAM esperada:** ~25–35 MB no backend Python + janela leve `--app` reaproveitando o processo do Edge/Chrome já existente no Windows.
 - **Segurança:** bind exclusivo em `127.0.0.1:4790`, sem exposição na rede local, sem secrets no Vault ou logs, validação estrita contra path traversal no Vault.
@@ -16,7 +16,7 @@
 └───────────────────────────────┬─────────────────────────────────────────┘
                                 │ HTTP JSON / Multipart (127.0.0.1:4790)
 ┌───────────────────────────────▼─────────────────────────────────────────┐
-│  Backend Python 3.11 Stdlib (pegasus/server.py — ThreadingTCPServer)    │
+│  Backend Python 3.11 (pegasus/server.py — FastAPI + Uvicorn)            │
 │  ├── config.py          (.env local + configurações + startup Windows)  │
 │  ├── chat_store.py      (histórico em PEGASUS_DATA_DIR/pegasus.db)     │
 │  ├── vault.py           (Obsidian Vault CRUD + Frontmatter + Índice)    │

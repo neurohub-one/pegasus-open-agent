@@ -1,0 +1,120 @@
+"""Fase 1, PR 1: servidor FastAPI no lugar do http.server, com as mesmas 28 rotas e o mesmo contrato."""
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+if "PEGASUS_DATA_DIR" not in os.environ:  # rodando sozinho: isola dados e .env num diretório temporário
+    _TMP = Path(tempfile.mkdtemp(prefix="pegasus_fastapi_"))
+    os.environ["PEGASUS_DATA_DIR"] = str(_TMP / "data")
+    os.environ["PEGASUS_ENV_PATH"] = str(_TMP / ".env")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import config  # noqa: E402
+import server  # noqa: E402
+
+EXPECTED_ROUTES = {
+    ("GET", "/api/health"), ("GET", "/api/config"), ("POST", "/api/config"), ("POST", "/api/config/test-groq"),
+    ("POST", "/api/system/open-vault-folder"),
+    ("GET", "/api/chats"), ("POST", "/api/chats"), ("GET", "/api/chats/{chat_id}"),
+    ("DELETE", "/api/chats/{chat_id}"), ("PATCH", "/api/chats/{chat_id}"), ("POST", "/api/chats/{chat_id}/pin"),
+    ("POST", "/api/chat"), ("POST", "/api/transcribe"),
+    ("GET", "/api/vault/tree"), ("GET", "/api/vault/note"), ("POST", "/api/vault/note"),
+    ("PUT", "/api/vault/note"), ("DELETE", "/api/vault/note"), ("GET", "/api/vault/memory"),
+    ("PUT", "/api/vault/memory"), ("POST", "/api/vault/quick-save"),
+    ("GET", "/api/opencode/chat/{chat_id}/live"), ("POST", "/api/opencode/chat"), ("GET", "/api/opencode/agents"),
+    ("POST", "/api/opencode/prepare-spec"), ("POST", "/api/opencode/run"), ("GET", "/api/opencode/status"),
+    ("POST", "/api/opencode/save-summary"),
+}
+
+
+class TestFastApiServer(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        config.ensure_env()
+        cls.httpd = server.create_server(port=0)
+        cls.port = cls.httpd.server_address[1]
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def req(self, method, path, raw=None, headers=None):
+        r = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=raw, method=method,
+                                   headers=headers or {"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(r, timeout=10) as resp:
+                return resp.status, resp.read(), resp.headers
+        except urllib.error.HTTPError as e:
+            return e.code, e.read(), e.headers
+
+    def test_28_rotas(self):
+        app = server.create_app().app
+        routes = set()
+        for route in app.routes:
+            if getattr(route, "path", "").startswith("/api/"):
+                for m in route.methods - {"HEAD"}:
+                    routes.add((m, route.path))
+        self.assertEqual(routes, EXPECTED_ROUTES)
+        self.assertEqual(len(routes), 28)
+
+    def test_barra_no_fim_e_head(self):
+        s, body, h = self.req("GET", "/api/health/")
+        self.assertEqual(s, 200)
+        self.assertTrue(json.loads(body)["ok"])
+        s, body, h = self.req("HEAD", "/")
+        self.assertEqual((s, body), (200, b""))
+        self.assertEqual(h["Cache-Control"], "no-store")
+
+    def test_metodos_e_rotas_desconhecidas(self):
+        s, body, _ = self.req("POST", "/index.html", raw=b"{}")
+        self.assertEqual(s, 405)
+        s, body, h = self.req("PATCH", "/api/health", raw=b"{}")
+        self.assertEqual(s, 404)
+        self.assertEqual(json.loads(body), {"ok": False, "error": "Endpoint não encontrado."})
+        self.assertEqual(h["X-Content-Type-Options"], "nosniff")
+        s, _, _ = self.req("GET", "/api/chats/id%20com%20espaco")
+        self.assertEqual(s, 404)
+
+    def test_corpo_invalido_e_grande(self):
+        s, body, _ = self.req("POST", "/api/vault/quick-save", raw=b"{quebrado")
+        self.assertEqual((s, json.loads(body)["error"]), (400, "JSON inválido no corpo da requisição."))
+        s, body, _ = self.req("POST", "/api/vault/quick-save", raw=b"[1, 2]")
+        self.assertEqual(s, 400)
+        s, body, _ = self.req("POST", "/api/vault/quick-save", raw=b"x" * (server.MAX_JSON_BYTES + 1))
+        self.assertEqual(s, 413)
+
+    def test_opencode_ausente_responde_501(self):
+        saved = server.opencode_bridge
+        server.opencode_bridge = None
+        try:
+            for method, path in (("GET", "/api/opencode/agents"), ("POST", "/api/opencode/run"),
+                                 ("GET", "/api/opencode/qualquer")):
+                s, body, _ = self.req(method, path, raw=b"{}" if method == "POST" else None)
+                self.assertEqual(s, 501, path)
+        finally:
+            server.opencode_bridge = saved
+
+    def test_erro_interno_nao_vaza_detalhes(self):
+        saved = server.health
+
+        def boom(cfg):
+            raise RuntimeError("segredo gsk_TESTSECRETKEY1234567890abcd")
+        server.health = boom
+        try:
+            s, body, _ = self.req("GET", "/api/health")
+        finally:
+            server.health = saved
+        self.assertEqual(s, 500)
+        self.assertNotIn(b"gsk_", body)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

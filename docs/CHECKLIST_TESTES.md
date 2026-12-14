@@ -5,7 +5,7 @@ Antes de considerar o MVP concluído, todos os itens abaixo devem passar sem err
 ---
 
 ## 1. Ambiente, Segurança e Zero Dependências
-- [ ] Backend inicia usando apenas Python 3.11 stdlib (`python server.py` sem `pip install` e sem virtualenv).
+- [ ] Depois de `uv sync`, o backend inicia com `uv run python server.py` (ou pelo atalho, que usa a `.venv`).
 - [ ] `GET http://127.0.0.1:4790/api/health` responde `200 OK` com `vault_ok: true`, `opencode_cli_ok: true`, `opencode_db_ok: true`.
 - [ ] Servidor faz bind **somente** em `127.0.0.1:4790` (não conflita com a Hub na porta `4789`).
 - [ ] Com `.env` ausente ou sem `GROQ_API_KEY`, o app abre normalmente sem crash e orienta configurar a chave em `⚙️ Configurações`.
