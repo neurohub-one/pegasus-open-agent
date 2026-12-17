@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type { Action, Message, Source } from '../api';
+import { api, type Action, type Message, type Source } from '../api';
+import { PendingCard } from './PendingCard';
 
 const ACTION_LABEL: Record<string, string> = {
   create_note: 'Nota criada',
@@ -13,7 +15,22 @@ function sourceLabel(s: Source): string {
   return String(s.title || s.path || s.url || 'fonte');
 }
 
-export function MessageView({ msg, status, streaming }: { msg: Message; status?: string; streaming?: boolean }) {
+type Pending = Action & { path: string; old_content: string; new_content: string };
+const isPending = (a: Action): a is Pending =>
+  a.type === 'pending_update' && typeof a.path === 'string' && typeof a.old_content === 'string' && typeof a.new_content === 'string';
+
+interface Props {
+  msg: Message;
+  status?: string;
+  streaming?: boolean;
+  onOpenNote: (path: string) => void;
+  onVaultChanged: () => void;
+}
+
+export function MessageView({ msg, status, streaming, onOpenNote, onVaultChanged }: Props) {
+  const [saved, setSaved] = useState<Action[]>([]);
+  const [saveError, setSaveError] = useState('');
+  const [saving, setSaving] = useState(false);
   if (msg.role === 'user') {
     return (
       <div className="msg user">
@@ -21,7 +38,22 @@ export function MessageView({ msg, status, streaming }: { msg: Message; status?:
       </div>
     );
   }
-  const actions: Action[] = msg.actions || [];
+  const all: Action[] = [...(msg.actions || []), ...saved];
+  const actions = all.filter((a) => a.type !== 'pending_update' && a.type !== 'error');
+  const pending = all.filter(isPending);
+  const quickSave = async () => {
+    setSaving(true);
+    setSaveError('');
+    try {
+      const r = await api.quickSave(msg.content);
+      setSaved((s) => [...s, { type: 'create_note', path: r.path, title: r.title }]);
+      onVaultChanged();
+    } catch (e) {
+      setSaveError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
   const sources: Source[] = msg.meta?.sources || [];
   return (
     <div className="msg assistant">
@@ -33,13 +65,23 @@ export function MessageView({ msg, status, streaming }: { msg: Message; status?:
       {actions.length > 0 && (
         <div className="chips" aria-label="Gravações no Vault">
           {actions.map((a, i) => (
-            <span key={i} className="chip" title={a.path || ''}>
+            <button
+              key={i}
+              type="button"
+              className="chip"
+              title={a.path || ''}
+              onClick={() => a.path && a.path.endsWith('.md') && onOpenNote(a.path)}
+            >
               {ACTION_LABEL[a.type] || a.type}
               {a.title ? `: ${a.title}` : ''}
-            </span>
+            </button>
           ))}
         </div>
       )}
+      {!streaming &&
+        pending.map((p) => (
+          <PendingCard key={p.path} messageId={msg.id} pending={p} onOpenNote={onOpenNote} onApplied={onVaultChanged} />
+        ))}
       {sources.length > 0 && (
         <div className="chips" aria-label="Fontes">
           {sources.map((s, i) =>
@@ -55,11 +97,22 @@ export function MessageView({ msg, status, streaming }: { msg: Message; status?:
           )}
         </div>
       )}
-      {!streaming && msg.meta?.provider && (
+      {!streaming && msg.content && (
         <div className="meta">
-          {msg.meta.provider}
-          {msg.model ? ` · ${msg.model}` : ''}
-          {msg.meta.reasoning ? ` · raciocínio ${msg.meta.reasoning}` : ''}
+          {msg.meta?.provider && (
+            <span>
+              {msg.meta.provider}
+              {msg.model ? ` · ${msg.model}` : ''}
+              {msg.meta.reasoning ? ` · raciocínio ${msg.meta.reasoning}` : ''}
+            </span>
+          )}
+          <button type="button" className="link" onClick={() => void quickSave()} disabled={saving}>
+            {saving ? 'Salvando…' : 'Salvar no Inbox'}
+          </button>
+          <button type="button" className="link" onClick={() => void navigator.clipboard?.writeText(msg.content)}>
+            Copiar
+          </button>
+          {saveError && <span className="err-text">{saveError}</span>}
         </div>
       )}
     </div>

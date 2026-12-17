@@ -81,6 +81,16 @@ export function App() {
     setError('');
   };
 
+  const chatAction = async (fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+      setError('');
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    void refreshChats();
+  };
+
   const changeTheme = async (t: Theme) => {
     await applyTheme(t);
     setTheme(t);
@@ -143,6 +153,14 @@ export function App() {
         onSearch={setSearch}
         onSelect={(id) => void openChat(id)}
         onNew={newChat}
+        onPin={(id, pinned) => void chatAction(() => api.pinChat(id, pinned))}
+        onRename={(id, t) => void chatAction(() => api.renameChat(id, t))}
+        onDelete={(id) =>
+          void chatAction(async () => {
+            await api.deleteChat(id);
+            if (id === activeId) newChat();
+          })
+        }
         onOpenNote={(path) => setView({ kind: 'note', path })}
         onNewNote={(folder) => setView({ kind: 'new', folder })}
         onMemory={() => setView({ kind: 'memory' })}
@@ -173,7 +191,14 @@ export function App() {
                   </div>
                 )}
                 {messages.map((m) => (
-                  <MessageView key={m.id} msg={m} streaming={busy && m.id === DRAFT_ID} status={status} />
+                  <MessageView
+                key={m.id}
+                msg={m}
+                streaming={busy && m.id === DRAFT_ID}
+                status={status}
+                onOpenNote={(path) => setView({ kind: 'note', path })}
+                onVaultChanged={() => void refreshVault(search.trim() || undefined)}
+              />
                 ))}
                 {error && <div className="error" role="alert">{error}</div>}
               </div>
