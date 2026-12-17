@@ -188,6 +188,16 @@ PESQUISA_TOOL = {
 }
 PESQUISA_NOME = PESQUISA_TOOL["name"]
 
+VISUAL_INSTRUCTIONS = """
+## Respostas visuais (a tela desenha gráficos e esquemas)
+Antes de responder, veja se o conteúdo tem números, comparação, processo ou relações. Só use visual quando ajudar de verdade; no resto, texto simples.
+- Números ao longo do tempo ou entre itens: um bloco ```grafico com JSON puro, sem comentários:
+  {"tipo": "barras" | "linha" | "pizza" | "dispersao", "titulo": "...", "eixo_x": ["rótulos"], "series": [{"nome": "...", "dados": [números]}]}
+  Em "dispersao", cada dado é [x, y] e o "eixo_x" pode ficar vazio. Use só números que vieram das notas, da pesquisa ou do usuário; nunca invente valores.
+- Processo, fluxo ou conexões entre ideias: um bloco ```mermaid (flowchart, sequenceDiagram ou mindmap), curto.
+- Itens com vários atributos: tabela em Markdown.
+"""
+
 PESQUISA_INSTRUCTIONS = """
 ## Pesquisa na web (`pesquisar_web`)
 - Para fatos externos ou atuais, chame `pesquisar_web` em vez de responder de memória. Use o modo "rapido" no dia a dia e "profundo" quando o usuário pedir algo a fundo.
@@ -384,9 +394,13 @@ def validar_entrada(nome: str, entrada) -> str | None:
     return _validar(entrada, tool["input_schema"], "")
 
 
-def build_prompt(history: list, message: str, mode: str, context_text: str, pesquisa: bool = False):
-    """Retorna (system, mensagens) no formato neutro dos provedores."""
+def build_prompt(history: list, message: str, mode: str, context_text: str, pesquisa: bool = False,
+                 visual: bool = False):
+    """Retorna (system, mensagens) no formato neutro dos provedores. `visual`: a tela que pediu desenha
+    gráficos e esquemas (só a interface nova; a antiga mostraria os blocos como código)."""
     system = SYSTEM_PROMPT + (AVALIAR_INSTRUCTIONS if mode == "avaliar" else RAPIDO_INSTRUCTIONS)
+    if visual:
+        system += VISUAL_INSTRUCTIONS
     if pesquisa:
         system += PESQUISA_INSTRUCTIONS
     # Parte fixa primeiro (o Claude guarda em cache); data e contexto do Vault mudam a cada mensagem.
@@ -698,7 +712,8 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     ctx = contexto.montar(cfg, message, mode, pinned)
     pesquisa_ativa = pesquisa_ativa_para(cfg)
     tools = TOOLS + [PESQUISA_TOOL] if pesquisa_ativa else TOOLS
-    system, convo = build_prompt(history, message, mode, ctx.texto, pesquisa=pesquisa_ativa)
+    system, convo = build_prompt(history, message, mode, ctx.texto, pesquisa=pesquisa_ativa,
+                                 visual=payload.get("visual") is True)
     dica = roteador.pesquisa(message) if pesquisa_ativa else None
     if dica:
         system += (f"\n\nDica do roteador: esta mensagem parece pedir informação da web; considere chamar "

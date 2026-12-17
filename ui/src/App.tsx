@@ -110,7 +110,7 @@ export function App() {
       setMessages((m) => m.map((x) => (x.id === DRAFT_ID ? fn(x) : x)));
     try {
       const done = await streamChat(
-        { message: text, chat_id: activeId, mode },
+        { message: text, chat_id: activeId, mode, visual: true },
         {
           onDelta: (t) => patchDraft((d) => ({ ...d, content: d.content + t })),
           onStatus: addStep,

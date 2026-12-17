@@ -223,3 +223,11 @@ button.chip:hover { color: var(--text); border-color: var(--border-hover); }
 .mic:hover:not(:disabled) { border-color: var(--border-strong); box-shadow: var(--glow); }
 .mic.on { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(255, 107, 107, .25); animation: pulse 1.2s ease-in-out infinite; }
 .rec-time { color: var(--danger); font: .82em var(--mono); }
+
+/* ---- gráficos e esquemas */
+.visual { width: 100%; margin: 8px 0; padding: 12px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.visual.chart { height: 320px; }
+.visual.diagram { overflow-x: auto; text-align: center; }
+.visual.diagram svg { max-width: 100%; height: auto; }
+.visual.loading { color: var(--text-faint); font-size: .85em; }
+.visual-fallback { display: flex; flex-direction: column; gap: 4px; }
