@@ -85,6 +85,77 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T;
 }
 
+export interface VaultNoteRef {
+  path: string;
+  filename: string;
+  title: string;
+  status?: string | null;
+  score?: number | null;
+  updated_at?: string | number;
+}
+
+export interface VaultFolder {
+  name: string;
+  label: string;
+  count: number;
+  notes: VaultNoteRef[];
+}
+
+export interface VaultNote {
+  path: string;
+  title: string;
+  frontmatter: Record<string, unknown>;
+  content: string;
+}
+
+export type ProviderName = 'claude' | 'gemini' | 'groq';
+
+export interface PublicConfig {
+  groq_key_configured: boolean;
+  groq_key_masked: string;
+  groq_chat_model: string;
+  available_models: string[];
+  claude_key_configured: boolean;
+  claude_key_masked: string;
+  gemini_key_configured: boolean;
+  gemini_key_masked: string;
+  chat_provedor: string;
+  chat_providers: string[];
+  ai: { configured: string[]; chain: string[]; active: string | null; strong_active: boolean };
+  limite_mensal_usd: number | string;
+  conferente: string;
+  conferente_modos: string[];
+  vault_path: string;
+  auto_send_voice: boolean;
+  startup_enabled: boolean;
+  data_dir: string;
+  data_dir_cloud_synced: boolean;
+}
+
+/** Campos que o POST /api/config aceita. Chave vazia ou mascarada = manter a atual. */
+export interface ConfigUpdate {
+  anthropic_api_key?: string;
+  gemini_api_key?: string;
+  groq_api_key?: string;
+  chat_provedor?: string;
+  groq_chat_model?: string;
+  conferente?: string;
+  limite_mensal_usd?: string;
+  auto_send_voice?: boolean;
+  startup_enabled?: boolean;
+}
+
+export interface Custos {
+  mes: string;
+  total_usd: number;
+  limite_usd: number;
+  percentual: number | null;
+  bloqueado: boolean;
+  modelos: { provider: string; model: string; chamadas: number; input_tokens: number; output_tokens: number; custo_usd: number; preco_conhecido: boolean }[];
+}
+
+const q = (path: string) => `path=${encodeURIComponent(path)}`;
+
 export const api = {
   listChats: () => request<{ chats: Chat[] }>('GET', '/api/chats').then((d) => d.chats),
   getChat: (id: string) =>
@@ -92,7 +163,42 @@ export const api = {
   deleteChat: (id: string) => request<{ ok: boolean }>('DELETE', `/api/chats/${encodeURIComponent(id)}`),
   pinChat: (id: string, pinned: boolean) =>
     request<{ chat: Chat }>('POST', `/api/chats/${encodeURIComponent(id)}/pin`, { pinned }),
+
+  vaultTree: (search?: string) =>
+    request<{ folders: VaultFolder[] }>('GET', '/api/vault/tree' + (search ? `?q=${encodeURIComponent(search)}` : '')).then(
+      (d) => d.folders,
+    ),
+  readNote: (path: string) => request<VaultNote>('GET', `/api/vault/note?${q(path)}`),
+  createNote: (folder: string, title: string, content: string) =>
+    request<{ path: string }>('POST', '/api/vault/note', { folder, title, content }),
+  updateNote: (path: string, content: string) => request<{ path: string }>('PUT', '/api/vault/note', { path, content }),
+  deleteNote: (path: string) => request<{ ok: boolean }>('DELETE', `/api/vault/note?${q(path)}`),
+  readMemory: () => request<{ path: string; content: string }>('GET', '/api/vault/memory'),
+  saveMemory: (content: string) => request<{ path: string }>('PUT', '/api/vault/memory', { content }),
+  openVaultFolder: () => request<{ ok: boolean }>('POST', '/api/system/open-vault-folder', {}),
+
+  getConfig: () => request<PublicConfig>('GET', '/api/config'),
+  saveConfig: (body: ConfigUpdate) => request<PublicConfig>('POST', '/api/config', body),
+  testProvider: (provider: ProviderName, api_key?: string) =>
+    request<{ message: string }>('POST', '/api/config/test-provider', { provider, api_key: api_key || '' }),
+  custos: () => request<Custos>('GET', '/api/custos'),
 };
+
+/** Monta o corpo do POST /api/config só com o que mudou; chaves em branco ficam de fora (mantém as salvas). */
+export function configDiff(cfg: PublicConfig, form: Required<ConfigUpdate>): ConfigUpdate {
+  const out: ConfigUpdate = {};
+  for (const k of ['anthropic_api_key', 'gemini_api_key', 'groq_api_key'] as const) {
+    const v = form[k].trim();
+    if (v && !v.includes('•')) out[k] = v;
+  }
+  if (form.chat_provedor !== cfg.chat_provedor) out.chat_provedor = form.chat_provedor;
+  if (form.groq_chat_model !== cfg.groq_chat_model) out.groq_chat_model = form.groq_chat_model;
+  if (form.conferente !== cfg.conferente) out.conferente = form.conferente;
+  if (form.limite_mensal_usd.trim() !== String(cfg.limite_mensal_usd)) out.limite_mensal_usd = form.limite_mensal_usd.trim();
+  if (form.auto_send_voice !== cfg.auto_send_voice) out.auto_send_voice = form.auto_send_voice;
+  if (form.startup_enabled !== cfg.startup_enabled) out.startup_enabled = form.startup_enabled;
+  return out;
+}
 
 /** Separa um buffer de Server-Sent Events em eventos completos e devolve o resto ainda incompleto. */
 export function parseSse(buffer: string): { events: StreamEvent[]; rest: string } {

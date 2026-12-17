@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError, streamChat, type Chat, type Message, type Mode } from './api';
+import { api, ApiError, streamChat, type Chat, type Message, type Mode, type VaultFolder } from './api';
 import { Composer } from './components/Composer';
 import { MessageView } from './components/MessageView';
+import { NoteView, type NoteTarget } from './components/NoteView';
+import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { applyTheme, savedTheme, type Theme } from './theme';
 
 const DRAFT_ID = '__rascunho__';
+
+type View = { kind: 'chat' } | { kind: 'settings' } | NoteTarget;
 
 export function App() {
   const [chats, setChats] = useState<Chat[]>([]);
@@ -17,7 +21,23 @@ export function App() {
   const [error, setError] = useState('');
   const [theme, setTheme] = useState<Theme>(savedTheme());
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [view, setView] = useState<View>({ kind: 'chat' });
+  const [folders, setFolders] = useState<VaultFolder[]>([]);
+  const [search, setSearch] = useState('');
   const scroller = useRef<HTMLDivElement>(null);
+
+  const refreshVault = useCallback(async (q?: string) => {
+    try {
+      setFolders(await api.vaultTree(q));
+    } catch {
+      // Vault indisponível: a seção fica vazia e a conversa segue funcionando
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => void refreshVault(search.trim() || undefined), search ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [search, refreshVault]);
 
   const refreshChats = useCallback(async () => {
     try {
@@ -41,6 +61,7 @@ export function App() {
 
   const openChat = async (id: string) => {
     if (busy) return;
+    setView({ kind: 'chat' });
     setActiveId(id);
     setError('');
     try {
@@ -54,6 +75,7 @@ export function App() {
 
   const newChat = () => {
     if (busy) return;
+    setView({ kind: 'chat' });
     setActiveId(null);
     setMessages([]);
     setError('');
@@ -89,6 +111,7 @@ export function App() {
       );
       setActiveId(done.chat_id);
       void refreshChats();
+      if (done.assistant_message.actions?.length) void refreshVault(search.trim() || undefined);
     } catch (e) {
       setMessages((m) => m.filter((x) => x.id !== DRAFT_ID || x.content));
       setError(e instanceof ApiError ? e.message : 'Falha inesperada na resposta.');
@@ -98,17 +121,32 @@ export function App() {
     }
   };
 
-  const title = chats.find((c) => c.id === activeId)?.title || 'Nova conversa';
+  const title =
+    view.kind === 'chat'
+      ? chats.find((c) => c.id === activeId)?.title || 'Nova conversa'
+      : view.kind === 'settings'
+        ? 'Configurações'
+        : view.kind === 'memory'
+          ? 'Memória'
+          : 'Vault';
 
   return (
     <div className={'app' + (sidebarOpen ? '' : ' sb-closed')}>
       <Sidebar
         chats={chats}
-        activeId={activeId}
+        folders={folders}
+        activeChatId={view.kind === 'chat' ? activeId : null}
+        activeNote={view.kind === 'note' ? view.path : null}
         loading={loadingChats}
         theme={theme}
+        search={search}
+        onSearch={setSearch}
         onSelect={(id) => void openChat(id)}
         onNew={newChat}
+        onOpenNote={(path) => setView({ kind: 'note', path })}
+        onNewNote={(folder) => setView({ kind: 'new', folder })}
+        onMemory={() => setView({ kind: 'memory' })}
+        onSettings={() => setView({ kind: 'settings' })}
         onTheme={(t) => void changeTheme(t)}
       />
       <main className="main">
@@ -123,22 +161,42 @@ export function App() {
           </button>
           <h1>{title}</h1>
         </header>
-        <div className="messages" ref={scroller}>
-          <div className="messages-inner">
-            {messages.length === 0 && !error && (
-              <div className="empty">
-                <img src="/pegasus-logo.png" alt="" />
-                <h2>Pegasus</h2>
-                <p>Anote uma ideia, peça uma avaliação ou pergunte sobre o seu Vault.</p>
+        {view.kind === 'chat' ? (
+          <>
+            <div className="messages" ref={scroller}>
+              <div className="messages-inner">
+                {messages.length === 0 && !error && (
+                  <div className="empty">
+                    <img src="/pegasus-logo.png" alt="" />
+                    <h2>Pegasus</h2>
+                    <p>Anote uma ideia, peça uma avaliação ou pergunte sobre o seu Vault.</p>
+                  </div>
+                )}
+                {messages.map((m) => (
+                  <MessageView key={m.id} msg={m} streaming={busy && m.id === DRAFT_ID} status={status} />
+                ))}
+                {error && <div className="error" role="alert">{error}</div>}
               </div>
+            </div>
+            <Composer busy={busy} onSend={(t, m) => void send(t, m)} />
+          </>
+        ) : (
+          <div className="messages">
+            {view.kind === 'settings' ? (
+              <SettingsView />
+            ) : (
+              <NoteView
+                target={view}
+                folders={folders}
+                onChanged={(path) => {
+                  void refreshVault(search.trim() || undefined);
+                  if (path) setView({ kind: 'note', path });
+                }}
+                onClosed={() => setView({ kind: 'chat' })}
+              />
             )}
-            {messages.map((m) => (
-              <MessageView key={m.id} msg={m} streaming={busy && m.id === DRAFT_ID} status={status} />
-            ))}
-            {error && <div className="error" role="alert">{error}</div>}
           </div>
-        </div>
-        <Composer busy={busy} onSend={(t, m) => void send(t, m)} />
+        )}
       </main>
     </div>
   );
