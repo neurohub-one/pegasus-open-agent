@@ -446,6 +446,16 @@ class TestRevisaoPR6(unittest.TestCase):
         outro, _ = brain.build_prompt([], "outra", "rapido", "<vault>outro</vault>")
         self.assertEqual(claude._system_blocks(outro)[0], blocks[0])
 
+    def test_instrucoes_visuais_so_quando_a_tela_pede(self):
+        """Fase 3: só a interface nova (que desenha gráficos e esquemas) recebe as instruções visuais,
+        e elas ficam na parte fixa do prompt (continua cacheável)."""
+        from providers import base
+        sem, _ = brain.build_prompt([], "oi", "rapido", "<vault>x</vault>")
+        com, _ = brain.build_prompt([], "oi", "rapido", "<vault>x</vault>", visual=True)
+        self.assertNotIn("```grafico", sem)
+        self.assertIn("```grafico", com.split(base.SYSTEM_SPLIT)[0])
+        self.assertIn("```mermaid", com.split(base.SYSTEM_SPLIT)[0])
+
     def test_valida_entrada_das_ferramentas(self):
         self.assertIsNone(brain.validar_entrada("update_memory", {"append": "fato"}))
         self.assertIn("append", brain.validar_entrada("update_memory", {}))

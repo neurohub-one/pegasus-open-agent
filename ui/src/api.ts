@@ -238,7 +238,7 @@ export interface StreamHandlers {
 
 /** POST /api/chat/stream: chama os handlers a cada evento e devolve o evento final `done`. */
 export async function streamChat(
-  body: { message: string; chat_id?: string | null; mode?: Mode },
+  body: { message: string; chat_id?: string | null; mode?: Mode; visual?: boolean },
   h: StreamHandlers = {},
 ): Promise<ChatDone> {
   let res: Response;

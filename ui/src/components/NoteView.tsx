@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { api } from '../api';
 import { splitFrontmatter } from '../markdown';
+import { Md } from './Md';
 
 export type NoteTarget = { kind: 'note'; path: string } | { kind: 'memory' } | { kind: 'new'; folder: string };
 
@@ -173,7 +172,7 @@ export function NoteView({ target, folders, onChanged, onClosed }: Props) {
       ) : (
         <div className="doc-body bubble">
           {frontmatter && <pre className="frontmatter">{frontmatter}</pre>}
-          <Markdown remarkPlugins={[remarkGfm]}>{body}</Markdown>
+          <Md>{body}</Md>
         </div>
       )}
     </div>

@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import Markdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { api, type Action, type Message, type Source } from '../api';
+import { Md } from './Md';
 import { PendingCard } from './PendingCard';
 import { WorkSummary } from './WorkSummary';
 
@@ -68,8 +67,7 @@ export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged 
         </ol>
       )}
       <div className="bubble">
-        {/* Sem HTML cru: react-markdown não interpreta tags, só Markdown. */}
-        <Markdown remarkPlugins={[remarkGfm]}>{msg.content}</Markdown>
+        <Md live={streaming}>{msg.content}</Md>
       </div>
       {actions.length > 0 && (
         <div className="chips" aria-label="Gravações no Vault">
