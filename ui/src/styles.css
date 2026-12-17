@@ -79,8 +79,6 @@ button:disabled { cursor: default; opacity: .5; }
 .bubble table { border-collapse: collapse; }
 .bubble th, .bubble td { padding: 5px 10px; border: 1px solid var(--border); }
 .bubble a { color: var(--accent); }
-.status { color: var(--text-faint); font-size: .88em; }
-.status::before { content: '● '; animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .3; } }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip {
@@ -204,3 +202,24 @@ button.chip:hover { color: var(--text); border-color: var(--border-hover); }
 .diff-line.del { background: rgba(248, 81, 73, .14); }
 .diff-line.ctx { color: var(--text-muted); }
 .diff-line.skip { color: var(--text-faint); font-style: italic; }
+
+/* ---- trabalho ao vivo e resumo do trabalho */
+.live { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: .86em; }
+.live li { color: var(--text-faint); }
+.live li.done::before { content: '✓ '; }
+.live li.now { color: var(--text-muted); }
+.live li.now::before { content: '● '; animation: pulse 1.2s ease-in-out infinite; }
+.work { font-size: .82em; color: var(--text-faint); }
+.work summary { cursor: pointer; width: fit-content; }
+.work summary:hover { color: var(--text-muted); }
+.work ul { margin: 6px 0 0; padding-left: 18px; }
+.work a { color: var(--text-muted); }
+
+/* ---- microfone */
+.mic {
+  display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0;
+  background: transparent; border: 1px solid var(--border-hover); border-radius: 50%;
+}
+.mic:hover:not(:disabled) { border-color: var(--border-strong); box-shadow: var(--glow); }
+.mic.on { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(255, 107, 107, .25); animation: pulse 1.2s ease-in-out infinite; }
+.rec-time { color: var(--danger); font: .82em var(--mono); }
