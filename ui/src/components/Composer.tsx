@@ -1,15 +1,71 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Mode } from '../api';
+import { micErrorMessage, startRecording, transcribe, type Recording } from '../voice';
 
 interface Props {
   busy: boolean;
+  autoSendVoice: boolean;
   onSend: (text: string, mode: Mode) => void;
+  onError: (message: string) => void;
 }
 
-export function Composer({ busy, onSend }: Props) {
+export function Composer({ busy, autoSendVoice, onSend, onError }: Props) {
   const [text, setText] = useState('');
   const [mode, setMode] = useState<Mode>('rapido');
   const ref = useRef<HTMLTextAreaElement>(null);
+  const rec = useRef<Recording | null>(null);
+  const [voice, setVoice] = useState<'idle' | 'recording' | 'transcribing'>('idle');
+  const [seconds, setSeconds] = useState(0);
+
+  useEffect(() => {
+    if (voice !== 'recording') return;
+    setSeconds(0);
+    const t = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [voice]);
+
+  useEffect(() => () => rec.current?.cancel(), []);
+
+  const toggleMic = async () => {
+    if (voice === 'recording') {
+      rec.current?.stop();
+      return;
+    }
+    if (voice !== 'idle') return;
+    try {
+      rec.current = await startRecording(async (blob, mime) => {
+        rec.current = null;
+        if (!blob) {
+          setVoice('idle');
+          return;
+        }
+        setVoice('transcribing');
+        try {
+          const heard = await transcribe(blob, mime);
+          if (!heard) {
+            onError('Não entendi nada na gravação. Tente falar mais perto do microfone.');
+            return;
+          }
+          const full = text.trimEnd() ? `${text.trimEnd()} ${heard}` : heard;
+          if (autoSendVoice && !busy) {
+            onSend(full, mode);
+            setText('');
+          } else {
+            setText(full);
+            ref.current?.focus();
+          }
+        } catch (e) {
+          onError((e as Error).message);
+        } finally {
+          setVoice('idle');
+        }
+      });
+      setVoice('recording');
+    } catch (e) {
+      onError(e instanceof DOMException ? micErrorMessage(e) : (e as Error).message);
+      setVoice('idle');
+    }
+  };
 
   useEffect(() => {
     const el = ref.current;
@@ -32,7 +88,7 @@ export function Composer({ busy, onSend }: Props) {
           ref={ref}
           rows={1}
           value={text}
-          placeholder="Anote, avalie ou decida uma ideia…"
+          placeholder={voice === 'transcribing' ? 'Transcrevendo sua voz…' : 'Anote, avalie ou decida uma ideia…'}
           aria-label="Mensagem"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -52,6 +108,22 @@ export function Composer({ busy, onSend }: Props) {
             </button>
           </div>
           <div className="spacer" />
+          {voice === 'recording' && (
+            <span className="rec-time" aria-live="polite">
+              ● {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+            </span>
+          )}
+          <button
+            type="button"
+            className={'mic' + (voice === 'recording' ? ' on' : '')}
+            onClick={() => void toggleMic()}
+            disabled={voice === 'transcribing'}
+            aria-pressed={voice === 'recording'}
+            aria-label={voice === 'recording' ? 'Parar e transcrever' : 'Falar'}
+            title={voice === 'recording' ? 'Parar e transcrever' : voice === 'transcribing' ? 'Transcrevendo…' : 'Falar (Groq Whisper)'}
+          >
+            {voice === 'transcribing' ? '…' : '🎙'}
+          </button>
           <button type="button" className="send" onClick={send} disabled={busy || !text.trim()}>
             {busy ? 'Respondendo…' : 'Enviar'}
           </button>

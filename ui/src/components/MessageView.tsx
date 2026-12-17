@@ -3,6 +3,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { api, type Action, type Message, type Source } from '../api';
 import { PendingCard } from './PendingCard';
+import { WorkSummary } from './WorkSummary';
 
 const ACTION_LABEL: Record<string, string> = {
   create_note: 'Nota criada',
@@ -21,13 +22,13 @@ const isPending = (a: Action): a is Pending =>
 
 interface Props {
   msg: Message;
-  status?: string;
+  steps?: string[];
   streaming?: boolean;
   onOpenNote: (path: string) => void;
   onVaultChanged: () => void;
 }
 
-export function MessageView({ msg, status, streaming, onOpenNote, onVaultChanged }: Props) {
+export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged }: Props) {
   const [saved, setSaved] = useState<Action[]>([]);
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -57,7 +58,15 @@ export function MessageView({ msg, status, streaming, onOpenNote, onVaultChanged
   const sources: Source[] = msg.meta?.sources || [];
   return (
     <div className="msg assistant">
-      {status && streaming && <div className="status">{status}</div>}
+      {streaming && (
+        <ol className="live" aria-live="polite" aria-label="Trabalho ao vivo">
+          {(steps?.length ? steps : [msg.content ? 'Escrevendo a resposta' : 'Pensando']).map((t, i, all) => (
+            <li key={i} className={i === all.length - 1 ? 'now' : 'done'}>
+              {t}
+            </li>
+          ))}
+        </ol>
+      )}
       <div className="bubble">
         {/* Sem HTML cru: react-markdown não interpreta tags, só Markdown. */}
         <Markdown remarkPlugins={[remarkGfm]}>{msg.content}</Markdown>
@@ -78,6 +87,7 @@ export function MessageView({ msg, status, streaming, onOpenNote, onVaultChanged
           ))}
         </div>
       )}
+      {!streaming && msg.meta && <WorkSummary meta={msg.meta} />}
       {!streaming &&
         pending.map((p) => (
           <PendingCard key={p.path} messageId={msg.id} pending={p} onOpenNote={onOpenNote} onApplied={onVaultChanged} />

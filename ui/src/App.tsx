@@ -17,7 +17,8 @@ export function App() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState('');
+  const [steps, setSteps] = useState<string[]>([]);
+  const [autoSendVoice, setAutoSendVoice] = useState(false);
   const [error, setError] = useState('');
   const [theme, setTheme] = useState<Theme>(savedTheme());
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -52,12 +53,13 @@ export function App() {
 
   useEffect(() => {
     void refreshChats();
+    api.getConfig().then((c) => setAutoSendVoice(c.auto_send_voice)).catch(() => undefined);
   }, [refreshChats]);
 
   useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, status]);
+  }, [messages, steps]);
 
   const openChat = async (id: string) => {
     if (busy) return;
@@ -99,7 +101,8 @@ export function App() {
   const send = async (text: string, mode: Mode) => {
     setBusy(true);
     setError('');
-    setStatus('');
+    setSteps([]);
+    const addStep = (t: string) => setSteps((s) => (t && s[s.length - 1] !== t ? [...s, t] : s));
     const userMsg: Message = { id: `${DRAFT_ID}u`, role: 'user', content: text, mode };
     const draft: Message = { id: DRAFT_ID, role: 'assistant', content: '', mode };
     setMessages((m) => [...m, userMsg, draft]);
@@ -110,8 +113,11 @@ export function App() {
         { message: text, chat_id: activeId, mode },
         {
           onDelta: (t) => patchDraft((d) => ({ ...d, content: d.content + t })),
-          onStatus: (t) => setStatus(t),
-          onActions: (a) => patchDraft((d) => ({ ...d, actions: [...(d.actions || []), ...a] })),
+          onStatus: addStep,
+          onActions: (a) => {
+            patchDraft((d) => ({ ...d, actions: [...(d.actions || []), ...a] }));
+            a.forEach((x) => addStep(x.type === 'pending_update' ? `Preparou alteração em ${x.title || x.path}` : `Gravou no Vault: ${x.title || x.path || x.type}`));
+          },
         },
       );
       setMessages((m) =>
@@ -127,7 +133,7 @@ export function App() {
       setError(e instanceof ApiError ? e.message : 'Falha inesperada na resposta.');
     } finally {
       setBusy(false);
-      setStatus('');
+      setSteps([]);
     }
   };
 
@@ -195,7 +201,7 @@ export function App() {
                 key={m.id}
                 msg={m}
                 streaming={busy && m.id === DRAFT_ID}
-                status={status}
+                steps={busy && m.id === DRAFT_ID ? steps : undefined}
                 onOpenNote={(path) => setView({ kind: 'note', path })}
                 onVaultChanged={() => void refreshVault(search.trim() || undefined)}
               />
@@ -203,7 +209,7 @@ export function App() {
                 {error && <div className="error" role="alert">{error}</div>}
               </div>
             </div>
-            <Composer busy={busy} onSend={(t, m) => void send(t, m)} />
+            <Composer busy={busy} autoSendVoice={autoSendVoice} onSend={(t, m) => void send(t, m)} onError={setError} />
           </>
         ) : (
           <div className="messages">
