@@ -12,6 +12,9 @@ interface Props {
   search: string;
   onSearch: (q: string) => void;
   onSelect: (id: string) => void;
+  onPin: (id: string, pinned: boolean) => void;
+  onRename: (id: string, title: string) => void;
+  onDelete: (id: string) => void;
   onNew: () => void;
   onOpenNote: (path: string) => void;
   onNewNote: (folder: string) => void;
@@ -22,6 +25,13 @@ interface Props {
 
 export function Sidebar(p: Props) {
   const [open, setOpen] = useState<Record<string, boolean>>({ '01-Inbox': true });
+  const [menu, setMenu] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
+  const closeMenu = () => {
+    setMenu(null);
+    setConfirmDel(null);
+  };
   const term = p.search.trim().toLowerCase();
   const chats = term ? p.chats.filter((c) => (c.title || '').toLowerCase().includes(term)) : p.chats;
   const pinned = chats.filter((c) => c.pinned);
@@ -29,15 +39,65 @@ export function Sidebar(p: Props) {
   const list = (items: Chat[]) => (
     <ul className="chat-list">
       {items.map((c) => (
-        <li key={c.id}>
-          <button
-            type="button"
-            className={'chat-item' + (c.id === p.activeChatId ? ' active' : '')}
-            onClick={() => p.onSelect(c.id)}
-            title={c.title}
-          >
-            <span>{c.title || 'Nova conversa'}</span>
-          </button>
+        <li key={c.id} className="chat-li">
+          {renaming?.id === c.id ? (
+            <form
+              className="rename"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (renaming.title.trim()) p.onRename(c.id, renaming.title.trim());
+                setRenaming(null);
+              }}
+            >
+              <input
+                autoFocus
+                aria-label="Novo título"
+                value={renaming.title}
+                onChange={(e) => setRenaming({ id: c.id, title: e.target.value })}
+                onBlur={() => setRenaming(null)}
+                onKeyDown={(e) => e.key === 'Escape' && setRenaming(null)}
+              />
+            </form>
+          ) : (
+            <div className="chat-row">
+              <button
+                type="button"
+                className={'chat-item' + (c.id === p.activeChatId ? ' active' : '')}
+                onClick={() => p.onSelect(c.id)}
+                title={c.title}
+              >
+                <span>{c.title || 'Nova conversa'}</span>
+              </button>
+              <button
+                type="button"
+                className="icon-btn xs row-menu"
+                aria-label={`Opções da conversa ${c.title}`}
+                aria-expanded={menu === c.id}
+                onClick={() => (menu === c.id ? closeMenu() : (setMenu(c.id), setConfirmDel(null)))}
+              >
+                ⋯
+              </button>
+            </div>
+          )}
+          {menu === c.id && (
+            <div className="row-actions">
+              <button type="button" className="mini-btn" onClick={() => { p.onPin(c.id, !c.pinned); closeMenu(); }}>
+                {c.pinned ? 'Desafixar' : 'Fixar'}
+              </button>
+              <button type="button" className="mini-btn" onClick={() => { setRenaming({ id: c.id, title: c.title }); closeMenu(); }}>
+                Renomear
+              </button>
+              {confirmDel === c.id ? (
+                <button type="button" className="mini-btn danger" onClick={() => { p.onDelete(c.id); closeMenu(); }}>
+                  Confirmar exclusão
+                </button>
+              ) : (
+                <button type="button" className="mini-btn" onClick={() => setConfirmDel(c.id)}>
+                  Excluir
+                </button>
+              )}
+            </div>
+          )}
         </li>
       ))}
     </ul>

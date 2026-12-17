@@ -171,3 +171,36 @@ button:disabled { cursor: default; opacity: .5; }
 .table th { text-align: left; color: var(--text-faint); font-weight: 500; }
 .table th, .table td { padding: 6px 8px; border-bottom: 1px solid var(--border); }
 .table .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ---- opções da conversa */
+.chat-row { display: flex; align-items: center; }
+.chat-row .row-menu { opacity: 0; flex-shrink: 0; }
+.chat-li:hover .row-menu, .row-menu[aria-expanded='true'], .row-menu:focus-visible { opacity: 1; }
+.row-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 10px 8px; }
+.mini-btn.danger { color: var(--danger); border-color: var(--danger); }
+.rename input {
+  width: 100%; padding: 6px 10px; color: var(--text); background: var(--bg-elevated);
+  border: 1px solid var(--border-strong); border-radius: calc(var(--radius) - 4px); font: inherit; outline: none;
+}
+
+/* ---- botões de texto, ações da mensagem e alterações propostas */
+.link { padding: 0; background: none; border: 0; color: var(--text-faint); font: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.link:hover:not(:disabled) { color: var(--text); }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+button.chip { background: transparent; font: inherit; font-size: .8em; }
+button.chip:hover { color: var(--text); border-color: var(--border-hover); }
+.pending { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--bg-surface); border: 1px solid var(--border-hover); border-radius: var(--radius); }
+.pending.settled { border-color: var(--border); }
+.pending-head { display: flex; align-items: flex-start; gap: 10px; }
+.pending-title { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pending-title .link { font-family: var(--mono); font-size: .82em; text-align: left; word-break: break-all; }
+.pending-kicker { font-size: .85em; font-weight: 600; }
+.pending-count { color: var(--text-faint); font: .8em var(--mono); }
+.pending-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.diff { max-height: 340px; overflow: auto; font: .82em/1.5 var(--mono); background: var(--bg-canvas); border: 1px solid var(--border); border-radius: calc(var(--radius) - 4px); }
+.diff-line { display: flex; gap: 8px; padding: 0 10px; white-space: pre-wrap; word-break: break-word; }
+.diff-op { width: 1ch; flex-shrink: 0; color: var(--text-faint); }
+.diff-line.add { background: rgba(63, 185, 80, .14); }
+.diff-line.del { background: rgba(248, 81, 73, .14); }
+.diff-line.ctx { color: var(--text-muted); }
+.diff-line.skip { color: var(--text-faint); font-style: italic; }

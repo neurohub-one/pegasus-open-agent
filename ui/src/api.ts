@@ -164,6 +164,11 @@ export const api = {
   pinChat: (id: string, pinned: boolean) =>
     request<{ chat: Chat }>('POST', `/api/chats/${encodeURIComponent(id)}/pin`, { pinned }),
 
+  renameChat: (id: string, title: string) =>
+    request<{ chat: Chat }>('PATCH', `/api/chats/${encodeURIComponent(id)}`, { title }),
+  quickSave: (content: string) =>
+    request<{ path: string; title: string }>('POST', '/api/vault/quick-save', { content, source: 'chat' }),
+
   vaultTree: (search?: string) =>
     request<{ folders: VaultFolder[] }>('GET', '/api/vault/tree' + (search ? `?q=${encodeURIComponent(search)}` : '')).then(
       (d) => d.folders,
