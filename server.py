@@ -31,6 +31,7 @@ import chat_store
 import config
 import groq_client
 import indice
+import projetos
 import providers
 import vault
 from providers.base import ProviderError
@@ -288,8 +289,13 @@ def _patch_chat(chat_id: str, body: dict) -> Response:
         if not title:
             raise HttpError(400, "O título não pode ficar vazio.")
         updates["title"] = title
+    if "project_id" in body:
+        pid = body["project_id"]
+        if pid is not None and not (isinstance(pid, str) and projetos.get_project(pid)):
+            raise HttpError(404, "Projeto não encontrado.")
+        updates["project_id"] = pid
     if not updates:
-        raise HttpError(400, "Nada para atualizar: envie 'pinned' e/ou 'title'.")
+        raise HttpError(400, "Nada para atualizar: envie 'pinned', 'title' e/ou 'project_id'.")
     return json_response(200, {"ok": True, "chat": chat_store.update_chat(chat_id, **updates)})
 
 
@@ -421,6 +427,44 @@ def create_app() -> FastAPI:
     async def patch_chat(chat_id: str, request: Request):
         chat_id = _chat_id(chat_id)
         return await call(_patch_chat, chat_id, await json_body(request))
+
+    # ---- projetos (Fase 3): instruções, arquivos e notas fixas
+    @r.get("/api/projects")
+    async def list_projects():
+        return json_response(200, {"ok": True, "projects": await call(projetos.list_projects)})
+
+    @r.post("/api/projects")
+    async def create_project(request: Request):
+        body = await json_body(request)
+        vp = config.load_config()["obsidian_vault_path"]
+        return json_response(201, {"ok": True, "project": await call(projetos.create_project, vp, body)})
+
+    @r.get("/api/projects/{project_id}")
+    async def get_project(project_id: str):
+        project = await call(projetos.get_project, _chat_id(project_id))
+        if not project:
+            raise HttpError(404, "Projeto não encontrado.")
+        return json_response(200, {"ok": True, "project": project})
+
+    @r.patch("/api/projects/{project_id}")
+    async def patch_project(project_id: str, request: Request):
+        body = await json_body(request)
+        vp = config.load_config()["obsidian_vault_path"]
+        return json_response(200, {"ok": True, "project": await call(projetos.update_project, vp, _chat_id(project_id), body)})
+
+    @r.delete("/api/projects/{project_id}")
+    async def delete_project(project_id: str):
+        await call(projetos.delete_project, _chat_id(project_id))
+        return json_response(200, {"ok": True})
+
+    @r.post("/api/projects/{project_id}/files")
+    async def add_project_file(project_id: str, request: Request):
+        body = await json_body(request)
+        return json_response(201, {"ok": True, "project": await call(projetos.add_file, _chat_id(project_id), body)})
+
+    @r.delete("/api/projects/{project_id}/files/{file_id}")
+    async def delete_project_file(project_id: str, file_id: str):
+        return json_response(200, {"ok": True, "project": await call(projetos.delete_file, _chat_id(project_id), _chat_id(file_id))})
 
     @r.post("/api/chats/{chat_id}/pin")
     async def pin_chat(chat_id: str, request: Request):

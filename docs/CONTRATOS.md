@@ -12,7 +12,7 @@ Em caso de erro, o formato padrão é:
 { "ok": false, "error": "Mensagem clara em PT-BR" }
 ```
 
-### 1.0 Índice das rotas (31 no total)
+### 1.0 Índice das rotas (38 no total)
 
 Conferido com `server.py`. Algumas rotas estão descritas na seção 4 (sessões contínuas do OpenCode).
 
@@ -22,9 +22,10 @@ Conferido com `server.py`. Algumas rotas estão descritas na seção 4 (sessões
 | Chat | 8 | `GET /api/chats`, `POST /api/chats`, `GET /api/chats/<id>`, `PATCH /api/chats/<id>`, `DELETE /api/chats/<id>`, `POST /api/chats/<id>/pin`, `POST /api/chat`, `POST /api/chat/stream` |
 | Voz | 1 | `POST /api/transcribe` |
 | Vault | 8 | `GET /api/vault/tree`, `GET`/`POST`/`PUT`/`DELETE /api/vault/note`, `GET`/`PUT /api/vault/memory`, `POST /api/vault/quick-save` |
+| Projetos | 7 | `GET`/`POST /api/projects`, `GET`/`PATCH`/`DELETE /api/projects/<id>`, `POST /api/projects/<id>/files`, `DELETE /api/projects/<id>/files/<file_id>` |
 | OpenCode | 7 | `GET /api/opencode/agents`, `POST /api/opencode/prepare-spec`, `POST /api/opencode/run`, `GET /api/opencode/status`, `POST /api/opencode/save-summary`, `POST /api/opencode/chat`, `GET /api/opencode/chat/<id>/live` |
 
-Quem citar "24 rotas" está usando a contagem antiga, de antes das sessões contínuas e da fixação de conversas. Até a Fase 0 eram **28**; a Fase 1 somou `POST /api/chat/stream` `POST /api/config/test-provider` e `GET /api/custos` (**31**).
+Quem citar "24 rotas" está usando a contagem antiga, de antes das sessões contínuas e da fixação de conversas. Até a Fase 0 eram **28**; a Fase 1 somou `POST /api/chat/stream` `POST /api/config/test-provider` e `GET /api/custos` (**31**). A Fase 3 somou as 7 rotas de projetos (**38**).
 
 ### Agente padrão: dois modos, dois padrões
 
@@ -410,6 +411,19 @@ Retorna estado ao vivo combinando execuções disparadas pelo Pegasus + leitura 
 Salva o resumo final da entrega da sessão OpenCode em `04-Projetos-OpenCode/` (ou anexa ao SPEC correspondente).
 - **Request:** `{ "run_id": "run_xyz789" }`
 - **Response (`200`):** `{ "ok": true, "summary_path": "04-Projetos-OpenCode/2026-12-13-mvp-gerador-de-propostas-entrega.md" }`
+
+### 1.6 Projetos (Fase 3)
+
+Um projeto junta instruções, arquivos de texto e notas fixas do Vault. Fica no banco local (`pegasus.db`), não no Vault. Toda conversa do projeto recebe esse contexto num bloco `<projeto>`, entre a memória e o Vault; os arquivos entram como fontes citáveis (`tipo="arquivo"`), e as notas fixas entram inteiras, antes das fixadas na mensagem.
+
+- `GET /api/projects` → `{ "ok": true, "projects": [Projeto] }`
+- `POST /api/projects` com `{ "name", "instructions"?, "notes"? }` → `201 { "ok": true, "project": Projeto }`
+- `GET`/`PATCH`/`DELETE /api/projects/<id>`. O `PATCH` aceita `name`, `instructions` e `notes`. Excluir o projeto não apaga as conversas: elas só saem dele.
+- `POST /api/projects/<id>/files` com `{ "name", "content" }` (só texto, até 200.000 caracteres, até 20 arquivos) → `201 { "ok": true, "project": Projeto }`
+- `DELETE /api/projects/<id>/files/<file_id>` → `{ "ok": true, "project": Projeto }`
+- `Projeto`: `{ "id", "name", "instructions", "notes": [caminho], "files": [{ "id", "name", "chars", "created_at" }], "chat_count", "created_at", "updated_at" }`
+- Conversa no projeto: `POST /api/chat` e `/api/chat/stream` aceitam `project_id` ao criar a conversa; depois o projeto vem da própria conversa. `PATCH /api/chats/<id>` aceita `{ "project_id": "<id>" | null }` para mover a conversa. `GET /api/chats` devolve `project_id` em cada conversa.
+- Limites: nome até 80 caracteres, instruções até 8.000, até 10 notas fixas (só dentro do Vault).
 
 ---
 

@@ -25,6 +25,7 @@ log = logging.getLogger("pegasus.contexto")
 
 CONTEXT_LIMIT = 16000
 NOTE_LIMIT = 4000
+PROJECT_FILES_LIMIT = 8000  # arquivos do projeto: orçamento próprio, fora do CONTEXT_LIMIT do Vault
 RELEVANT_NOTES = 5
 CITATION_RE = re.compile(r"\[(N\d{1,3})\]")
 
@@ -32,7 +33,7 @@ CITATION_RE = re.compile(r"\[(N\d{1,3})\]")
 @dataclass
 class Peca:
     id: str
-    tipo: str            # memoria | indice | nota
+    tipo: str            # memoria | indice | nota | projeto | arquivo
     origem: str          # caminho da nota (ou MEMORIA.md)
     titulo: str
     texto: str
@@ -53,7 +54,7 @@ class Contexto:
         return max_nivel(p.nivel for p in self.pecas)
 
     def fontes(self) -> dict:
-        return {p.id: p for p in self.pecas if p.tipo == "nota"}
+        return {p.id: p for p in self.pecas if p.tipo in ("nota", "arquivo")}
 
     def citadas(self, resposta: str) -> list[dict]:
         """Fontes que a resposta citou com [N1], [N2]..., na ordem da primeira citação."""
@@ -99,7 +100,32 @@ def _relevantes(cfg: dict, message: str, exclude: set) -> tuple[list, bool]:
     return out, bool(hits)
 
 
-def montar(cfg: dict, message: str, mode: str, pinned_notes=None) -> Contexto:
+def _bloco_projeto(projeto: dict, ctx: Contexto) -> list:
+    """Instruções e arquivos do projeto aberto, numa camada própria (não se mistura com o Vault)."""
+    nome = str(projeto.get("name") or "Projeto")
+    instr = str(projeto.get("instructions") or "").strip()
+    parts = [f'<projeto nome="{nome}">', f"# Projeto: {nome}",
+             "Esta conversa faz parte deste projeto. Siga as instruções dele e use os arquivos como referência."]
+    if instr:
+        parts += ["## Instruções do projeto", instr]
+        ctx.pecas.append(Peca("P", "projeto", f"projeto:{projeto.get('id')}", nome, instr))
+    restante = PROJECT_FILES_LIMIT
+    for f in projeto.get("files") or []:
+        if restante < 300:
+            break
+        n = sum(1 for p in ctx.pecas if p.id.startswith("N")) + 1
+        corpo = _truncate(f.get("content") or "", min(NOTE_LIMIT, restante))
+        origem = f"{nome}/{f.get('name')}"
+        parts.append(f'<fonte id="N{n}" tipo="arquivo" caminho="{origem}">\n## Arquivo do projeto: {f.get("name")}\n{corpo}\n</fonte>')
+        restante -= len(corpo)
+        ctx.pecas.append(Peca(f"N{n}", "arquivo", origem, str(f.get("name") or ""), corpo, motivo="projeto"))
+    parts.append("</projeto>")
+    return parts
+
+
+def montar(cfg: dict, message: str, mode: str, pinned_notes=None, projeto=None) -> Contexto:
+    """`projeto` (opcional): dict de projetos.get_project(..., with_content=True). Suas notas fixas
+    entram antes das fixadas na mensagem."""
     vp = cfg["obsidian_vault_path"]
     vault.ensure_vault(vp)
     index = vault.build_context_index(vp, max_chars=7000)
@@ -112,13 +138,16 @@ def montar(cfg: dict, message: str, mode: str, pinned_notes=None) -> Contexto:
     parts = ["<memoria>", memory or "(vazia)", "</memoria>", "<vault>", "# Índice do Vault (todas as notas)", index]
     used = sum(len(p) + 1 for p in parts)
     ctx = Contexto(texto="", pecas=pecas)
+    if projeto:
+        parts[3:3] = _bloco_projeto(projeto, ctx)  # entre a memória e o Vault
+        pinned_notes = list(projeto.get("notes") or []) + [p for p in (pinned_notes or []) if p not in (projeto.get("notes") or [])]
 
     def add_note(path, title, content, motivo, label):
         nonlocal used
         remaining = CONTEXT_LIMIT - used - 160
         if remaining < 400:
             return False
-        pid = f"N{sum(1 for p in ctx.pecas if p.tipo == 'nota') + 1}"
+        pid = f"N{sum(1 for p in ctx.pecas if p.id.startswith('N')) + 1}"
         body = _truncate(content, min(NOTE_LIMIT, remaining))
         block = f'\n<fonte id="{pid}" tipo="nota" caminho="{path}">\n## {label}: {path}\n{body}\n</fonte>\n'
         parts.append(block)
@@ -127,7 +156,7 @@ def montar(cfg: dict, message: str, mode: str, pinned_notes=None) -> Contexto:
         ctx.included.append(path)
         return True
 
-    for rel in (pinned_notes or [])[:10]:
+    for rel in (pinned_notes or [])[:20 if projeto else 10]:
         if not isinstance(rel, str):
             continue
         try:
@@ -136,8 +165,9 @@ def montar(cfg: dict, message: str, mode: str, pinned_notes=None) -> Contexto:
             continue
         if note["path"] in ctx.included:
             continue
-        if add_note(note["path"], note["title"], note["content"], "fixada",
-                    "Nota fixada pelo usuário (conteúdo completo)"):
+        do_projeto = projeto and note["path"] in (projeto.get("notes") or [])
+        if add_note(note["path"], note["title"], note["content"], "projeto" if do_projeto else "fixada",
+                    "Nota fixa do projeto" if do_projeto else "Nota fixada pelo usuário (conteúdo completo)"):
             ctx.pinned.append(note["path"])
 
     if mode == "avaliar":

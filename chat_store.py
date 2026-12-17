@@ -43,6 +43,23 @@ CREATE TABLE IF NOT EXISTS opencode_runs (
     output_tail TEXT,
     summary_path TEXT
 );
+-- Fase 3: projetos de verdade (regras em projetos.py)
+CREATE TABLE IF NOT EXISTS projects (
+    id TEXT PRIMARY KEY,
+    name TEXT,
+    instructions TEXT,
+    notes_json TEXT,
+    created_at INTEGER,
+    updated_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS project_files (
+    id TEXT PRIMARY KEY,
+    project_id TEXT,
+    name TEXT,
+    content TEXT,
+    created_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_project_files ON project_files(project_id, created_at);
 """
 
 
@@ -72,6 +89,7 @@ CHAT_MIGRATIONS = (
     ("opencode_session_id", "TEXT"),
     ("opencode_agent", "TEXT"),
     ("opencode_run_id", "TEXT"),
+    ("project_id", "TEXT"),  # Fase 3: projetos de verdade (projetos.py)
 )
 RUN_MIGRATIONS = (
     ("summary_path", "TEXT"),
@@ -82,7 +100,7 @@ MESSAGE_MIGRATIONS = (
     ("meta_json", "TEXT"),  # Fase 1: provedor, raciocínio, fontes citadas, uso de tokens
 )
 CHAT_KINDS = ("chat", "opencode")
-CHAT_UPDATABLE = ("title", "kind", "pinned", "opencode_session_id", "opencode_agent", "opencode_run_id")
+CHAT_UPDATABLE = ("title", "kind", "pinned", "opencode_session_id", "opencode_agent", "opencode_run_id", "project_id")
 
 
 def _migrate(conn, table: str, columns) -> None:
@@ -120,6 +138,7 @@ def _chat_dict(row) -> dict:
         "opencode_session_id": col("opencode_session_id"),
         "opencode_agent": col("opencode_agent"),
         "opencode_run_id": col("opencode_run_id"),
+        "project_id": col("project_id"),
         **({"oc_status": col("oc_status")} if "oc_status" in keys else {}),
     }
 
