@@ -58,3 +58,6 @@ Desktop.ini
 # Backups do Pegasus (podem conter o .env com chaves)
 pegasus-backup-*.zip
 backups/
+
+# Nova interface (Fase 3): dependências do Node ficam fora do Git; a tela compilada (static/nova/) entra.
+ui/node_modules/

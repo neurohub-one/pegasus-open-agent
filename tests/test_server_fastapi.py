@@ -2,6 +2,7 @@
 import http.client
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -80,6 +81,24 @@ class TestFastApiServer(unittest.TestCase):
         s, body, _ = self.req("HEAD", "/api/health")
         self.assertEqual((s, body), (200, b""))
         self.assertEqual(h["Cache-Control"], "no-store")
+
+    def test_nova_interface_em_nova(self):
+        """Fase 3: a tela React compilada (static/nova/) é servida em /nova/, sem tirar a tela antiga do /."""
+        for path in ("/nova", "/nova/", "/nova/index.html"):
+            s, body, h = self.req("GET", path)
+            self.assertEqual(s, 200, path)
+            self.assertIn("text/html", h["Content-Type"])
+            self.assertIn(b'<div id="root">', body)
+        html = self.req("GET", "/nova/")[1].decode("utf-8")
+        for asset in re.findall(r'(?:src|href)="(/nova/assets/[^"]+)"', html):
+            s, _, h = self.req("GET", asset)
+            self.assertEqual(s, 200, asset)
+            self.assertIn("charset=utf-8", h["Content-Type"])
+        s, body, _ = self.req("GET", "/")
+        self.assertEqual(s, 200)
+        self.assertNotIn(b'<div id="root">', body)
+        s, _, _ = self.req("GET", "/nova/../server.py")
+        self.assertEqual(s, 404)
 
     def test_metodos_e_rotas_desconhecidas(self):
         s, body, _ = self.req("POST", "/index.html", raw=b"{}")
