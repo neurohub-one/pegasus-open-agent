@@ -1,15 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Mode } from '../api';
+import type { Mode, OcAgent } from '../api';
 import { micErrorMessage, startRecording, transcribe, type Recording } from '../voice';
 
 interface Props {
   busy: boolean;
   autoSendVoice: boolean;
+  /** Projeto OpenCode: escolhe o agente no lugar do modo. */
+  agents?: OcAgent[];
+  agent?: string;
+  onAgent?: (id: string) => void;
   onSend: (text: string, mode: Mode) => void;
   onError: (message: string) => void;
 }
 
-export function Composer({ busy, autoSendVoice, onSend, onError }: Props) {
+export function Composer({ busy, autoSendVoice, agents, agent, onAgent, onSend, onError }: Props) {
   const [text, setText] = useState('');
   const [mode, setMode] = useState<Mode>('rapido');
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -88,7 +92,13 @@ export function Composer({ busy, autoSendVoice, onSend, onError }: Props) {
           ref={ref}
           rows={1}
           value={text}
-          placeholder={voice === 'transcribing' ? 'Transcrevendo sua voz…' : 'Anote, avalie ou decida uma ideia…'}
+          placeholder={
+            voice === 'transcribing'
+              ? 'Transcrevendo sua voz…'
+              : agents
+                ? 'Descreva a tarefa para o OpenCode…'
+                : 'Anote, avalie ou decida uma ideia…'
+          }
           aria-label="Mensagem"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -99,14 +109,25 @@ export function Composer({ busy, autoSendVoice, onSend, onError }: Props) {
           }}
         />
         <div className="composer-row">
-          <div className="seg" role="group" aria-label="Modo">
-            <button type="button" aria-pressed={mode === 'rapido'} onClick={() => setMode('rapido')}>
-              Rápido
-            </button>
-            <button type="button" aria-pressed={mode === 'avaliar'} onClick={() => setMode('avaliar')}>
-              Avaliar
-            </button>
-          </div>
+          {agents ? (
+            <select className="agent-select" aria-label="Agente do OpenCode" value={agent} onChange={(e) => onAgent?.(e.target.value)}>
+              {agents.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.label}
+                  {a.role ? ` · ${a.role}` : ''}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="seg" role="group" aria-label="Modo">
+              <button type="button" aria-pressed={mode === 'rapido'} onClick={() => setMode('rapido')}>
+                Rápido
+              </button>
+              <button type="button" aria-pressed={mode === 'avaliar'} onClick={() => setMode('avaliar')}>
+                Avaliar
+              </button>
+            </div>
+          )}
           <div className="spacer" />
           {voice === 'recording' && (
             <span className="rec-time" aria-live="polite">

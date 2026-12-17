@@ -1,13 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError, streamChat, type Chat, type Message, type Mode, type VaultFolder } from './api';
+import {
+  api,
+  ApiError,
+  OC_ACTIVE,
+  OC_DEFAULT_AGENT,
+  streamChat,
+  type Chat,
+  type Message,
+  type Mode,
+  type OcAgent,
+  type OcLive,
+  type VaultFolder,
+} from './api';
 import { Composer } from './components/Composer';
 import { MessageView } from './components/MessageView';
 import { NoteView, type NoteTarget } from './components/NoteView';
+import { OcLiveView } from './components/OcLiveView';
 import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { applyTheme, savedTheme, type Theme } from './theme';
 
 const DRAFT_ID = '__rascunho__';
+const OC_AGENT_KEY = 'pegasus.ocAgent'; // mesma chave da tela antiga
+const OC_POLL_MS = 2500;
+
+function savedOcAgent(): string {
+  try {
+    return JSON.parse(localStorage.getItem(OC_AGENT_KEY) || 'null') || OC_DEFAULT_AGENT;
+  } catch {
+    return OC_DEFAULT_AGENT;
+  }
+}
 
 type View = { kind: 'chat' } | { kind: 'settings' } | NoteTarget;
 
@@ -26,6 +49,21 @@ export function App() {
   const [folders, setFolders] = useState<VaultFolder[]>([]);
   const [search, setSearch] = useState('');
   const scroller = useRef<HTMLDivElement>(null);
+  // OpenCode: null = módulo não instalado (501) ou ainda carregando
+  const [ocAgents, setOcAgents] = useState<OcAgent[] | null>(null);
+  const [ocAgent, setOcAgentState] = useState(savedOcAgent());
+  const [ocMode, setOcMode] = useState(false);
+  const [ocWaiting, setOcWaiting] = useState(false);
+  const [ocLive, setOcLive] = useState<OcLive | null>(null);
+
+  const setOcAgent = (id: string) => {
+    setOcAgentState(id);
+    try {
+      localStorage.setItem(OC_AGENT_KEY, JSON.stringify(id));
+    } catch {
+      // sem localStorage: vale só nesta janela
+    }
+  };
 
   const refreshVault = useCallback(async (q?: string) => {
     try {
@@ -54,18 +92,63 @@ export function App() {
   useEffect(() => {
     void refreshChats();
     api.getConfig().then((c) => setAutoSendVoice(c.auto_send_voice)).catch(() => undefined);
+    api
+      .ocAgents()
+      .then((d) => setOcAgents(d.agents?.length ? d.agents : null))
+      .catch(() => setOcAgents(null));
   }, [refreshChats]);
+
+  // Enquanto o OpenCode responde, consulta o estado ao vivo; ao terminar, recarrega a conversa.
+  useEffect(() => {
+    if (!ocWaiting || !activeId) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      try {
+        const live = await api.ocLive(activeId);
+        if (!alive) return;
+        if (live.status === 'working') {
+          setOcLive(live);
+          timer = setTimeout(tick, OC_POLL_MS);
+          return;
+        }
+        const data = await api.getChat(activeId);
+        if (!alive) return;
+        setMessages(data.messages);
+        if (live.status === 'error' && !live.reply_message_id) setError('O OpenCode terminou com erro. Veja os detalhes no painel da tela antiga.');
+      } catch (e) {
+        if (!alive) return;
+        const st = e instanceof ApiError ? e.status : 0;
+        if (st !== 404 && st !== 501) {
+          timer = setTimeout(tick, OC_POLL_MS);
+          return;
+        }
+      }
+      setOcWaiting(false);
+      setOcLive(null);
+      void refreshChats();
+    };
+    void tick();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [ocWaiting, activeId, refreshChats]);
 
   useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, steps]);
+  }, [messages, steps, ocLive]);
 
   const openChat = async (id: string) => {
     if (busy) return;
     setView({ kind: 'chat' });
     setActiveId(id);
     setError('');
+    const chat = chats.find((c) => c.id === id);
+    setOcMode(chat?.kind === 'opencode');
+    setOcLive(null);
+    setOcWaiting(chat?.kind === 'opencode' && OC_ACTIVE.includes(chat.oc_status || ''));
     try {
       const data = await api.getChat(id);
       setMessages(data.messages);
@@ -75,12 +158,35 @@ export function App() {
     }
   };
 
-  const newChat = () => {
+  const newChat = (opencode = false) => {
     if (busy) return;
     setView({ kind: 'chat' });
     setActiveId(null);
     setMessages([]);
     setError('');
+    setOcMode(opencode);
+    setOcWaiting(false);
+    setOcLive(null);
+  };
+
+  const sendOc = async (text: string) => {
+    setBusy(true);
+    setError('');
+    const tempId = `${DRAFT_ID}u`;
+    setMessages((m) => [...m, { id: tempId, role: 'user', content: text, mode: 'opencode' }]);
+    try {
+      const res = await api.ocChat({ chat_id: activeId, message: text, agent: ocAgent });
+      setActiveId(res.chat.id);
+      setMessages((m) => m.map((x) => (x.id === tempId ? res.user_message : x)));
+      setOcLive(null);
+      setOcWaiting(true);
+      void refreshChats();
+    } catch (e) {
+      setMessages((m) => m.filter((x) => x.id !== tempId));
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const chatAction = async (fn: () => Promise<unknown>) => {
@@ -99,6 +205,7 @@ export function App() {
   };
 
   const send = async (text: string, mode: Mode) => {
+    if (ocMode) return sendOc(text);
     setBusy(true);
     setError('');
     setSteps([]);
@@ -147,7 +254,7 @@ export function App() {
 
   const title =
     view.kind === 'chat'
-      ? chats.find((c) => c.id === activeId)?.title || 'Nova conversa'
+      ? chats.find((c) => c.id === activeId)?.title || (ocMode ? 'Novo projeto OpenCode' : 'Nova conversa')
       : view.kind === 'settings'
         ? 'Configurações'
         : view.kind === 'memory'
@@ -166,13 +273,15 @@ export function App() {
         search={search}
         onSearch={setSearch}
         onSelect={(id) => void openChat(id)}
-        onNew={newChat}
+        onNew={() => newChat(false)}
+        ocAvailable={!!ocAgents}
+        onNewOc={() => newChat(true)}
         onPin={(id, pinned) => void chatAction(() => api.pinChat(id, pinned))}
         onRename={(id, t) => void chatAction(() => api.renameChat(id, t))}
         onDelete={(id) =>
           void chatAction(async () => {
             await api.deleteChat(id);
-            if (id === activeId) newChat();
+            if (id === activeId) newChat(false);
           })
         }
         onOpenNote={(path) => setView({ kind: 'note', path })}
@@ -200,8 +309,12 @@ export function App() {
                 {messages.length === 0 && !error && (
                   <div className="empty">
                     <img src="/pegasus-logo.png" alt="" />
-                    <h2>Pegasus</h2>
-                    <p>Anote uma ideia, peça uma avaliação ou pergunte sobre o seu Vault.</p>
+                    <h2>{ocMode ? 'Projeto OpenCode' : 'Pegasus'}</h2>
+                    <p>
+                      {ocMode
+                        ? 'Descreva a tarefa. O agente escolhido trabalha numa sessão própria do OpenCode e responde aqui.'
+                        : 'Anote uma ideia, peça uma avaliação ou pergunte sobre o seu Vault.'}
+                    </p>
                   </div>
                 )}
                 {messages.map((m) => (
@@ -214,10 +327,19 @@ export function App() {
                 onVaultChanged={() => void refreshVault(search.trim() || undefined)}
               />
                 ))}
+                {ocWaiting && <OcLiveView live={ocLive} />}
                 {error && <div className="error" role="alert">{error}</div>}
               </div>
             </div>
-            <Composer busy={busy} autoSendVoice={autoSendVoice} onSend={(t, m) => void send(t, m)} onError={setError} />
+            <Composer
+              busy={busy || ocWaiting}
+              autoSendVoice={autoSendVoice}
+              agents={ocMode ? ocAgents || [] : undefined}
+              agent={ocAgent}
+              onAgent={setOcAgent}
+              onSend={(t, m) => void send(t, m)}
+              onError={setError}
+            />
           </>
         ) : (
           <div className="messages">

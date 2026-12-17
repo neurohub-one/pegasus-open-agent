@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Chat, VaultFolder } from '../api';
+import { OC_ACTIVE, type Chat, type VaultFolder } from '../api';
 import { THEMES, type Theme } from '../theme';
 
 interface Props {
@@ -16,6 +16,8 @@ interface Props {
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
   onNew: () => void;
+  ocAvailable: boolean;
+  onNewOc: () => void;
   onOpenNote: (path: string) => void;
   onNewNote: (folder: string) => void;
   onMemory: () => void;
@@ -35,7 +37,8 @@ export function Sidebar(p: Props) {
   const term = p.search.trim().toLowerCase();
   const chats = term ? p.chats.filter((c) => (c.title || '').toLowerCase().includes(term)) : p.chats;
   const pinned = chats.filter((c) => c.pinned);
-  const rest = chats.filter((c) => !c.pinned);
+  const projects = chats.filter((c) => !c.pinned && c.kind === 'opencode');
+  const rest = chats.filter((c) => !c.pinned && c.kind !== 'opencode');
   const list = (items: Chat[]) => (
     <ul className="chat-list">
       {items.map((c) => (
@@ -66,6 +69,9 @@ export function Sidebar(p: Props) {
                 onClick={() => p.onSelect(c.id)}
                 title={c.title}
               >
+                {c.kind === 'opencode' && (
+                  <span className={'status-dot ' + (OC_ACTIVE.includes(c.oc_status || '') ? 'working' : c.oc_status || 'idle')} />
+                )}
                 <span>{c.title || 'Nova conversa'}</span>
               </button>
               <button
@@ -125,6 +131,19 @@ export function Sidebar(p: Props) {
           <section aria-label="Fixados">
             <h2 className="sb-title">Fixados</h2>
             {list(pinned)}
+          </section>
+        )}
+        {(projects.length > 0 || p.ocAvailable) && (
+          <section aria-label="Projetos OpenCode">
+            <div className="sb-title-row">
+              <h2 className="sb-title">Projetos OpenCode</h2>
+              {p.ocAvailable && (
+                <button type="button" className="mini-btn" onClick={p.onNewOc} title="Nova sessão do OpenCode">
+                  + Projeto
+                </button>
+              )}
+            </div>
+            {projects.length > 0 ? list(projects) : <p className="sb-empty">Nenhum projeto ainda.</p>}
           </section>
         )}
         <section aria-label="Conversas">

@@ -231,3 +231,17 @@ button.chip:hover { color: var(--text); border-color: var(--border-hover); }
 .visual.diagram svg { max-width: 100%; height: auto; }
 .visual.loading { color: var(--text-faint); font-size: .85em; }
 .visual-fallback { display: flex; flex-direction: column; gap: 4px; }
+
+/* ---- OpenCode */
+.status-dot { flex: 0 0 auto !important; width: 7px; height: 7px; border-radius: 50%; background: var(--text-faint); }
+.status-dot.working { background: var(--accent); box-shadow: var(--glow); animation: pulse 1.2s ease-in-out infinite; }
+.status-dot.done { background: #3fb950; }
+.status-dot.error { background: var(--danger); }
+.agent-select {
+  padding: 4px 10px; color: var(--text); background: var(--bg-elevated);
+  border: 1px solid var(--border); border-radius: 999px; font: inherit; font-size: .82em;
+}
+.oc-live { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--bg-surface); border: 1px solid var(--border-hover); border-radius: var(--radius); }
+.oc-live-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.oc-live-head strong { font-size: .92em; }
+.oc-partial { margin: 0; max-height: 260px; overflow: auto; padding: 10px; white-space: pre-wrap; font: .82em/1.5 var(--mono); color: var(--text-muted); background: var(--bg-canvas); border: 1px solid var(--border); border-radius: calc(var(--radius) - 4px); }
