@@ -8,7 +8,32 @@ export interface Chat {
   updated_at: string;
   kind: string;
   pinned: boolean;
+  oc_status?: string | null;
+  opencode_agent?: string | null;
 }
+
+export interface OcAgent {
+  id: string;
+  label: string;
+  role?: string;
+}
+
+/** GET /api/opencode/chat/<id>/live (docs/CONTRATOS.md, seção 4.3). */
+export interface OcLive {
+  status: 'working' | 'done' | 'error' | 'idle' | 'unknown';
+  run_id: string | null;
+  agent?: string | null;
+  active_agents?: string[];
+  partial_text?: string;
+  duration_sec?: number;
+  tokens_in?: number;
+  tokens_out?: number;
+  alerts?: unknown[];
+  reply_message_id?: string | null;
+}
+
+export const OC_DEFAULT_AGENT = 'pesquisador'; // pesquisa segura, não altera o Vault (igual à tela antiga)
+export const OC_ACTIVE = ['starting', 'running', 'working'];
 
 export interface Action {
   type: string;
@@ -181,6 +206,11 @@ export const api = {
   readMemory: () => request<{ path: string; content: string }>('GET', '/api/vault/memory'),
   saveMemory: (content: string) => request<{ path: string }>('PUT', '/api/vault/memory', { content }),
   openVaultFolder: () => request<{ ok: boolean }>('POST', '/api/system/open-vault-folder', {}),
+
+  ocAgents: () => request<{ agents: OcAgent[]; default_agent?: string }>('GET', '/api/opencode/agents'),
+  ocChat: (body: { chat_id?: string | null; message: string; agent: string }) =>
+    request<{ chat: Chat; user_message: Message; run_id: string; status: string }>('POST', '/api/opencode/chat', body),
+  ocLive: (chatId: string) => request<OcLive>('GET', `/api/opencode/chat/${encodeURIComponent(chatId)}/live`),
 
   getConfig: () => request<PublicConfig>('GET', '/api/config'),
   saveConfig: (body: ConfigUpdate) => request<PublicConfig>('POST', '/api/config', body),
