@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, type Action, type Message, type Source } from '../api';
+import { specSourcePaths } from '../ocpanel';
 import { Md } from './Md';
 import { PendingCard } from './PendingCard';
 import { WorkSummary } from './WorkSummary';
@@ -26,9 +27,11 @@ interface Props {
   streaming?: boolean;
   onOpenNote: (path: string) => void;
   onVaultChanged: () => void;
+  /** Presente quando o módulo OpenCode está instalado. */
+  onSpec?: (notePaths: string[], excerpt: string) => void;
 }
 
-export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged }: Props) {
+export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged, onSpec }: Props) {
   const [saved, setSaved] = useState<Action[]>([]);
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -121,6 +124,11 @@ export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged 
           <button type="button" className="link" onClick={() => void navigator.clipboard?.writeText(msg.content)}>
             Copiar
           </button>
+          {onSpec && msg.mode !== 'opencode' && (
+            <button type="button" className="link" onClick={() => onSpec(specSourcePaths(all), msg.content)} title="Gerar um SPEC a partir desta resposta">
+              Enviar ao OpenCode
+            </button>
+          )}
           {saveError && <span className="err-text">{saveError}</span>}
         </div>
       )}

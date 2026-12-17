@@ -32,6 +32,58 @@ export interface OcLive {
   reply_message_id?: string | null;
 }
 
+/** Uma execução de SPEC disparada pelo Pegasus (GET /api/opencode/status). */
+export interface OcRun {
+  run_id: string;
+  title?: string | null;
+  agent?: string | null;
+  spec_path?: string | null;
+  status?: string | null;
+  started_at?: number | null;
+  finished_at?: number | null;
+  exit_code?: number | null;
+  summary_path?: string | null;
+}
+
+export interface OcPanelAgent {
+  id: string;
+  label?: string;
+  status?: string;
+  model?: string | null;
+  duration_sec?: number;
+  latest_text?: string;
+  tools?: { name: string; status?: string }[];
+}
+
+export interface OcTimelineItem {
+  ts?: number | null;
+  agent?: string;
+  type?: string;
+  label?: string;
+}
+
+/** Sessão ao vivo de uma execução: agentes, linha do tempo, alertas e totais. */
+export interface OcSession {
+  title?: string;
+  status?: string;
+  agents?: OcPanelAgent[];
+  timeline?: OcTimelineItem[];
+  alerts?: unknown[];
+  totals?: { tokens_in?: number; tokens_out?: number; working_count?: number; subagents?: number };
+}
+
+export interface OcStatus {
+  runs: OcRun[];
+  live: OcSession | null;
+}
+
+export interface SpecDraft {
+  suggested_title: string;
+  suggested_agent: string;
+  spec_markdown: string;
+  model?: string;
+}
+
 export const OC_DEFAULT_AGENT = 'pesquisador'; // pesquisa segura, não altera o Vault (igual à tela antiga)
 export const OC_ACTIVE = ['starting', 'running', 'working'];
 
@@ -155,6 +207,8 @@ export interface PublicConfig {
   startup_enabled: boolean;
   data_dir: string;
   data_dir_cloud_synced: boolean;
+  opencode_default_agent?: string;
+  opencode_workdir?: string;
 }
 
 /** Campos que o POST /api/config aceita. Chave vazia ou mascarada = manter a atual. */
@@ -211,6 +265,13 @@ export const api = {
   ocChat: (body: { chat_id?: string | null; message: string; agent: string }) =>
     request<{ chat: Chat; user_message: Message; run_id: string; status: string }>('POST', '/api/opencode/chat', body),
   ocLive: (chatId: string) => request<OcLive>('GET', `/api/opencode/chat/${encodeURIComponent(chatId)}/live`),
+  ocPrepareSpec: (body: { note_paths: string[]; extra_instructions: string; chat_excerpt: string }) =>
+    request<SpecDraft>('POST', '/api/opencode/prepare-spec', body),
+  ocRun: (body: { title: string; agent: string; spec_markdown: string; workdir: string; source_notes: string[] }) =>
+    request<{ run_id: string; spec_path: string; chat?: Chat }>('POST', '/api/opencode/run', body),
+  ocStatus: (runId?: string | null) =>
+    request<OcStatus>('GET', '/api/opencode/status' + (runId ? `?run_id=${encodeURIComponent(runId)}` : '')),
+  ocSaveSummary: (runId: string) => request<{ summary_path: string }>('POST', '/api/opencode/save-summary', { run_id: runId }),
 
   getConfig: () => request<PublicConfig>('GET', '/api/config'),
   saveConfig: (body: ConfigUpdate) => request<PublicConfig>('POST', '/api/config', body),

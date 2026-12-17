@@ -16,8 +16,10 @@ import { Composer } from './components/Composer';
 import { MessageView } from './components/MessageView';
 import { NoteView, type NoteTarget } from './components/NoteView';
 import { OcLiveView } from './components/OcLiveView';
+import { OcPanelView } from './components/OcPanelView';
 import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
+import { SpecView, type SpecSource } from './components/SpecView';
 import { applyTheme, savedTheme, type Theme } from './theme';
 
 const DRAFT_ID = '__rascunho__';
@@ -32,7 +34,12 @@ function savedOcAgent(): string {
   }
 }
 
-type View = { kind: 'chat' } | { kind: 'settings' } | NoteTarget;
+type View =
+  | { kind: 'chat' }
+  | { kind: 'settings' }
+  | NoteTarget
+  | ({ kind: 'spec' } & SpecSource)
+  | { kind: 'oc-panel'; runId: string | null };
 
 export function App() {
   const [chats, setChats] = useState<Chat[]>([]);
@@ -252,6 +259,9 @@ export function App() {
     }
   };
 
+  const openSpec = ocAgents ? (notePaths: string[], excerpt = '') => setView({ kind: 'spec', notePaths, excerpt }) : undefined;
+  const openNote = (path: string) => setView({ kind: 'note', path });
+
   const title =
     view.kind === 'chat'
       ? chats.find((c) => c.id === activeId)?.title || (ocMode ? 'Novo projeto OpenCode' : 'Nova conversa')
@@ -259,7 +269,11 @@ export function App() {
         ? 'Configurações'
         : view.kind === 'memory'
           ? 'Memória'
-          : 'Vault';
+          : view.kind === 'spec'
+            ? 'Novo SPEC'
+            : view.kind === 'oc-panel'
+              ? 'Painel dos agentes'
+              : 'Vault';
 
   return (
     <div className={'app' + (sidebarOpen ? '' : ' sb-closed')}>
@@ -276,6 +290,8 @@ export function App() {
         onNew={() => newChat(false)}
         ocAvailable={!!ocAgents}
         onNewOc={() => newChat(true)}
+        onOcPanel={() => setView({ kind: 'oc-panel', runId: null })}
+        ocPanelActive={view.kind === 'oc-panel'}
         onPin={(id, pinned) => void chatAction(() => api.pinChat(id, pinned))}
         onRename={(id, t) => void chatAction(() => api.renameChat(id, t))}
         onDelete={(id) =>
@@ -323,8 +339,9 @@ export function App() {
                 msg={m}
                 streaming={busy && m.id === DRAFT_ID}
                 steps={busy && m.id === DRAFT_ID ? steps : undefined}
-                onOpenNote={(path) => setView({ kind: 'note', path })}
+                onOpenNote={openNote}
                 onVaultChanged={() => void refreshVault(search.trim() || undefined)}
+                onSpec={openSpec}
               />
                 ))}
                 {ocWaiting && <OcLiveView live={ocLive} />}
@@ -345,6 +362,27 @@ export function App() {
           <div className="messages">
             {view.kind === 'settings' ? (
               <SettingsView />
+            ) : view.kind === 'spec' ? (
+              <SpecView
+                key={view.notePaths.join('|') + view.excerpt.length}
+                source={view}
+                agents={ocAgents || []}
+                folders={folders}
+                onCancel={() => setView({ kind: 'chat' })}
+                onStarted={(runId) => {
+                  void refreshChats();
+                  void refreshVault(search.trim() || undefined);
+                  setView({ kind: 'oc-panel', runId });
+                }}
+              />
+            ) : view.kind === 'oc-panel' ? (
+              <OcPanelView
+                agents={ocAgents || []}
+                runId={view.runId}
+                onOpenNote={openNote}
+                onVaultChanged={() => void refreshVault(search.trim() || undefined)}
+                onNewSpec={() => openSpec?.([])}
+              />
             ) : (
               <NoteView
                 target={view}
@@ -354,6 +392,7 @@ export function App() {
                   if (path) setView({ kind: 'note', path });
                 }}
                 onClosed={() => setView({ kind: 'chat' })}
+                onSpec={openSpec && ((path) => openSpec([path]))}
               />
             )}
           </div>
