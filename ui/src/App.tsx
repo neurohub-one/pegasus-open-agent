@@ -116,7 +116,15 @@ export function App() {
           onStatus: addStep,
           onActions: (a) => {
             patchDraft((d) => ({ ...d, actions: [...(d.actions || []), ...a] }));
-            a.forEach((x) => addStep(x.type === 'pending_update' ? `Preparou alteração em ${x.title || x.path}` : `Gravou no Vault: ${x.title || x.path || x.type}`));
+            a.forEach((x) =>
+              addStep(
+                x.type === 'pending_update'
+                  ? `Preparou alteração em ${x.title || x.path}`
+                  : x.type === 'create_asset'
+                    ? `Salvou em Assets: ${x.title || x.path}`
+                    : `Gravou no Vault: ${x.title || x.path || x.type}`,
+              ),
+            );
           },
         },
       );
