@@ -9,6 +9,7 @@ const ACTION_LABEL: Record<string, string> = {
   update_note: 'Nota atualizada',
   update_memory: 'Memória atualizada',
   pending_update: 'Alteração para revisar',
+  create_asset: 'Salvo em Assets',
 };
 
 function sourceLabel(s: Source): string {

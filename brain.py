@@ -10,6 +10,7 @@ import json
 import logging
 import re
 
+import assets
 import chat_store
 import conferente
 import contexto
@@ -816,6 +817,11 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
             "semantica": ctx.semantica, "usage": usage, "conferente": conf}
     if relatorios:
         meta["pesquisa"] = [r.meta() for r in relatorios]
+    salvos = assets.salvar(vault_path, clean, chat["id"], chat["title"])  # gráficos e esquemas no Obsidian
+    if salvos:
+        executed.extend(salvos)
+        if on_event:
+            on_event({"type": "actions", "actions": salvos})
     user_msg = chat_store.add_message(chat["id"], "user", message, mode)
     assistant = chat_store.add_message(chat["id"], "assistant", clean, mode, executed, first.model, meta=meta)
     return {
