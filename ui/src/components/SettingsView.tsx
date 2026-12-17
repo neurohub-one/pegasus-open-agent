@@ -1,0 +1,195 @@
+import { useEffect, useState } from 'react';
+import { api, configDiff, type ConfigUpdate, type Custos, type ProviderName, type PublicConfig } from '../api';
+
+const PROVIDERS: { id: ProviderName; label: string; field: 'anthropic_api_key' | 'gemini_api_key' | 'groq_api_key' }[] = [
+  { id: 'claude', label: 'Claude', field: 'anthropic_api_key' },
+  { id: 'gemini', label: 'Gemini', field: 'gemini_api_key' },
+  { id: 'groq', label: 'Groq', field: 'groq_api_key' },
+];
+const PROVEDOR_LABEL: Record<string, string> = { auto: 'Automático (o mais forte configurado)', claude: 'Claude', gemini: 'Gemini', groq: 'Groq' };
+const CONFERENTE_LABEL: Record<string, string> = { auto: 'Automático', sempre: 'Sempre', desligado: 'Desligado' };
+
+function formFrom(cfg: PublicConfig): Required<ConfigUpdate> {
+  return {
+    anthropic_api_key: '',
+    gemini_api_key: '',
+    groq_api_key: '',
+    chat_provedor: cfg.chat_provedor,
+    groq_chat_model: cfg.groq_chat_model,
+    conferente: cfg.conferente,
+    limite_mensal_usd: String(cfg.limite_mensal_usd),
+    auto_send_voice: cfg.auto_send_voice,
+    startup_enabled: cfg.startup_enabled,
+  };
+}
+
+const usd = (n: number) => `US$ ${n.toFixed(2)}`;
+
+export function SettingsView() {
+  const [cfg, setCfg] = useState<PublicConfig | null>(null);
+  const [form, setForm] = useState<Required<ConfigUpdate> | null>(null);
+  const [custos, setCustos] = useState<Custos | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
+  const [tests, setTests] = useState<Partial<Record<ProviderName, { ok: boolean; text: string }>>>({});
+
+  useEffect(() => {
+    api.getConfig().then((c) => { setCfg(c); setForm(formFrom(c)); }).catch((e: Error) => setError(e.message));
+    api.custos().then(setCustos).catch(() => setCustos(null));
+  }, []);
+
+  if (!cfg || !form) return <div className="doc">{error ? <div className="error">{error}</div> : <p className="muted">Carregando…</p>}</div>;
+
+  const set = <K extends keyof ConfigUpdate>(k: K, v: Required<ConfigUpdate>[K]) => setForm({ ...form, [k]: v });
+  const diff = configDiff(cfg, form);
+  const dirty = Object.keys(diff).length > 0;
+
+  const save = async () => {
+    setSaving(true);
+    setError('');
+    setInfo('');
+    try {
+      const c = await api.saveConfig(diff);
+      setCfg(c);
+      setForm(formFrom(c));
+      setInfo('Configurações salvas no .env local.');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const test = async (p: (typeof PROVIDERS)[number]) => {
+    setTests((t) => ({ ...t, [p.id]: { ok: true, text: 'Testando…' } }));
+    try {
+      const r = await api.testProvider(p.id, form[p.field]);
+      setTests((t) => ({ ...t, [p.id]: { ok: true, text: r.message } }));
+    } catch (e) {
+      setTests((t) => ({ ...t, [p.id]: { ok: false, text: (e as Error).message } }));
+    }
+  };
+
+  const configured = (p: ProviderName) =>
+    p === 'claude' ? cfg.claude_key_configured : p === 'gemini' ? cfg.gemini_key_configured : cfg.groq_key_configured;
+  const masked = (p: ProviderName) => (p === 'claude' ? cfg.claude_key_masked : p === 'gemini' ? cfg.gemini_key_masked : cfg.groq_key_masked);
+
+  return (
+    <div className="doc settings">
+      <div className="doc-head">
+        <div className="doc-titles">
+          <h2>Configurações</h2>
+          <span className="doc-path">
+            IA em uso: {cfg.ai.active ? PROVEDOR_LABEL[cfg.ai.active] || cfg.ai.active : 'nenhuma chave configurada'}
+          </span>
+        </div>
+        <div className="doc-actions">
+          <button type="button" className="btn primary" onClick={() => void save()} disabled={!dirty || saving}>
+            {saving ? 'Salvando…' : 'Salvar'}
+          </button>
+        </div>
+      </div>
+      {error && <div className="error" role="alert">{error}</div>}
+      {info && <div className="info" role="status">{info}</div>}
+
+      <section className="card">
+        <h3>Chaves de IA</h3>
+        <p className="muted">As chaves ficam só no .env deste computador. Deixe em branco para manter a chave salva.</p>
+        {PROVIDERS.map((p) => (
+          <div key={p.id} className="field-row">
+            <label htmlFor={p.field}>{p.label}</label>
+            <input
+              id={p.field}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={configured(p.id) ? masked(p.id) : 'Não configurada'}
+              value={form[p.field]}
+              onChange={(e) => set(p.field, e.target.value)}
+            />
+            <button type="button" className="btn ghost" onClick={() => void test(p)} disabled={!configured(p.id) && !form[p.field].trim()}>
+              Testar
+            </button>
+            {tests[p.id] && <span className={tests[p.id]!.ok ? 'ok-text' : 'err-text'}>{tests[p.id]!.text}</span>}
+          </div>
+        ))}
+      </section>
+
+      <section className="card">
+        <h3>Conversa</h3>
+        <div className="field-row">
+          <label htmlFor="provedor">IA da conversa</label>
+          <select id="provedor" value={form.chat_provedor} onChange={(e) => set('chat_provedor', e.target.value)}>
+            {cfg.chat_providers.map((p) => <option key={p} value={p}>{PROVEDOR_LABEL[p] || p}</option>)}
+          </select>
+        </div>
+        <div className="field-row">
+          <label htmlFor="groq-modelo">Modelo da Groq</label>
+          <select id="groq-modelo" value={form.groq_chat_model} onChange={(e) => set('groq_chat_model', e.target.value)}>
+            {cfg.available_models.map((m) => <option key={m} value={m}>{m}</option>)}
+          </select>
+        </div>
+        <div className="field-row">
+          <label htmlFor="conferente">Conferente de fatos</label>
+          <select id="conferente" value={form.conferente} onChange={(e) => set('conferente', e.target.value)}>
+            {cfg.conferente_modos.map((m) => <option key={m} value={m}>{CONFERENTE_LABEL[m] || m}</option>)}
+          </select>
+        </div>
+        <div className="field-row">
+          <label htmlFor="voz-auto">Enviar ao terminar de falar</label>
+          <input id="voz-auto" type="checkbox" checked={form.auto_send_voice} onChange={(e) => set('auto_send_voice', e.target.checked)} />
+        </div>
+        <div className="field-row">
+          <label htmlFor="startup">Abrir com o Windows</label>
+          <input id="startup" type="checkbox" checked={form.startup_enabled} onChange={(e) => set('startup_enabled', e.target.checked)} />
+        </div>
+      </section>
+
+      <section className="card">
+        <h3>Custos do mês{custos ? ` (${custos.mes})` : ''}</h3>
+        <div className="field-row">
+          <label htmlFor="limite">Limite mensal (US$)</label>
+          <input id="limite" inputMode="decimal" value={form.limite_mensal_usd} onChange={(e) => set('limite_mensal_usd', e.target.value)} />
+          <span className="muted">0 = sem limite</span>
+        </div>
+        {custos && (
+          <>
+            <div className="meter" aria-label="Gasto do mês">
+              <div className="meter-bar" style={{ width: `${Math.min(100, custos.percentual ?? 0)}%` }} />
+            </div>
+            <p className={custos.bloqueado ? 'err-text' : 'muted'}>
+              {usd(custos.total_usd)}
+              {custos.limite_usd ? ` de ${usd(custos.limite_usd)} (${custos.percentual ?? 0}%)` : ' gastos, sem limite definido'}
+              {custos.bloqueado ? '. Limite atingido: modelos pagos pausados.' : ''}
+            </p>
+            {custos.modelos.length > 0 && (
+              <table className="table">
+                <thead>
+                  <tr><th>Modelo</th><th>Chamadas</th><th>Tokens (entrada / saída)</th><th>Custo</th></tr>
+                </thead>
+                <tbody>
+                  {custos.modelos.map((m) => (
+                    <tr key={m.provider + m.model}>
+                      <td>{m.provider} · {m.model}</td>
+                      <td className="num">{m.chamadas}</td>
+                      <td className="num">{m.input_tokens.toLocaleString('pt-BR')} / {m.output_tokens.toLocaleString('pt-BR')}</td>
+                      <td className="num">{m.preco_conhecido ? usd(m.custo_usd) : 'sem preço'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
+        )}
+      </section>
+
+      <section className="card">
+        <h3>Dados</h3>
+        <p className="muted">Vault: <code>{cfg.vault_path}</code></p>
+        <p className="muted">Conversas e banco: <code>{cfg.data_dir}</code></p>
+        {cfg.data_dir_cloud_synced && <p className="err-text">A pasta de dados está numa pasta sincronizada (ex.: OneDrive). Mova para fora dela.</p>}
+      </section>
+    </div>
+  );
+}

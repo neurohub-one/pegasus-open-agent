@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseSse } from './api';
+import { configDiff, parseSse, type PublicConfig } from './api';
 
 describe('parseSse', () => {
   it('separa eventos completos e guarda o resto', () => {
@@ -21,5 +21,24 @@ describe('parseSse', () => {
   it('junta várias linhas data: do mesmo evento', () => {
     const { events } = parseSse('data: {"type":"delta",\ndata: "text":"a"}\n\n');
     expect(events).toEqual([{ type: 'delta', text: 'a' }]);
+  });
+});
+
+describe('configDiff', () => {
+  const cfg = {
+    chat_provedor: 'auto', groq_chat_model: 'm1', conferente: 'auto', limite_mensal_usd: 10,
+    auto_send_voice: false, startup_enabled: false,
+  } as PublicConfig;
+  const base = {
+    anthropic_api_key: '', gemini_api_key: '', groq_api_key: '', chat_provedor: 'auto', groq_chat_model: 'm1',
+    conferente: 'auto', limite_mensal_usd: '10', auto_send_voice: false, startup_enabled: false,
+  };
+  it('não manda nada quando nada mudou', () => {
+    expect(configDiff(cfg, base)).toEqual({});
+  });
+  it('manda só o que mudou e ignora chave em branco ou mascarada', () => {
+    expect(
+      configDiff(cfg, { ...base, gemini_api_key: ' nova-chave-123 ', groq_api_key: 'gsk_••••abcd', chat_provedor: 'claude', limite_mensal_usd: '25' }),
+    ).toEqual({ gemini_api_key: 'nova-chave-123', chat_provedor: 'claude', limite_mensal_usd: '25' });
   });
 });
