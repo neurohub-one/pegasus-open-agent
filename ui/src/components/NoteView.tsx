@@ -10,9 +10,11 @@ interface Props {
   folders: { name: string; label: string }[];
   onChanged: (openPath?: string) => void;
   onClosed: () => void;
+  /** Presente quando o módulo OpenCode está instalado. */
+  onSpec?: (path: string) => void;
 }
 
-export function NoteView({ target, folders, onChanged, onClosed }: Props) {
+export function NoteView({ target, folders, onChanged, onClosed, onSpec }: Props) {
   const isNew = target.kind === 'new';
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
@@ -143,6 +145,11 @@ export function NoteView({ target, folders, onChanged, onClosed }: Props) {
                 {saving ? 'Salvando…' : isNew ? 'Criar nota' : 'Salvar'}
               </button>
             </>
+          )}
+          {target.kind === 'note' && !editing && !loading && onSpec && (
+            <button type="button" className="btn" onClick={() => onSpec(target.path)} title="Gerar um SPEC a partir desta nota">
+              Enviar ao OpenCode
+            </button>
           )}
           {target.kind === 'note' && !editing && (
             confirmDelete ? (
