@@ -345,3 +345,14 @@ body.resizing { cursor: col-resize; user-select: none; }
 .vl-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .vl-text strong { font-size: .95em; }
 .mic.live { border-color: var(--accent); color: var(--accent); }
+
+/* Fase 4: pedidos da IA que pedem aprovação (arquivos e comandos) */
+.aprovacao .aprov-resumo { font: .85em var(--mono); word-break: break-all; }
+.aprov-status { font-size: .78em; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; }
+.aprov-status.st-pendente { border-color: var(--border-hover); font-weight: 600; }
+.aprov-status.st-executado { color: rgb(63, 185, 80); border-color: rgba(63, 185, 80, .5); }
+.aprov-status.st-falhou { color: var(--danger); border-color: var(--danger); }
+.aprov-cmd, .aprov-saida pre { margin: 0; padding: 8px 10px; font: .82em/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; background: var(--bg-canvas); border: 1px solid var(--border); border-radius: calc(var(--radius) - 4px); max-height: 320px; overflow: auto; }
+.aprov-saida summary { cursor: pointer; font-size: .85em; color: var(--text-muted); margin-bottom: 4px; }
+.aprov-mover code { font-size: .85em; }
+textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }

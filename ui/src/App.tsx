@@ -540,6 +540,7 @@ export function App() {
                 onOpenNote={openNoteBeside}
                 onVaultChanged={() => void refreshVault(search.trim() || undefined)}
                 onSpec={openSpec}
+                onContinue={busy ? undefined : (t) => void send(t, (m.mode as Mode) === 'avaliar' ? 'avaliar' : 'rapido')}
               />
                 ))}
                 {ocWaiting && <OcLiveView live={ocLive} />}

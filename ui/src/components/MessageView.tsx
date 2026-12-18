@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { api, type Action, type Message, type Source } from '../api';
+import { api, type Action, type Aprovacao, type Message, type Source } from '../api';
+import { ESTADO_FINAL, isAprovacao, textoContinuar } from '../maos';
 import { specSourcePaths } from '../ocpanel';
 import { isNotePath } from '../side';
 import { speak, stopSpeaking, ttsSupported } from '../speech';
+import { AprovacaoCard } from './AprovacaoCard';
 import { Md } from './Md';
 import { PendingCard } from './PendingCard';
 import { WorkSummary } from './WorkSummary';
@@ -13,6 +15,7 @@ const ACTION_LABEL: Record<string, string> = {
   update_memory: 'Memória atualizada',
   pending_update: 'Alteração para revisar',
   create_asset: 'Salvo em Assets',
+  maos_leitura: 'No computador',
 };
 
 function sourceLabel(s: Source): string {
@@ -31,10 +34,15 @@ interface Props {
   onVaultChanged: () => void;
   /** Presente quando o módulo OpenCode está instalado. */
   onSpec?: (notePaths: string[], excerpt: string) => void;
+  /** Fase 4: manda uma mensagem para a IA seguir depois que os pedidos foram decididos. */
+  onContinue?: (text: string) => void;
 }
 
-export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged, onSpec }: Props) {
+export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged, onSpec, onContinue }: Props) {
   const [saved, setSaved] = useState<Action[]>([]);
+  const [pedidos, setPedidos] = useState<Record<string, Aprovacao>>({});
+  const [decididoAgora, setDecididoAgora] = useState(false);
+  const [continuou, setContinuou] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
   const [speaking, setSpeaking] = useState(false);
@@ -46,8 +54,16 @@ export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged,
     );
   }
   const all: Action[] = [...(msg.actions || []), ...saved];
-  const actions = all.filter((a) => a.type !== 'pending_update' && a.type !== 'error');
+  const actions = all.filter((a) => a.type !== 'pending_update' && a.type !== 'error' && a.type !== 'aprovacao');
   const pending = all.filter(isPending);
+  const aprovacoes = all.filter(isAprovacao);
+  const todosDecididos =
+    aprovacoes.length > 0 && aprovacoes.every((x) => pedidos[x.id] && ESTADO_FINAL.includes(pedidos[x.id].status));
+  const mudouPedido = (x: Aprovacao) =>
+    setPedidos((m) => {
+      if (m[x.id] && m[x.id].status === 'pendente' && x.status !== 'pendente') setDecididoAgora(true);
+      return { ...m, [x.id]: x };
+    });
   const quickSave = async () => {
     setSaving(true);
     setSaveError('');
@@ -97,6 +113,22 @@ export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged,
         pending.map((p) => (
           <PendingCard key={p.path} messageId={msg.id} pending={p} onOpenNote={onOpenNote} onApplied={onVaultChanged} />
         ))}
+      {!streaming &&
+        aprovacoes.map((x) => <AprovacaoCard key={x.id} acao={x} onChange={mudouPedido} onFileChanged={onVaultChanged} />)}
+      {!streaming && onContinue && todosDecididos && decididoAgora && !continuou && (
+        <div className="pending-actions">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setContinuou(true);
+              onContinue(textoContinuar(aprovacoes.map((x) => pedidos[x.id])));
+            }}
+          >
+            Continuar com o resultado
+          </button>
+        </div>
+      )}
       {sources.length > 0 && (
         <div className="chips" aria-label="Fontes">
           {sources.map((s, i) =>

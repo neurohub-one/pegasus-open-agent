@@ -20,6 +20,8 @@ function formFrom(cfg: PublicConfig): Required<ConfigUpdate> {
     limite_mensal_usd: String(cfg.limite_mensal_usd),
     auto_send_voice: cfg.auto_send_voice,
     startup_enabled: cfg.startup_enabled,
+    maos_pastas: (cfg.maos_pastas || '').split(';').filter(Boolean).join('\n'),
+    maos_tempo_limite: String(cfg.maos_tempo_limite ?? 120),
   };
 }
 
@@ -182,6 +184,30 @@ export function SettingsView() {
             )}
           </>
         )}
+      </section>
+
+      <section className="card">
+        <h3>Mãos no computador</h3>
+        <p className="muted">
+          Pastas que a IA pode ver, uma por linha. Ler é livre dentro delas; criar, editar, mover arquivos e rodar comandos
+          sempre pedem sua aprovação, um por um. Fora delas, tudo é negado. Vazio = desligado.
+        </p>
+        <div className="field-row">
+          <label htmlFor="maos-pastas">Pastas permitidas</label>
+          <textarea
+            id="maos-pastas"
+            rows={3}
+            spellCheck={false}
+            placeholder={'C:\\caminho\\da\\pasta'}
+            value={form.maos_pastas}
+            onChange={(e) => set('maos_pastas', e.target.value)}
+          />
+        </div>
+        <div className="field-row">
+          <label htmlFor="maos-tempo">Tempo máximo de um comando (s)</label>
+          <input id="maos-tempo" inputMode="numeric" value={form.maos_tempo_limite} onChange={(e) => set('maos_tempo_limite', e.target.value)} />
+        </div>
+        {cfg.maos === 'desligado' && <p className="err-text">Desligado no .env (MAOS=desligado).</p>}
       </section>
 
       <section className="card">
