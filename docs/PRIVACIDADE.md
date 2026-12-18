@@ -93,3 +93,5 @@ A voz continua indo para o Groq Whisper (ponto 2 acima).
   Chaves que aparecerem num arquivo ou na saída de um comando saem mascaradas (`config.redact`).
 - Comandos aprovados rodam sem as chaves de API no ambiente.
 - O registro (`PEGASUS_DATA_DIR/maos/registro.jsonl`) é nível **local**. Regras completas em [MAOS.md](MAOS.md).
+- O terminal e o editor do app são do próprio usuário (acesso completo à pasta), não passam pela IA; o
+  WebSocket só aceita `Host` e `Origin` locais. A autoedição roda testes com dados e `.env` descartáveis.

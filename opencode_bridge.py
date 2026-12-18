@@ -155,6 +155,19 @@ def _spec_title(md: str):
     return m.group(1).strip() if m else None
 
 
+def _escrever_spec(cfg: dict, messages: list) -> dict:
+    """Fase 4: o SPEC define os critérios de aceite (e comandos que rodam no fim), então quem escreve é um
+    modelo forte (o "especialista", Sonnet por padrão). Sem Claude nem Gemini configurado, cai no Groq, como antes.
+    O material (notas do Vault) é nível forte e só vai ao Groq quando não existe modelo forte."""
+    import providers  # import tardio: providers depende de config
+    chain = [n for n in providers.chat_chain(cfg) if n in providers.STRONG]
+    if chain:
+        res = providers.chat(cfg, system=messages[0]["content"], messages=messages[1:], temperature=0.2,
+                             reasoning="curto", role="especialista", chain=chain)
+        return {"text": res.text, "model": res.model}
+    return groq_client.chat_completion(cfg, messages, temperature=0.2)
+
+
 def prepare_spec(cfg: dict, payload: dict) -> dict:
     payload = payload or {}
     vp = cfg["obsidian_vault_path"]
@@ -189,7 +202,7 @@ def prepare_spec(cfg: dict, payload: dict) -> dict:
         {"role": "system", "content": SPEC_SYSTEM},
         {"role": "user", "content": "Gere o SPEC a partir deste material:\n\n" + "\n\n".join(parts)},
     ]
-    result = groq_client.chat_completion(cfg, messages, temperature=0.2)
+    result = _escrever_spec(cfg, messages)
     text = brain.strip_think(result["text"])
     text, _, _ = brain.extract_actions(text)
     spec_md = _unwrap_fence(text).strip()

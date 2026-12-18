@@ -1,0 +1,1 @@
+import{t as e}from"./_.contribution.js";import{t}from"./index.js";e({id:`powershell`,extensions:[`.ps1`,`.psm1`,`.psd1`],aliases:[`PowerShell`,`powershell`,`ps`,`ps1`],loader:()=>t(()=>import(`./powershell.js`),[])});

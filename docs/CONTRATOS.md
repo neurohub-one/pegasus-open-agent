@@ -12,7 +12,7 @@ Em caso de erro, o formato padrão é:
 { "ok": false, "error": "Mensagem clara em PT-BR" }
 ```
 
-### 1.0 Índice das rotas (48 no total)
+### 1.0 Índice das rotas (59 HTTP + 1 WebSocket)
 
 Conferido com `server.py`. Algumas rotas estão descritas na seção 4 (sessões contínuas do OpenCode).
 
@@ -27,7 +27,7 @@ Conferido com `server.py`. Algumas rotas estão descritas na seção 4 (sessões
 | Mãos no computador (Fase 4) | 6 | `GET /api/maos`, `GET /api/maos/aprovacoes`, `GET /api/maos/aprovacoes/<id>`, `POST /api/maos/aprovacoes/<id>/aprovar`, `POST /api/maos/aprovacoes/<id>/recusar`, `GET /api/maos/registro` |
 | Agentes (Fase 4) | 4 | `GET /api/agentes`, `POST /api/agentes/especialistas`, `DELETE /api/agentes/especialistas/<id>`, `POST /api/agentes/especialistas/<id>/exportar` |
 
-Quem citar "24 rotas" está usando a contagem antiga, de antes das sessões contínuas e da fixação de conversas. Até a Fase 0 eram **28**; a Fase 1 somou `POST /api/chat/stream` `POST /api/config/test-provider` e `GET /api/custos` (**31**). A Fase 3 somou as 7 rotas de projetos (**38**). A Fase 4 somou 6 rotas das mãos no computador e 4 da curadoria dos agentes (**48**); detalhes em [MAOS.md](MAOS.md).
+Quem citar "24 rotas" está usando a contagem antiga, de antes das sessões contínuas e da fixação de conversas. Até a Fase 0 eram **28**; a Fase 1 somou `POST /api/chat/stream` `POST /api/config/test-provider` e `GET /api/custos` (**31**). A Fase 3 somou as 7 rotas de projetos (**38**). A Fase 4 somou 6 rotas das mãos no computador e 4 da curadoria dos agentes (**48**). A parte 2 somou 3 do editor (`GET /api/maos/pasta`, `GET`/`PUT /api/maos/arquivo`), 8 da autoedição (`/api/autoedicao`: `GET`, `POST`, `GET /{id}`, `GET /{id}/diff`, `POST /{id}/testar|aplicar|reverter|descartar`; `id` com 8 hex) e o WebSocket `/api/terminal/ws` que não conta como rota HTTP (**59 HTTP + 1 WebSocket**); detalhes em [MAOS.md](MAOS.md).
 
 ### Agente padrão: dois modos, dois padrões
 

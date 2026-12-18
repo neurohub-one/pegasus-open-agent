@@ -1,0 +1,152 @@
+"""Terminal real dentro do app (Fase 4, PR 2).
+
+No Windows, abre o PowerShell de verdade por um pseudo-terminal (pywinpty); nos outros sistemas, usa o `pty`
+da biblioteca padrão com o bash (só para desenvolvimento e testes). O que a PESSOA digita roda direto: é o mesmo
+terminal dela, com acesso ao computador inteiro. Por isso o servidor só abre o terminal para a própria janela do
+Pegasus (checagem de Host e Origin na rota) e só quando há pastas permitidas, começando numa delas.
+
+Os comandos que a IA quer rodar NÃO passam por aqui: eles continuam sendo pedidos com aprovação
+(`maos/terminal.py`).
+"""
+from __future__ import annotations
+
+import codecs
+import os
+import shutil
+import threading
+
+import config
+from maos.terminal import _VARIAVEIS_SECRETAS
+
+MAX_SESSOES = 3
+_sessoes = 0
+_lock = threading.Lock()
+
+
+class TerminalIndisponivel(Exception):
+    pass
+
+
+def _ambiente() -> dict:
+    env = {k: v for k, v in os.environ.items() if k.upper() not in _VARIAVEIS_SECRETAS}
+    env.setdefault("TERM", "xterm-256color")
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
+class Sessao:
+    """Um shell em andamento. `ler()` bloqueia (chame fora do loop de eventos) e devolve texto ou None no fim."""
+
+    def __init__(self, cwd: str, linhas: int = 24, colunas: int = 80):
+        global _sessoes
+        with _lock:
+            if _sessoes >= MAX_SESSOES:
+                raise TerminalIndisponivel(f"Já existem {MAX_SESSOES} terminais abertos. Feche um antes de abrir outro.")
+            _sessoes += 1
+        self._fechado = False
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        try:
+            if config.IS_WINDOWS:
+                self._abrir_windows(cwd, linhas, colunas)
+            else:
+                self._abrir_posix(cwd, linhas, colunas)
+        except BaseException:
+            self._liberar()
+            raise
+
+    # -- Windows (pywinpty)
+    def _abrir_windows(self, cwd, linhas, colunas):
+        try:
+            from winpty import PtyProcess
+        except ImportError:
+            raise TerminalIndisponivel("O pacote pywinpty não está instalado. Rode `uv sync` e abra o Pegasus de novo.")
+        shell = shutil.which("pwsh.exe") or shutil.which("powershell.exe") or "powershell.exe"
+        self._win = PtyProcess.spawn([shell, "-NoLogo"], cwd=cwd, env=_ambiente(), dimensions=(linhas, colunas))
+        self.posix = False
+
+    # -- outros sistemas (pty)
+    def _abrir_posix(self, cwd, linhas, colunas):
+        import fcntl  # noqa: F401  (só existe fora do Windows)
+        import pty
+        import subprocess
+        import termios  # noqa: F401
+        self.posix = True
+        mestre, escravo = pty.openpty()
+        self._mestre = mestre
+        shell = shutil.which("bash") or "/bin/sh"
+        self._proc = subprocess.Popen([shell, "--norc", "--noprofile", "-i"], cwd=cwd, env=_ambiente(), stdin=escravo,
+                                      stdout=escravo, stderr=escravo, start_new_session=True, close_fds=True)
+        os.close(escravo)
+        self.redimensionar(linhas, colunas)
+
+    def redimensionar(self, linhas: int, colunas: int) -> None:
+        linhas, colunas = max(2, min(int(linhas), 500)), max(2, min(int(colunas), 1000))
+        if self._fechado:
+            return
+        if self.posix:
+            import fcntl
+            import struct
+            import termios
+            fcntl.ioctl(self._mestre, termios.TIOCSWINSZ, struct.pack("HHHH", linhas, colunas, 0, 0))
+        else:
+            self._win.setwinsize(linhas, colunas)
+
+    def escrever(self, texto: str) -> None:
+        if self._fechado or not texto:
+            return
+        try:
+            if self.posix:
+                os.write(self._mestre, texto.encode("utf-8"))
+            else:
+                self._win.write(texto)
+        except (OSError, EOFError):
+            pass
+
+    def ler(self):
+        """Próximo pedaço de saída (str), ou None quando o shell terminou."""
+        while not self._fechado:
+            try:
+                if self.posix:
+                    dados = os.read(self._mestre, 65536)
+                    if not dados:
+                        return None
+                    texto = self._decoder.decode(dados)
+                else:
+                    texto = self._win.read(65536)
+            except (OSError, EOFError):
+                return None
+            if texto:
+                return texto
+        return None
+
+    def viva(self) -> bool:
+        if self._fechado:
+            return False
+        return self._proc.poll() is None if self.posix else self._win.isalive()
+
+    def fechar(self) -> None:
+        if self._fechado:
+            return
+        self._fechado = True
+        try:
+            if self.posix:
+                import signal
+                try:
+                    os.killpg(self._proc.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                try:
+                    os.close(self._mestre)
+                except OSError:
+                    pass
+                self._proc.wait(timeout=5)
+            else:
+                self._win.terminate(force=True)
+        except Exception:  # fechar nunca derruba o servidor
+            pass
+        self._liberar()
+
+    def _liberar(self) -> None:
+        global _sessoes
+        with _lock:
+            _sessoes = max(0, _sessoes - 1)

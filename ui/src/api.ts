@@ -336,6 +336,35 @@ export interface Fichas {
   especialistas: Especialista[];
 }
 
+export interface ItemPasta {
+  nome: string;
+  tipo: 'pasta' | 'arquivo';
+  tamanho?: number;
+}
+
+export interface ArquivoAberto {
+  caminho: string;
+  conteudo: string;
+  hash: string;
+  fim_de_linha: 'lf' | 'crlf';
+  bytes: number;
+}
+
+/** Autoedição segura: cópia de trabalho do código do próprio Pegasus. */
+export interface Autoedicao {
+  id: string;
+  titulo: string;
+  status: 'ativa' | 'aplicada' | 'descartada' | 'revertida';
+  criado_em: number;
+  apelido: string;
+  arquivos: { caminho: string; adicionadas: string; removidas: string }[];
+  testes: { passou: boolean; em: number; duracao_s: number; resumo: string; saida: string } | null;
+  testes_validos: boolean;
+  testes_rodando?: boolean;
+  aplicado?: { antes: string; depois: string; em: number } | null;
+  erro?: string;
+}
+
 export interface MaosStatus {
   modo: string;
   ativo: boolean;
@@ -421,6 +450,24 @@ export const api = {
   apagarEspecialista: (id: string) => request<{ ok: boolean }>('DELETE', `/api/agentes/especialistas/${encodeURIComponent(id)}`),
   exportarEspecialista: (id: string) =>
     request<{ ok: boolean }>('POST', `/api/agentes/especialistas/${encodeURIComponent(id)}/exportar`, {}),
+
+  maosPasta: (caminho?: string) =>
+    request<{ pasta: string; itens: ItemPasta[]; cortado?: boolean }>(
+      'GET', '/api/maos/pasta' + (caminho ? `?caminho=${encodeURIComponent(caminho)}` : '')),
+  maosAbrir: (caminho: string) => request<ArquivoAberto>('GET', `/api/maos/arquivo?caminho=${encodeURIComponent(caminho)}`),
+  maosSalvar: (caminho: string, conteudo: string, hash: string | null, criar = false) =>
+    request<{ caminho: string; hash: string }>('PUT', '/api/maos/arquivo', { caminho, conteudo, hash, criar }),
+
+  autoedicoes: () => request<{ sessoes: Autoedicao[] }>('GET', '/api/autoedicao').then((d) => d.sessoes),
+  autoedicaoIniciar: (titulo: string) =>
+    request<{ sessao: Autoedicao }>('POST', '/api/autoedicao', { titulo }).then((d) => d.sessao),
+  autoedicaoDiff: (id: string) => request<{ diff: string; cortado: boolean }>('GET', `/api/autoedicao/${id}/diff`),
+  autoedicaoTestar: (id: string) => request<{ sessao: Autoedicao }>('POST', `/api/autoedicao/${id}/testar`, {}),
+  autoedicaoObter: (id: string) =>
+    request<{ sessao: Autoedicao; testes: Autoedicao['testes'] }>('GET', `/api/autoedicao/${id}`),
+  autoedicaoAplicar: (id: string) => request<{ mensagem: string }>('POST', `/api/autoedicao/${id}/aplicar`, {}),
+  autoedicaoReverter: (id: string) => request<{ mensagem: string }>('POST', `/api/autoedicao/${id}/reverter`, {}),
+  autoedicaoDescartar: (id: string) => request<{ ok: boolean }>('POST', `/api/autoedicao/${id}/descartar`, {}),
 
   maosStatus: () => request<MaosStatus>('GET', '/api/maos'),
   aprovacao: (id: string) =>

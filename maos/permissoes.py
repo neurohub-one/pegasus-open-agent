@@ -58,6 +58,15 @@ def raizes(cfg: dict) -> list[Raiz]:
             nome, n = f"{base}-{n}", n + 1
         nomes.add(nome.lower())
         out.append(Raiz(nome, path))
+    # Cópias de trabalho da autoedição segura (autoedicao.py): entram sozinhas, com o apelido pegasus-<id>.
+    try:
+        import autoedicao
+        for apelido, caminho in autoedicao.pastas_ativas():
+            if caminho.is_dir() and apelido.lower() not in nomes:
+                nomes.add(apelido.lower())
+                out.append(Raiz(apelido, caminho))
+    except Exception:  # a autoedição nunca derruba as pastas normais
+        pass
     return out
 
 

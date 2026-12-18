@@ -28,6 +28,10 @@ interface Props {
   ocPanelActive: boolean;
   onAgentes: () => void;
   agentesActive: boolean;
+  onComputador: () => void;
+  computadorActive: boolean;
+  onAutoedicao: () => void;
+  autoedicaoActive: boolean;
   onOpenNote: (path: string) => void;
   onNewNote: (folder: string) => void;
   onMemory: () => void;
@@ -232,6 +236,22 @@ export function Sidebar(p: Props) {
                 <span>☰ Fichas dos agentes</span>
               </button>
             )}
+            <button
+              type="button"
+              className={'chat-item panel-link' + (p.computadorActive ? ' active' : '')}
+              onClick={p.onComputador}
+              title="PowerShell e editor de código nas pastas permitidas"
+            >
+              <span>▸ Terminal e editor</span>
+            </button>
+            <button
+              type="button"
+              className={'chat-item panel-link' + (p.autoedicaoActive ? ' active' : '')}
+              onClick={p.onAutoedicao}
+              title="Mudar o código do próprio Pegasus numa cópia, testar e aplicar"
+            >
+              <span>⟳ Autoedição</span>
+            </button>
             {ocProjects.length > 0 ? list(ocProjects) : <p className="sb-empty">Nenhum projeto ainda.</p>}
           </section>
         )}
