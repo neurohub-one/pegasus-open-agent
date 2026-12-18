@@ -26,6 +26,7 @@ import {
   rotuloFonte,
   virgulas,
 } from '../biblioteca';
+import { AplicarIdeia, MapaConceitos, RevisarLeitura } from './BibliotecaExtras';
 import { ImportarConversas } from './ImportarConversas';
 
 type Modo = 'arquivo' | 'link' | 'texto';
@@ -578,6 +579,14 @@ export function BibliotecaView({ onOpenNote }: { onOpenNote?: (path: string) => 
         </section>
       )}
       {conceito && acervo && <Conceito nome={conceito} acervo={acervo} />}
+
+      {acervo && acervo.fontes.length > 0 && (
+        <>
+          <MapaConceitos onConceito={setConceito} onOpenNote={onOpenNote} />
+          <RevisarLeitura fontes={acervo.fontes} />
+          <AplicarIdeia fontes={acervo.fontes} onOpenNote={onOpenNote} />
+        </>
+      )}
 
       <ImportarConversas onOpenNote={onOpenNote} />
 

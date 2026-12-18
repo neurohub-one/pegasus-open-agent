@@ -518,6 +518,50 @@ export interface OrigemLeitura {
   texto?: string;
 }
 
+export interface NoGrafo {
+  id: string;
+  tipo: 'conceito' | 'fonte' | 'reflexao' | 'nota';
+  rotulo: string;
+  peso?: number;
+  conflito?: boolean;
+  tem_padrao?: boolean;
+  path?: string;
+}
+export interface LigacaoGrafo {
+  de: string;
+  para: string;
+  tipo: 'define' | 'junto' | 'cita';
+  posicao?: string;
+  peso?: number;
+}
+export interface Cartao {
+  ficha: string;
+  fonte: string;
+  livro: string;
+  capitulo: number;
+  titulo: string;
+  paginas: string;
+  pergunta: string;
+  resumo: string;
+  ideias: string[];
+  definicoes: { conceito: string; definicao: string; citacao: string; pagina: string }[];
+  revisoes: number;
+}
+export interface FonteAplicada {
+  id: string;
+  ficha: string;
+  livro: string;
+  capitulo: number;
+  paginas: string;
+}
+export interface Aplicacao {
+  nota: string;
+  titulo: string;
+  texto: string;
+  fontes: FonteAplicada[];
+  consultadas: FonteAplicada[];
+}
+
 export interface ConversaAchada {
   origem: string;
   id: string;
@@ -635,6 +679,17 @@ export const api = {
   enviarOriginal: (file: File) => enviarArquivo<{ arquivo: string; previa: PreviaLeitura }>('/api/conhecimento/originais', file),
   tratar: (origem: OrigemLeitura) =>
     request<{ tarefa: TarefaLeitura }>('POST', '/api/conhecimento/tratar', origem).then((d) => d.tarefa),
+  grafoAcervo: () => request<{ nos: NoGrafo[]; ligacoes: LigacaoGrafo[] }>('GET', '/api/conhecimento/grafo'),
+  cartoes: (fonte?: string, quantos = 5) =>
+    request<{ cartoes: Cartao[] }>('GET', `/api/conhecimento/revisar?quantos=${quantos}` + (fonte ? `&fonte=${encodeURIComponent(fonte)}` : '')).then(
+      (d) => d.cartoes,
+    ),
+  revisado: (ficha: string, lembrei: boolean) =>
+    request<{ proxima: string; intervalo: number }>('POST', '/api/conhecimento/revisar', { ficha, lembrei }),
+  aplicar: (nota: string, fonte?: string) =>
+    request<Aplicacao>('POST', '/api/conhecimento/aplicar', fonte ? { nota, fonte } : { nota }),
+  salvarAplicacao: (nota: string, texto: string, fontes: FonteAplicada[]) =>
+    request<{ path: string }>('POST', '/api/conhecimento/aplicar/salvar', { nota, texto, fontes }),
   abrirExportacao: (file: File) =>
     enviarArquivo<{ sessao: string; origem: string; conversas: ConversaAchada[] }>('/api/importar', file),
   importarConversas: (sessao: string, ids: string[], resumir: boolean, ideias_na_inbox: boolean) =>

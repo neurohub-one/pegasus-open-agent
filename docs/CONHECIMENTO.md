@@ -89,3 +89,18 @@ Tela **Biblioteca** → "Importar conversas de outros chats" (código: `importad
   com link para a conversa, para ser avaliada.
 - As conversas importadas entram na busca por significado, então aparecem no contexto quando o assunto
   bate ("isso tem a ver com aquela conversa de março").
+
+## Mapa, revisão e aplicar a uma ideia
+
+Na tela **Biblioteca**, depois da primeira fonte aprovada:
+
+- **Mapa de conceitos** (`/api/conhecimento/grafo`): conceitos, livros, reflexões próprias e as notas ou
+  conversas que citam o conceito pelo nome. Borda vermelha = autores discordam; linha tracejada = o autor
+  diverge do padrão. Calculado pelo Python, sem IA.
+- **Revisar o que leu** (`/api/conhecimento/revisar`): cartões com a pergunta de autoavaliação da ficha e,
+  ao abrir, o resumo, os conceitos principais e as definições. Repetição espaçada feita pelo Python: lembrou,
+  o intervalo dobra (1, 2, 4… até 120 dias); não lembrou, volta amanhã.
+- **Aplicar a uma ideia** (`/api/conhecimento/aplicar`): o modelo forte lê uma nota do Vault e as fichas
+  (de um livro escolhido ou das mais ligadas ao assunto) e escreve o que se aplica, riscos e perguntas,
+  citando `[F1]`… "Salvar na nota" acrescenta a análise no fim da nota, com links para as fichas, sem mexer
+  no frontmatter nem no placar.
