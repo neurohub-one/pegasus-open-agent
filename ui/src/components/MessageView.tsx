@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, type Action, type Message, type Source } from '../api';
 import { specSourcePaths } from '../ocpanel';
+import { isNotePath } from '../side';
 import { Md } from './Md';
 import { PendingCard } from './PendingCard';
 import { WorkSummary } from './WorkSummary';
@@ -81,7 +82,7 @@ export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged,
               type="button"
               className="chip"
               title={a.path || ''}
-              onClick={() => a.path && a.path.endsWith('.md') && onOpenNote(a.path)}
+              onClick={() => isNotePath(a.path) && onOpenNote(a.path)}
             >
               {ACTION_LABEL[a.type] || a.type}
               {a.title ? `: ${a.title}` : ''}
@@ -101,6 +102,10 @@ export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged,
               <a key={i} className="chip" href={String(s.url)} target="_blank" rel="noreferrer noopener">
                 {sourceLabel(s)}
               </a>
+            ) : isNotePath(s.path) ? (
+              <button key={i} type="button" className="chip" title={s.path} onClick={() => onOpenNote(s.path as string)}>
+                {sourceLabel(s)}
+              </button>
             ) : (
               <span key={i} className="chip" title={String(s.path || '')}>
                 {sourceLabel(s)}
