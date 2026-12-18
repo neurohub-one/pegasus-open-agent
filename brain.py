@@ -18,6 +18,8 @@ import projetos
 import providers
 import roteador
 import vault
+from maos import aprovacoes as maos_aprovacoes
+from maos import ferramentas as maos_ferramentas
 from providers.base import REASONING, ProviderError
 from research import busca as pesquisa_busca
 from research import hyper
@@ -31,6 +33,7 @@ HISTORY_CHARS = 2000
 MAX_ACTIONS = 10
 MODES = ("rapido", "avaliar")
 MAX_TOOL_ROUNDS = 4  # rodadas modelo -> ferramentas -> modelo numa mesma mensagem
+MAX_TOOL_ROUNDS_MAOS = 8  # com as mãos no computador: listar, ler e buscar antes de propor
 MAX_PESQUISAS = 2  # por mensagem: a 2a só para refazer com o modelo forte
 
 SYSTEM_PROMPT = """Você é o **Pegasus**, secretária pessoal de brainstorm, memória e decisões do usuário.
@@ -390,7 +393,7 @@ def _validar(valor, schema: dict, caminho: str) -> str | None:
 
 def validar_entrada(nome: str, entrada) -> str | None:
     """Confere a entrada da ferramenta contra o input_schema (o streaming não valida no servidor)."""
-    tool = next((t for t in TOOLS + [PESQUISA_TOOL] if t["name"] == nome), None)
+    tool = next((t for t in TOOLS + [PESQUISA_TOOL] + maos_ferramentas.TOOLS if t["name"] == nome), None)
     if tool is None:
         return "ferramenta desconhecida"
     return _validar(entrada, tool["input_schema"], "")
@@ -691,6 +694,17 @@ def fontes_web_citadas(resposta: str, relatorios: list) -> list[dict]:
     return out
 
 
+def maos_ativas_para(cfg: dict) -> bool:
+    """As ferramentas de arquivos e terminal entram nesta conversa? Só com pastas permitidas e um modelo
+    forte na frente: conteúdo de arquivo e saída de comando nunca vão para modelos gratuitos."""
+    try:
+        chain = providers.chat_chain(cfg)
+        return bool(chain) and chain[0] in providers.STRONG and maos_ferramentas.disponiveis(cfg)
+    except Exception as e:  # checar as pastas nunca derruba a conversa
+        log.warning("Não foi possível checar as pastas permitidas: %s", type(e).__name__)
+        return False
+
+
 def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     """Uma mensagem do chat. Com `on_event`, emite {"type": "delta", "text"} enquanto o modelo escreve,
     {"type": "actions", "actions"} quando grava no Vault, e devolve a resposta final (como /api/chat)."""
@@ -718,8 +732,16 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     ctx = contexto.montar(cfg, message, mode, pinned, projeto=projeto)
     pesquisa_ativa = pesquisa_ativa_para(cfg)
     tools = TOOLS + [PESQUISA_TOOL] if pesquisa_ativa else TOOLS
+    maos_ativas = maos_ativas_para(cfg)
+    # Resultado dos pedidos aprovados desde a última mensagem: vai para o modelo junto da mensagem.
+    resultados_maos, resultados_ids = maos_ferramentas.resultados_para_prompt(chat["id"]) if chat else ("", [])
     system, convo = build_prompt(history, message, mode, ctx.texto, pesquisa=pesquisa_ativa,
                                  visual=payload.get("visual") is True)
+    if resultados_maos:
+        convo[-1]["content"] = resultados_maos + "\n\n" + message
+    if maos_ativas:
+        tools = tools + maos_ferramentas.TOOLS
+        system += maos_ferramentas.instrucoes(cfg)
     dica = roteador.pesquisa(message) if pesquisa_ativa else None
     if dica:
         system += (f"\n\nDica do roteador: esta mensagem parece pedir informação da web; considere chamar "
@@ -728,7 +750,11 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
 
     texts, executed, usage, chain, first = [], [], {}, None, None
     relatorios = []
-    for round_no in range(MAX_TOOL_ROUNDS):
+    pedidos_maos = []  # ids dos pedidos de aprovação criados nesta mensagem
+    if maos_ativas:  # sem reserva no Groq: arquivos e comandos são nível forte
+        chain = [n for n in providers.chat_chain(cfg) if n in providers.STRONG]
+    max_rounds = MAX_TOOL_ROUNDS_MAOS if maos_ativas else MAX_TOOL_ROUNDS
+    for round_no in range(max_rounds):
         try:
             result = providers.chat(cfg, system=system, messages=convo, tools=tools,
                                     temperature=0.3 if mode == "avaliar" else 0.5, reasoning=reasoning,
@@ -743,23 +769,38 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
         chain = [result.provider]  # as rodadas seguintes ficam no mesmo provedor
         _add_usage(usage, result.usage)
         texts.append(result.text)
-        calls, invalid, buscas = [], [], []
-        nomes_ok = TOOL_NAMES | ({PESQUISA_NOME} if pesquisa_ativa else set())
+        calls, invalid, buscas, maos_calls = [], [], [], []
+        nomes_ok = (TOOL_NAMES | ({PESQUISA_NOME} if pesquisa_ativa else set())
+                    | (maos_ferramentas.NOMES if maos_ativas else set()))
         for c in result.tool_calls:
             if c["name"] in nomes_ok:
                 erro = validar_entrada(c["name"], c.get("input"))
                 if erro:
                     invalid.append((c, erro))
+                elif c["name"] == PESQUISA_NOME:
+                    buscas.append(c)
+                elif c["name"] in maos_ferramentas.NOMES:
+                    maos_calls.append(c)
                 else:
-                    (buscas if c["name"] == PESQUISA_NOME else calls).append(c)
+                    calls.append(c)
         unknown = [c for c in result.tool_calls if c["name"] not in nomes_ok]
         if not result.tool_calls:
             break
         round_results = execute_actions(vault_path, [{**c["input"], "type": c["name"]} for c in calls], pinned)
         executed.extend(round_results)
-        if on_event and round_results:
-            on_event({"type": "actions", "actions": round_results})
-        if round_no == MAX_TOOL_ROUNDS - 1:
+        maos_results, maos_acoes = [], []
+        for c in maos_calls:
+            acao, texto_maos, erro_maos = maos_ferramentas.executar(cfg, chat_id, c["name"], c.get("input") or {},
+                                                                    len(pedidos_maos))
+            maos_results.append((texto_maos, erro_maos))
+            if acao:
+                maos_acoes.append(acao)
+                if acao.get("type") == "aprovacao":
+                    pedidos_maos.append(acao["id"])
+        executed.extend(maos_acoes)
+        if on_event and (round_results or maos_acoes):
+            on_event({"type": "actions", "actions": round_results + maos_acoes})
+        if round_no == max_rounds - 1:
             break
         pesquisas = [_rodar_pesquisa(cfg, c, message, result.provider, relatorios, usage, on_event) for c in buscas]
         convo.append(result.assistant_message())
@@ -768,6 +809,9 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
                           "content": content, "is_error": is_error})
         for call, res in zip(calls, round_results):
             content, is_error = _tool_result_text(res)
+            convo.append({"role": "tool", "tool_call_id": call["id"], "name": call["name"],
+                          "content": content, "is_error": is_error})
+        for call, (content, is_error) in zip(maos_calls, maos_results):
             convo.append({"role": "tool", "tool_call_id": call["id"], "name": call["name"],
                           "content": content, "is_error": is_error})
         for call, erro in invalid:
@@ -797,6 +841,8 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
             clean = "Pronto! Registrei no seu Vault."
         elif pending:
             clean = "Preparei uma alteração em nota existente. Revise o diff abaixo antes de aplicar."
+        elif pedidos_maos:
+            clean = "Preparei um pedido para o seu computador. Confira abaixo e aprove ou recuse."
         else:
             clean = "Não consegui gerar uma resposta agora. Tente de novo."
 
@@ -807,6 +853,9 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     elif chat["title"] in ("", "Nova conversa") and not history:
         chat_store.rename_chat(chat["id"], auto_title)
         chat["title"] = auto_title
+    maos_aprovacoes.marcar_entregues(resultados_ids)
+    if pedidos_maos and not chat_id:
+        maos_aprovacoes.vincular_chat(pedidos_maos, chat["id"])
 
     conf = None
     if conferente.deve_conferir(cfg, reasoning, mode, ctx):

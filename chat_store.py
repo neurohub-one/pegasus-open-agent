@@ -60,6 +60,21 @@ CREATE TABLE IF NOT EXISTS project_files (
     created_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_project_files ON project_files(project_id, created_at);
+-- Fase 4: pedidos da IA que só rodam com aprovação (regras em maos/aprovacoes.py)
+CREATE TABLE IF NOT EXISTS maos_aprovacoes (
+    id TEXT PRIMARY KEY,
+    chat_id TEXT,
+    tipo TEXT,
+    resumo TEXT,
+    motivo TEXT,
+    payload_json TEXT,
+    status TEXT,
+    resultado_json TEXT,
+    entregue INTEGER DEFAULT 0,
+    criado_em INTEGER,
+    decidido_em INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_maos_aprovacoes_chat ON maos_aprovacoes(chat_id, criado_em);
 """
 
 
