@@ -295,6 +295,47 @@ export interface Aprovacao {
   } | null;
 }
 
+/** Fase 4: ficha de um agente (GET /api/agentes). */
+export interface FichaAgente {
+  id: string;
+  nome: string;
+  onde: 'opencode' | 'pegasus';
+  papel: 'decide' | 'revisa' | 'executa' | 'busca' | 'resume';
+  classe_recomendada: 'forte' | 'barato' | 'qualquer';
+  classe_atual: 'forte' | 'barato' | 'desconhecido';
+  modelo?: string | null;
+  descricao?: string;
+  instrucoes?: string;
+  ferramentas: string[];
+  permissoes: string[];
+  ferramentas_arquivo?: Record<string, string>;
+  permissoes_arquivo?: Record<string, string>;
+  configurado: boolean;
+  alertas: string[];
+  desempenho?: { entregas: number; de_primeira: number; depois_de_devolver: number; paradas: number } | null;
+}
+
+export interface Especialista {
+  id: string;
+  nome: string;
+  base: string;
+  papel: FichaAgente['papel'];
+  modelo: string;
+  descricao: string;
+  instrucoes: string;
+  exportado: boolean;
+  classe_atual: FichaAgente['classe_atual'];
+  classe_recomendada: FichaAgente['classe_recomendada'];
+  alertas: string[];
+  desempenho?: FichaAgente['desempenho'];
+}
+
+export interface Fichas {
+  pegasus: FichaAgente[];
+  opencode: FichaAgente[];
+  especialistas: Especialista[];
+}
+
 export interface MaosStatus {
   modo: string;
   ativo: boolean;
@@ -373,6 +414,13 @@ export const api = {
   testProvider: (provider: ProviderName, api_key?: string) =>
     request<{ message: string }>('POST', '/api/config/test-provider', { provider, api_key: api_key || '' }),
   custos: () => request<Custos>('GET', '/api/custos'),
+
+  agentes: () => request<Fichas>('GET', '/api/agentes'),
+  salvarEspecialista: (body: { nome: string; base: string; papel?: string; modelo?: string; descricao?: string; instrucoes?: string }) =>
+    request<{ especialista: Especialista }>('POST', '/api/agentes/especialistas', body).then((d) => d.especialista),
+  apagarEspecialista: (id: string) => request<{ ok: boolean }>('DELETE', `/api/agentes/especialistas/${encodeURIComponent(id)}`),
+  exportarEspecialista: (id: string) =>
+    request<{ ok: boolean }>('POST', `/api/agentes/especialistas/${encodeURIComponent(id)}/exportar`, {}),
 
   maosStatus: () => request<MaosStatus>('GET', '/api/maos'),
   aprovacao: (id: string) =>

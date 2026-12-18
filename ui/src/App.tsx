@@ -21,6 +21,7 @@ import { MessageView } from './components/MessageView';
 import { NoteView, type NoteTarget } from './components/NoteView';
 import { OcLiveView } from './components/OcLiveView';
 import { OcPanelView } from './components/OcPanelView';
+import { AgentesView } from './components/AgentesView';
 import { VoiceLiveView } from './components/VoiceLiveView';
 import { VoiceLive, type Phase } from './voicelive';
 import { ProjectView } from './components/ProjectView';
@@ -49,6 +50,7 @@ type View =
   | NoteTarget
   | ({ kind: 'spec' } & SpecSource)
   | { kind: 'oc-panel'; runId: string | null }
+  | { kind: 'agentes' }
   | { kind: 'project'; id: string | null };
 
 export function App() {
@@ -403,6 +405,8 @@ export function App() {
             ? 'Novo SPEC'
             : view.kind === 'oc-panel'
               ? 'Painel dos agentes'
+              : view.kind === 'agentes'
+                ? 'Agentes'
               : view.kind === 'project'
                 ? viewProject?.name || 'Novo projeto'
                 : 'Vault';
@@ -434,6 +438,8 @@ export function App() {
         onNewOc={() => newChat(true)}
         onOcPanel={() => setView({ kind: 'oc-panel', runId: null })}
         ocPanelActive={view.kind === 'oc-panel'}
+        onAgentes={() => setView({ kind: 'agentes' })}
+        agentesActive={view.kind === 'agentes'}
         onPin={(id, pinned) => void chatAction(() => api.pinChat(id, pinned))}
         onRename={(id, t) => void chatAction(() => api.renameChat(id, t))}
         onDelete={(id) =>
@@ -605,6 +611,8 @@ export function App() {
                 onNewChat={(id) => newChat(false, id)}
                 onOpenNote={openNote}
               />
+            ) : view.kind === 'agentes' ? (
+              <AgentesView />
             ) : view.kind === 'oc-panel' ? (
               <OcPanelView
                 agents={ocAgents || []}

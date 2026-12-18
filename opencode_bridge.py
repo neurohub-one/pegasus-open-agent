@@ -78,6 +78,15 @@ def _agent_file_meta(agents_dir: str, agent_id: str) -> dict:
             "description": str(desc)[:200] if desc else None}
 
 
+def _agentes_validos(cfg: dict) -> list[str]:
+    """Os 7 agentes fixos e os especialistas salvos já exportados para o OpenCode (Fase 4)."""
+    try:
+        import agentes
+        return agentes.ids_validos(cfg)
+    except Exception:  # curadoria fora do ar nunca impede uma execução com os agentes fixos
+        return list(AGENT_IDS)
+
+
 def list_agents(cfg: dict) -> dict:
     agents_dir = cfg.get("opencode_agents_dir") or ""
     out = []
@@ -85,6 +94,14 @@ def list_agents(cfg: dict) -> dict:
         item = dict(a)
         item.update(_agent_file_meta(agents_dir, a["id"]))
         out.append(item)
+    try:
+        import agentes
+        for e in agentes.listar_especialistas():
+            if e["id"] in _agentes_validos(cfg) and e["id"] not in AGENT_IDS:
+                out.append({"id": e["id"], "label": e["nome"], "role": "Especialista salvo", "icon": "star",
+                            **_agent_file_meta(agents_dir, e["id"])})
+    except Exception as e:
+        log.warning("Não consegui listar os especialistas salvos: %s", type(e).__name__)
     default = cfg.get("opencode_default_agent") if cfg.get("opencode_default_agent") in AGENT_IDS else "gerente"
     return {"ok": True, "default_agent": default, "agents": out}
 
@@ -278,8 +295,9 @@ def start_run(cfg: dict, payload: dict) -> dict:
     if not title:
         raise ValueError("Informe o título do projeto.")
     agent = str(payload.get("agent") or cfg.get("opencode_default_agent") or "gerente").strip()
-    if agent not in AGENT_IDS:
-        raise ValueError(f"Agente inválido. Use um destes: {', '.join(AGENT_IDS)}.")
+    validos = _agentes_validos(cfg)
+    if agent not in validos:
+        raise ValueError(f"Agente inválido. Use um destes: {', '.join(validos)}.")
     spec_md = str(payload.get("spec_markdown") or "").strip()
     if not spec_md:
         raise ValueError("O SPEC está vazio.")
@@ -1089,8 +1107,9 @@ def chat_turn(cfg: dict, payload: dict) -> dict:
     if len(message) > MAX_CHAT_CHARS:
         raise ValueError("Mensagem grande demais (máx. 20.000 caracteres).")
     agent = str(payload.get("agent") or "").strip() or CHAT_DEFAULT_AGENT
-    if agent not in AGENT_IDS:
-        raise ValueError(f"Agente inválido. Use um destes: {', '.join(AGENT_IDS)}.")
+    validos = _agentes_validos(cfg)
+    if agent not in validos:
+        raise ValueError(f"Agente inválido. Use um destes: {', '.join(validos)}.")
     pinned = payload.get("pinned_notes") or []
     if not isinstance(pinned, list):
         raise ValueError("pinned_notes deve ser uma lista.")

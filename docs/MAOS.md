@@ -1,0 +1,114 @@
+# Mãos no computador (Fase 4)
+
+O Pegasus agora age no computador, sempre com a pessoa no controle. Este documento explica as regras de
+segurança, como ligar e o ciclo de verificação do OpenCode.
+
+## Como ligar
+
+Em **Configurações > Mãos no computador**, liste as pastas que a IA pode ver, uma por linha (no `.env`:
+`MAOS_PASTAS`, separadas por `;`). Vazio = desligado. `MAOS=desligado` desliga de vez, mesmo com pastas.
+
+As ferramentas só entram na conversa quando:
+- há pelo menos uma pasta permitida que existe; e
+- quem conversa é um modelo forte (Claude ou Gemini). O conteúdo de arquivos e a saída de comandos são nível
+  **forte** em [PRIVACIDADE.md](PRIVACIDADE.md): nunca vão para o Groq, nem como reserva.
+
+## Os três níveis
+
+| Nível | O que é | Como funciona |
+|---|---|---|
+| Livre | Listar pasta, ler arquivo, buscar texto | Roda na hora, só dentro das pastas permitidas |
+| Com aprovação | Criar, editar, mover arquivo; rodar comando | Vira um **pedido**. A pessoa vê o diff ou o comando num card e aprova ou recusa, um por um |
+| Negado sempre | Fora das pastas, credenciais, comandos perigosos | Nem vira pedido |
+
+Detalhes:
+- A IA nunca vê o caminho completo (tem o nome do usuário do Windows). Ela usa o **apelido** da pasta:
+  `meu-projeto/src/app.py`. O apelido é o nome da última pasta do caminho.
+- Arquivos protegidos, nem para ler: `.env` (o `.env.example` pode), chaves (`*.pem`, `*.key`, `id_rsa`...),
+  pastas `.ssh`, `.aws`, `.gnupg` e o próprio `pegasus.db`. A pasta `.git` só pode ser lida.
+- Atalhos e links simbólicos que saem da pasta permitida são negados.
+- Não existe ferramenta de apagar. Se precisar, a IA pede um comando e explica.
+- Comandos sempre bloqueados (`maos/permissoes.py`): formatar ou particionar disco, desligar ou reiniciar,
+  registro do Windows, proteções e firewall, contas de usuário, baixar e executar da internet, comandos
+  codificados, apagar raiz de disco ou pastas inteiras (`rm -rf /`, `del /s`, `rd /s`), `git push --force`,
+  `git clean -fdx`, ler credenciais e criar tarefas agendadas.
+- Antes de rodar o que foi aprovado, tudo é conferido de novo: se a pessoa tirou a pasta da lista ou o
+  arquivo mudou desde a proposta, nada é feito (o card mostra o motivo).
+- O comando roda no PowerShell, sem janela, com tempo limite (`MAOS_TEMPO_LIMITE`, padrão 120 s), sem as
+  chaves de API no ambiente e com a saída cortada e sem chaves.
+- Pedido não decidido em 24 horas expira.
+- No máximo 5 pedidos por mensagem.
+
+## Depois de aprovar
+
+O resultado (gravado, saída do comando, recusado) volta para a IA na mensagem seguinte da mesma conversa.
+O botão **Continuar com o resultado** manda essa mensagem por você.
+
+## Registro
+
+Tudo o que a IA leu, propôs e fez fica em `PEGASUS_DATA_DIR/maos/registro.jsonl` (só no computador). O
+conteúdo dos arquivos não entra no registro; a saída dos comandos entra resumida e sem chaves.
+`GET /api/maos/registro?limite=100` mostra as últimas linhas.
+
+## Ciclo de verificação do OpenCode
+
+1. **Critérios de aceite.** Todo SPEC termina com:
+   ```
+   ## Critérios de Aceite
+   - [comando] python -m pytest -q
+   - [arquivo] src/app.py
+   - [contem] README.md :: Como instalar
+   - [manual] A tela mostra o preço total
+   ```
+   Caminhos são relativos à pasta de trabalho do SPEC. A prévia do SPEC já vem com essa seção; revise as
+   linhas `[comando]` antes de executar, porque **mandar o SPEC é aprovar esses comandos**. A lista de
+   comandos bloqueados vale aqui também.
+2. **Conferência.** Quando o OpenCode termina, o Python confere `[comando]` (código de saída 0), `[arquivo]`
+   e `[contem]`. O modelo forte só julga os `[manual]`; sem modelo forte, eles ficam com ❔ para a pessoa.
+3. **Retorno.** Se algo falhar, o Pegasus devolve ao OpenCode, na mesma sessão, com o erro exato (inclusive o
+   final da saída do comando). No máximo 3 devoluções; depois para e mostra o que faltou.
+4. O resultado aparece como mensagem na conversa do projeto, e a nota do SPEC no Vault ganha
+   `conferencia: aprovada` ou `conferencia: falhou`.
+
+SPEC sem a seção `## Critérios de Aceite` não passa pela conferência (o comportamento antigo continua).
+
+## Curadoria dos agentes
+
+Em **Fichas dos agentes** (barra lateral), cada agente tem uma ficha: papel, modelo, ferramentas, permissões,
+instruções e entregas no ciclo de verificação. A regra:
+
+| Papel | Modelo recomendado | Exemplos |
+|---|---|---|
+| Decide | forte | Orquestrador, gerente, estrategista |
+| Revisa | forte | Revisor, conferente |
+| Executa | qualquer um que dê conta | Dev, copy, vídeo |
+| Busca | barato | Pesquisador, auxiliares da pesquisa |
+| Resume | barato | Roteador e resumos |
+
+A ficha avisa quando o modelo configurado não bate com o papel. O Pegasus não troca modelo sozinho: para os
+agentes do OpenCode, edite o arquivo do agente na pasta de agentes do OpenCode.
+
+**Especialistas salvos:** quando um agente entrega bem (2 ou mais entregas conferidas, sem nenhuma parada),
+a ficha oferece salvá-lo como especialista. Também dá para criar um do zero. O botão **Exportar para o
+OpenCode** grava `<OPENCODE_AGENTS_DIR>/<id>.md`, e o especialista passa a valer nas execuções de SPEC. O
+Pegasus nunca sobrescreve um agente que ele não criou.
+
+## Rotas
+
+| Rota | O que faz |
+|---|---|
+| `GET /api/maos` | Modo, pastas permitidas (apelido e caminho), se as ferramentas entram na conversa |
+| `GET /api/maos/aprovacoes?chat_id=&status=` | Lista os pedidos |
+| `GET /api/maos/aprovacoes/<id>` | Um pedido, com diff ou comando e o resultado |
+| `POST /api/maos/aprovacoes/<id>/aprovar` | Roda o pedido (409 se já foi decidido) |
+| `POST /api/maos/aprovacoes/<id>/recusar` | Recusa |
+| `GET /api/maos/registro?limite=` | Últimas linhas do registro |
+| `GET /api/agentes` | Fichas dos agentes do Pegasus e do OpenCode e os especialistas salvos |
+| `POST /api/agentes/especialistas` | Salva um especialista |
+| `DELETE /api/agentes/especialistas/<id>` | Apaga um especialista (o arquivo no OpenCode fica) |
+| `POST /api/agentes/especialistas/<id>/exportar` | Grava o especialista na pasta de agentes do OpenCode |
+
+## O que ainda falta na Fase 4
+
+- Terminal (xterm.js + PowerShell real) e editor (Monaco) dentro do app.
+- Autoedição segura: o Pegasus muda uma cópia de si mesmo, roda os testes e só então oferece "aplicar e reiniciar".

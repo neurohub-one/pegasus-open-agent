@@ -26,6 +26,8 @@ interface Props {
   onNewOc: () => void;
   onOcPanel: () => void;
   ocPanelActive: boolean;
+  onAgentes: () => void;
+  agentesActive: boolean;
   onOpenNote: (path: string) => void;
   onNewNote: (folder: string) => void;
   onMemory: () => void;
@@ -218,6 +220,16 @@ export function Sidebar(p: Props) {
                 title="Agentes, linha do tempo e envios de SPEC"
               >
                 <span>◎ Painel dos agentes</span>
+              </button>
+            )}
+            {p.ocAvailable && (
+              <button
+                type="button"
+                className={'chat-item panel-link' + (p.agentesActive ? ' active' : '')}
+                onClick={p.onAgentes}
+                title="Ficha de cada agente: modelo, ferramentas, permissões e entregas"
+              >
+                <span>☰ Fichas dos agentes</span>
               </button>
             )}
             {ocProjects.length > 0 ? list(ocProjects) : <p className="sb-empty">Nenhum projeto ainda.</p>}

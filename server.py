@@ -26,6 +26,7 @@ from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response, StreamingResponse
 
+import agentes
 import brain
 import chat_store
 import config
@@ -722,6 +723,32 @@ def create_app() -> FastAPI:
         except ValueError:
             raise HttpError(400, "Limite inválido.")
         return json_response(200, {"ok": True, "registro": await call(maos_registro.ultimos, limite)})
+
+    # ---- Fase 4: curadoria dos agentes (fichas e especialistas salvos)
+    def _esp_id(aid: str) -> str:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9\-]{0,39}", aid):
+            raise HttpError(404, "Especialista não encontrado.")
+        return aid
+
+    @r.get("/api/agentes")
+    async def agentes_fichas():
+        return json_response(200, await call(agentes.fichas, config.load_config()))
+
+    @r.post("/api/agentes/especialistas")
+    async def agentes_salvar(request: Request):
+        body = await json_body(request)
+        return json_response(201, {"ok": True, "especialista": await call(agentes.salvar_especialista, body)})
+
+    @r.delete("/api/agentes/especialistas/{aid}")
+    async def agentes_apagar(aid: str):
+        if not await call(agentes.apagar_especialista, _esp_id(aid)):
+            raise HttpError(404, "Especialista não encontrado.")
+        return json_response(200, {"ok": True})
+
+    @r.post("/api/agentes/especialistas/{aid}/exportar")
+    async def agentes_exportar(aid: str, request: Request):
+        await json_body(request)
+        return json_response(200, await call(agentes.exportar_para_opencode, config.load_config(), _esp_id(aid)))
 
     # ---- resto: 404 na API, estáticos no GET, 405 nos demais métodos
     @r.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
