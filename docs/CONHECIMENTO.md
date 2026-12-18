@@ -1,0 +1,60 @@
+# Biblioteca de conhecimento (Fase 5)
+
+A biblioteca guarda fichas de livros e textos curados, para o Pegasus responder "o que meus livros dizem
+sobre isso?" com livro e página, em vez de inventar. Código: `conhecimento.py`. Testes:
+`tests/test_fase5_conhecimento.py`.
+
+## Onde fica
+
+Pasta `06-Conhecimento` do Vault (a `05` já é dos assets da Fase 3):
+
+| Caminho | O que é |
+| --- | --- |
+| `_conceitos/<conceito>.md` | Camada 1: o conceito padrão (seção "Definição padrão") |
+| `<fonte>/fonte.md` | Ficha de origem: autor, ano, tipo, base e situação |
+| `<fonte>/mapa.json` | Mapa de navegação: capítulos, conceitos, palavras-chave e definições do autor |
+| `<fonte>/cap-01.md`... | Fichas de capítulo: conceitos principais, sinais, perguntas, limites e definições |
+| `<fonte>/dados.json` | A fonte inteira, estruturada; mapa e fichas são gerados dela |
+
+Rascunhos (o que ainda não foi aprovado) ficam fora do Vault, em `PEGASUS_DATA_DIR/conhecimento/rascunhos`.
+Arquivos completos (PDF, ePub) ficam só em `PEGASUS_DATA_DIR/conhecimento/originais`, nunca no Vault.
+
+As fichas são geradas: para mudar uma fonte, use **Revisar** (abre um rascunho com tudo) e aprove de novo.
+Edição feita direto na ficha pelo Obsidian é sobrescrita na próxima revisão. A nota do conceito padrão
+(`_conceitos/`) é do usuário e pode ser editada à vontade.
+
+## Conceitos em duas camadas
+
+| Camada | Onde | Quando aparece |
+| --- | --- | --- |
+| Conceito padrão | `_conceitos/<conceito>.md` | Sempre; é a âncora |
+| Definição por autor | `mapa.json` → capítulo → `definicoes` | Na lente `comparar` ou `fonte:<nome>` |
+
+Cada definição de autor tem: conceito, definição, citação curta, página e a **posição** em relação ao
+padrão: `alinhada`, `amplia` ou `diverge` (com o "afastamento", obrigatório quando diverge).
+
+Lentes (`/api/conhecimento/conceito?nome=...&lente=...`): `padrao` (só o padrão e quantos ângulos existem),
+`fonte:<nome>` (a visão de uma fonte) e `comparar` (todos os autores, do maior peso para o menor).
+
+## Regras do acervo (aplicadas pelo Python)
+
+- **Direitos autorais:** citação com até 300 caracteres, sempre com página em livro e artigo; no máximo
+  1.500 caracteres citados por capítulo. A biblioteca guarda fichas, não o texto do livro.
+- **Aprovação:** só fonte aprovada entra nas respostas. Rascunho com erro de regra não pode ser aprovado.
+- **Peso da fonte:** científica 3, mista 2, opinião 1. Rebaixada vale metade; retirada vale 0 e sai das
+  respostas. O peso ordena a busca e a comparação.
+- **Rebaixar e retirar:** pedem um motivo e mostram antes o impacto: fichas, conceitos, notas do Vault
+  que citam a fonte e conceitos que ficariam sem nenhuma fonte.
+- **Reflexões próprias:** tipo `reflexao-propria`, base `propria`. Aparecem sempre separadas dos autores e
+  não contam como fonte de autor para tapar lacuna.
+- **Concordâncias e conflitos:** se um autor diverge do padrão e outro não, o conceito fica marcado como
+  conflito, com os dois lados.
+- **Lacunas:** conceitos sem definição padrão, sem fonte de autor ou só com fontes de opinião.
+- **Medir o uso:** cada ficha citada numa resposta é registrada (`uso_acervo`); `/api/conhecimento/uso`
+  mostra as usadas e as que nunca apareceram.
+
+## Perguntar ao acervo
+
+A cada mensagem, o montador de contexto consulta só os mapas (leves), escolhe até 3 capítulos e manda as
+fichas num bloco `<biblioteca>` separado do Vault, cada uma com livro, capítulo e páginas. O modelo cita a
+etiqueta `[N…]`, que vira a fonte da mensagem na tela.

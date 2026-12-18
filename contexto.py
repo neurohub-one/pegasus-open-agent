@@ -17,6 +17,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
+import conhecimento
 import indice
 import vault
 from providers.base import NIVEL_FORTE, max_nivel
@@ -27,13 +28,15 @@ CONTEXT_LIMIT = 16000
 NOTE_LIMIT = 4000
 PROJECT_FILES_LIMIT = 8000  # arquivos do projeto: orçamento próprio, fora do CONTEXT_LIMIT do Vault
 RELEVANT_NOTES = 5
+BIBLIOTECA_LIMIT = 6000  # fichas da biblioteca (Fase 5): orçamento próprio
+BIBLIOTECA_FICHAS = 3
 CITATION_RE = re.compile(r"\[(N\d{1,3})\]")
 
 
 @dataclass
 class Peca:
     id: str
-    tipo: str            # memoria | indice | nota | projeto | arquivo
+    tipo: str            # memoria | indice | nota | projeto | arquivo | ficha
     origem: str          # caminho da nota (ou MEMORIA.md)
     titulo: str
     texto: str
@@ -54,7 +57,7 @@ class Contexto:
         return max_nivel(p.nivel for p in self.pecas)
 
     def fontes(self) -> dict:
-        return {p.id: p for p in self.pecas if p.tipo in ("nota", "arquivo")}
+        return {p.id: p for p in self.pecas if p.tipo in ("nota", "arquivo", "ficha")}
 
     def citadas(self, resposta: str) -> list[dict]:
         """Fontes que a resposta citou com [N1], [N2]..., na ordem da primeira citação."""
@@ -182,5 +185,40 @@ def montar(cfg: dict, message: str, mode: str, pinned_notes=None, projeto=None) 
             break
 
     parts.append("</vault>")
+    parts += _bloco_biblioteca(cfg, message, ctx)
     ctx.texto = "\n".join(parts)
     return ctx
+
+
+def _bloco_biblioteca(cfg: dict, message: str, ctx: Contexto) -> list:
+    """Fase 5: o mapa de cada fonte aponta os capítulos certos e só essas fichas entram, numa camada
+    própria (não se mistura com o Vault). Cada ficha vem com livro, capítulo e páginas para a citação."""
+    try:
+        achados = conhecimento.buscar(cfg, message, limite=BIBLIOTECA_FICHAS)
+    except Exception as e:  # biblioteca nunca derruba a conversa
+        log.warning("Biblioteca indisponível: %s", type(e).__name__)
+        return []
+    if not achados:
+        return []
+    parts = ["<biblioteca>", "# Biblioteca (fichas de fontes curadas; reflexões próprias marcadas à parte)"]
+    restante = BIBLIOTECA_LIMIT
+    for a in achados:
+        if restante < 400:
+            break
+        try:
+            texto = conhecimento.ler_ficha(cfg, a["ficha"])
+        except (ValueError, OSError):
+            continue
+        corpo = _truncate(texto, min(NOTE_LIMIT, restante))
+        pid = f"N{sum(1 for p in ctx.pecas if p.id.startswith('N')) + 1}"
+        titulo = f"{a['livro']}, cap. {a['capitulo']}" + (f", p. {a['paginas']}" if a.get("paginas") else "")
+        tipo = "reflexao-propria" if a.get("propria") else f"fonte de autor, base {a.get('base')}"
+        if a.get("situacao") == "rebaixada":
+            tipo += ", rebaixada"
+        parts.append(f'<fonte id="{pid}" tipo="ficha" caminho="{a["ficha"]}" livro="{a["livro"]}" '
+                     f'autor="{a.get("autor") or ""}" capitulo="{a["capitulo"]}" paginas="{a.get("paginas") or ""}" '
+                     f'peso="{tipo}">\n{corpo}\n</fonte>')
+        restante -= len(corpo)
+        ctx.pecas.append(Peca(pid, "ficha", a["ficha"], titulo, corpo, motivo="biblioteca"))
+    parts.append("</biblioteca>")
+    return parts if len(parts) > 3 else []

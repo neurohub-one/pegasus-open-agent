@@ -52,7 +52,14 @@ NEW_ROUTES = {("POST", "/api/chat/stream"), ("POST", "/api/config/test-provider"
               ("GET", "/api/autoedicao"), ("POST", "/api/autoedicao"), ("GET", "/api/autoedicao/{aid}"),
               ("GET", "/api/autoedicao/{aid}/diff"), ("POST", "/api/autoedicao/{aid}/testar"),
               ("POST", "/api/autoedicao/{aid}/aplicar"), ("POST", "/api/autoedicao/{aid}/reverter"),
-              ("POST", "/api/autoedicao/{aid}/descartar")}
+              ("POST", "/api/autoedicao/{aid}/descartar"),
+              # Fase 5: biblioteca de conhecimento
+              ("GET", "/api/conhecimento"), ("GET", "/api/conhecimento/conceito"), ("PUT", "/api/conhecimento/conceito"),
+              ("GET", "/api/conhecimento/uso"), ("GET", "/api/conhecimento/fontes/{fonte}"),
+              ("POST", "/api/conhecimento/fontes/{fonte}/situacao"), ("POST", "/api/conhecimento/fontes/{fonte}/revisar"),
+              ("GET", "/api/conhecimento/rascunhos/{rid}"), ("POST", "/api/conhecimento/rascunhos"),
+              ("PUT", "/api/conhecimento/rascunhos/{rid}"), ("POST", "/api/conhecimento/rascunhos/{rid}/aprovar"),
+              ("DELETE", "/api/conhecimento/rascunhos/{rid}")}
 
 
 class TestFastApiServer(unittest.TestCase):

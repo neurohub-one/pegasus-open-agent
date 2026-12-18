@@ -31,6 +31,7 @@ import autoedicao
 import brain
 import chat_store
 import config
+import conhecimento
 import groq_client
 import indice
 import projetos
@@ -767,6 +768,72 @@ def create_app() -> FastAPI:
     async def agentes_exportar(aid: str, request: Request):
         await json_body(request)
         return json_response(200, await call(agentes.exportar_para_opencode, config.load_config(), _esp_id(aid)))
+
+    # ---- Fase 5: biblioteca de conhecimento (acervo curado)
+    @r.get("/api/conhecimento")
+    async def conhecimento_resumo():
+        return json_response(200, {"ok": True, **await call(conhecimento.resumo, config.load_config())})
+
+    @r.get("/api/conhecimento/conceito")
+    async def conhecimento_conceito(request: Request):
+        q = _query(request)
+        return json_response(200, {"ok": True, **await call(conhecimento.conceito, config.load_config(),
+                                                            q.get("nome") or "", q.get("lente") or "padrao")})
+
+    @r.put("/api/conhecimento/conceito")
+    async def conhecimento_definir(request: Request):
+        body = await json_body(request)
+        await call(conhecimento.definir_padrao, config.load_config(), str(body.get("nome") or ""),
+                   str(body.get("definicao") or ""))
+        return json_response(200, {"ok": True})
+
+    @r.get("/api/conhecimento/uso")
+    async def conhecimento_uso():
+        return json_response(200, {"ok": True, **await call(conhecimento.uso, config.load_config())})
+
+    @r.get("/api/conhecimento/fontes/{fonte}")
+    async def conhecimento_fonte(fonte: str):
+        cfg = config.load_config()
+        return json_response(200, {"ok": True, "fonte": await call(conhecimento.ler_dados, cfg, fonte),
+                                   "impacto": await call(conhecimento.impacto, cfg, fonte)})
+
+    @r.post("/api/conhecimento/fontes/{fonte}/situacao")
+    async def conhecimento_situacao(fonte: str, request: Request):
+        body = await json_body(request)
+        return json_response(200, {"ok": True, **await call(conhecimento.mudar_situacao, config.load_config(), fonte,
+                                                            str(body.get("situacao") or ""),
+                                                            str(body.get("motivo") or ""))})
+
+    @r.post("/api/conhecimento/fontes/{fonte}/revisar")
+    async def conhecimento_revisar(fonte: str, request: Request):
+        await json_body(request)
+        return json_response(201, {"ok": True, "rascunho": await call(conhecimento.revisar, config.load_config(), fonte)})
+
+    @r.get("/api/conhecimento/rascunhos/{rid}")
+    async def conhecimento_rascunho(rid: str):
+        return json_response(200, {"ok": True, "rascunho": await call(conhecimento.ler_rascunho, rid)})
+
+    @r.post("/api/conhecimento/rascunhos")
+    async def conhecimento_rascunho_novo(request: Request):
+        body = await json_body(request)
+        return json_response(201, {"ok": True, "rascunho": await call(conhecimento.salvar_rascunho, body)})
+
+    @r.put("/api/conhecimento/rascunhos/{rid}")
+    async def conhecimento_rascunho_salvar(rid: str, request: Request):
+        body = await json_body(request)
+        await call(conhecimento.ler_rascunho, rid)  # 404 se não existe
+        return json_response(200, {"ok": True, "rascunho": await call(conhecimento.salvar_rascunho, body, rid)})
+
+    @r.post("/api/conhecimento/rascunhos/{rid}/aprovar")
+    async def conhecimento_aprovar(rid: str, request: Request):
+        await json_body(request)
+        return json_response(200, {"ok": True, **await call(conhecimento.aprovar, config.load_config(), rid)})
+
+    @r.delete("/api/conhecimento/rascunhos/{rid}")
+    async def conhecimento_descartar(rid: str):
+        if not await call(conhecimento.descartar_rascunho, rid):
+            raise HttpError(404, "Rascunho não encontrado.")
+        return json_response(200, {"ok": True})
 
     # ---- Fase 4: terminal e editor dentro do app (a própria pessoa mexe, sem aprovação)
     @r.get("/api/maos/pasta")
