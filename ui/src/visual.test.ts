@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chartOptions, parseChart } from './visual';
+import { chartOptions, isChartBlock, parseChart } from './visual';
 
 const theme = { text: '#fff', muted: '#aaa', border: '#333', font: 'x' };
 
@@ -32,5 +32,17 @@ describe('chartOptions', () => {
     const o = chartOptions(r.spec, theme) as { series: { type: string }[]; xAxis: { data: string[] } };
     expect(o.series[0].type).toBe('line');
     expect(o.xAxis.data).toEqual(['jan', 'fev']);
+  });
+});
+
+describe('isChartBlock', () => {
+  const ok = '{"tipo":"barras","eixo_x":["a"],"series":[{"nome":"S","dados":[3]}]}';
+  it('aceita ```grafico sempre e ```json / sem linguagem só com gráfico válido', () => {
+    expect(isChartBlock('grafico', '{quebrado')).toBe(true);
+    expect(isChartBlock('json', ok)).toBe(true);
+    expect(isChartBlock(undefined, ok)).toBe(true);
+    expect(isChartBlock('json', '{"nome":"config","valor":1}')).toBe(false);
+    expect(isChartBlock(undefined, 'texto qualquer\ncom duas linhas')).toBe(false);
+    expect(isChartBlock('python', ok)).toBe(false);
   });
 });

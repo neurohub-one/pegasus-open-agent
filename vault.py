@@ -464,11 +464,16 @@ MEMORY_APPEND_MAX = 600
 
 DEFAULT_MEMORY = """# Memória Persistente — Pegasus
 
-Este arquivo guarda preferências, decisões permanentes e foco atual do usuário.
-O Pegasus lê este arquivo como contexto fixo em todas as conversas e atualiza quando solicitado.
+Este arquivo guarda o perfil evolutivo do usuário: como ele fala, pesquisa e decide, o foco atual e as
+decisões permanentes. O Pegasus lê este arquivo como contexto fixo em todas as conversas e acrescenta
+fatos curtos quando aprende algo útil (cada gravação aparece como chip na conversa). Edite à vontade.
 
 ## Perfil e Estilo
 - Preferência de comunicação: direta, prática, em português do Brasil.
+
+## Como Pesquisa e Valida Ideias
+
+## Critérios de Decisão
 
 ## Projetos e Foco Atual
 
@@ -476,6 +481,17 @@ O Pegasus lê este arquivo como contexto fixo em todas as conversas e atualiza q
 
 ## Lembretes do Pegasus
 """
+
+# Seções do MEMORIA.md onde o Pegasus grava os aprendizados (`update_memory` com `secao`).
+MEMORY_SECTIONS = (
+    "Perfil e Estilo",
+    "Como Pesquisa e Valida Ideias",
+    "Critérios de Decisão",
+    "Projetos e Foco Atual",
+    "Decisões Registradas",
+    "Lembretes do Pegasus",
+)
+MEMORY_DEFAULT_SECTION = "Lembretes do Pegasus"
 
 
 def memory_path(vault_path) -> Path:
@@ -516,18 +532,59 @@ def _touch_memory_date(text: str) -> str:
     return compose_note(fm, body)
 
 
-def update_memory(vault_path, content=None, append=None) -> str:
-    """Substitui (`content`) ou acrescenta uma linha (`append`) em MEMORIA.md. Escrita atômica UTF-8."""
+# Nada que pareça segredo entra na memória (chaves de API, tokens, IDs de organização, senhas).
+_MEMORY_SECRET_RE = re.compile(
+    r"gsk_[A-Za-z0-9]{6,}|sk-[A-Za-z0-9_\-]{6,}|AIza[0-9A-Za-z_\-]{10,}|org_[A-Za-z0-9]{6,}"
+    r"|\b(senha|password|api[ _-]?key|token|segredo)\b\s*[:=]",
+    re.I,
+)
+
+
+def _memory_line(append: str) -> str:
+    line = re.sub(r"\s+", " ", append).strip()[:MEMORY_APPEND_MAX]
+    return line if re.match(r"^[-*+]\s", line) else "- " + line
+
+
+def _norm_fact(line: str) -> str:
+    return re.sub(r"[^\w]+", " ", re.sub(r"^[-*+]\s+", "", line).lower()).strip()
+
+
+def _insert_in_section(text: str, section: str, line: str) -> str:
+    """Põe `line` no fim da seção `## section` (cria a seção no fim do arquivo se não existir)."""
+    lines = text.rstrip("\n").split("\n")
+    head = next((i for i, l in enumerate(lines) if l.strip().lower() == f"## {section}".lower()), None)
+    if head is None:
+        return "\n".join(lines) + f"\n\n## {section}\n{line}\n"
+    end = next((i for i in range(head + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    last = end
+    while last > head + 1 and not lines[last - 1].strip():
+        last -= 1
+    lines.insert(last, line)
+    return "\n".join(lines) + "\n"
+
+
+def update_memory(vault_path, content=None, append=None, secao=None) -> str:
+    """Substitui (`content`) ou acrescenta um fato (`append`) em MEMORIA.md. Escrita atômica UTF-8.
+
+    Com `secao` (uma de MEMORY_SECTIONS), o fato entra no fim daquela seção; sem ela, vai para o fim do
+    arquivo (comportamento antigo). Fato repetido ou com cara de segredo é recusado (ValueError).
+    """
     target = _ensure_memory(vault_path)
     with _lock:
         if isinstance(content, str):
             text = content
         elif isinstance(append, str) and append.strip():
-            line = re.sub(r"\s+", " ", append).strip()[:MEMORY_APPEND_MAX]
-            if not re.match(r"^[-*+]\s", line):
-                line = "- " + line
+            line = _memory_line(append)
+            if _MEMORY_SECRET_RE.search(line):
+                raise ValueError("Isso parece um segredo (chave, token ou senha): não gravo na memória.")
             current = target.read_text(encoding="utf-8", errors="replace").rstrip("\n")
-            text = _touch_memory_date(current + "\n" + line + "\n")
+            fato = _norm_fact(line)
+            if fato and any(_norm_fact(x) == fato for x in current.split("\n") if re.match(r"^[-*+]\s", x)):
+                raise ValueError("Esse fato já está no MEMORIA.md; nada foi alterado.")
+            if secao in MEMORY_SECTIONS:
+                text = _touch_memory_date(_insert_in_section(current, secao, line))
+            else:
+                text = _touch_memory_date(current + "\n" + line + "\n")
         else:
             raise ValueError("Nada para gravar na memória.")
         if len(text.encode("utf-8")) > MAX_NOTE_BYTES:

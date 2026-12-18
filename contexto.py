@@ -123,14 +123,21 @@ def _bloco_projeto(projeto: dict, ctx: Contexto) -> list:
     return parts
 
 
-def montar(cfg: dict, message: str, mode: str, pinned_notes=None, projeto=None) -> Contexto:
+def montar(cfg: dict, message: str, mode: str, pinned_notes=None, projeto=None, orcamento=None) -> Contexto:
     """`projeto` (opcional): dict de projetos.get_project(..., with_content=True). Suas notas fixas
-    entram antes das fixadas na mensagem."""
+    entram antes das fixadas na mensagem.
+
+    `orcamento` (opcional): limites menores em caracteres, para provedores com teto baixo de tokens
+    (Groq gratuito). Chaves: `limite` (Vault inteiro), `indice`, `nota` e `memoria`."""
+    orc = orcamento or {}
+    limite = orc.get("limite", CONTEXT_LIMIT)
+    nota_max = orc.get("nota", NOTE_LIMIT)
     vp = cfg["obsidian_vault_path"]
     vault.ensure_vault(vp)
-    index = vault.build_context_index(vp, max_chars=7000)
+    index = vault.build_context_index(vp, max_chars=orc.get("indice", 7000))
     try:
-        memory = vault.read_memory(vp).strip()
+        memory = (vault.read_memory(vp, max_chars=orc["memoria"]) if "memoria" in orc
+                  else vault.read_memory(vp)).strip()
     except OSError as e:
         log.warning("MEMORIA.md indisponível: %s", e)
         memory = ""
@@ -144,11 +151,11 @@ def montar(cfg: dict, message: str, mode: str, pinned_notes=None, projeto=None) 
 
     def add_note(path, title, content, motivo, label):
         nonlocal used
-        remaining = CONTEXT_LIMIT - used - 160
+        remaining = limite - used - 160
         if remaining < 400:
             return False
         pid = f"N{sum(1 for p in ctx.pecas if p.id.startswith('N')) + 1}"
-        body = _truncate(content, min(NOTE_LIMIT, remaining))
+        body = _truncate(content, min(nota_max, remaining))
         block = f'\n<fonte id="{pid}" tipo="nota" caminho="{path}">\n## {label}: {path}\n{body}\n</fonte>\n'
         parts.append(block)
         used += len(block)

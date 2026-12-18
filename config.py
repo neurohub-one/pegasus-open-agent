@@ -82,6 +82,8 @@ _SECRET_RES = (
     (re.compile(r"gsk_[A-Za-z0-9]{6,}"), "gsk_••••"),
     (re.compile(r"sk-ant-[A-Za-z0-9_\-]{6,}"), "sk-ant-••••"),
     (re.compile(r"AIza[0-9A-Za-z_\-]{20,}"), "AIza••••"),
+    # ID da organização Groq (aparece em mensagens de limite, ex.: "in organization `org_...`").
+    (re.compile(r"org_[A-Za-z0-9]+"), "org_••••"),
 )
 
 

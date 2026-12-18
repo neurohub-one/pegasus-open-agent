@@ -54,6 +54,8 @@ export function SettingsView() {
       setCfg(c);
       setForm(formFrom(c));
       setInfo('Configurações salvas no .env local.');
+      // O limite mensal pode ter mudado: recarrega o painel de custos sem precisar de F5.
+      api.custos().then(setCustos).catch(() => setCustos(null));
     } catch (e) {
       setError((e as Error).message);
     } finally {

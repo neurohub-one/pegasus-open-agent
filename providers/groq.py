@@ -26,6 +26,11 @@ NIVEL = NIVEL_PUBLICO
 API_BASE = "https://api.groq.com/openai/v1"
 USER_AGENT = "Pegasus/1.0"
 CHAT_TIMEOUT = 35
+# Plano gratuito: 8.000 tokens por minuto (TPM), e a Groq conta a entrada + o máximo de saída pedido.
+# O pedido inteiro mira ficar abaixo de ~6.500 tokens; a saída mínima garante uma resposta útil.
+TPM_ALVO = 6500
+SAIDA_MINIMA = 1024
+CHARS_POR_TOKEN = 3.2  # estimativa conservadora (português + JSON das ferramentas)
 WHISPER_TIMEOUT = 60
 MIN_AUDIO_BYTES = 500
 MAX_AUDIO_BYTES = 20 * 1024 * 1024
@@ -88,7 +93,7 @@ def _request(url: str, key: str, data=None, content_type=None, timeout: int = CH
             except ValueError:
                 raise GroqError("Resposta inválida da Groq.", status=502)
     except urllib.error.HTTPError as e:
-        if e.code == 413:
+        if e.code == 413 and "/audio/" in url:
             raise GroqError("Arquivo grande demais para a Groq.", status=400, code="groq_http_413",
                             upstream_status=413) from None
         raise _http_error(e) from None
@@ -113,6 +118,9 @@ def _http_error(e: urllib.error.HTTPError) -> GroqError:
                          status=401, code="groq_unauthorized", upstream_status=401)
     if status == 429:
         msg = "Limite de uso da Groq atingido. Aguarde alguns segundos e tente de novo."
+    elif status == 413:
+        msg = ("Pedido grande demais para o limite gratuito da Groq (tokens por minuto). "
+               "Tente uma pergunta mais curta ou fixe menos notas.")
     elif status >= 500:
         msg = "A Groq está instável no momento. Tente novamente em instantes."
     else:
@@ -150,7 +158,7 @@ def _stream_request(url: str, key: str, data: bytes, timeout: int = CHAT_TIMEOUT
 
 def _should_fallback(err: GroqError) -> bool:
     s = err.upstream_status
-    if s in (429, 503, 404, 500, 502, 504):
+    if s in (413, 429, 503, 404, 500, 502, 504):
         return True
     if s == 400:
         m = err.message.lower()
@@ -176,20 +184,35 @@ def _to_openai_messages(system: str, messages: list) -> list:
     return out
 
 
+def estimar_tokens(messages: list, tools=None) -> int:
+    chars = sum(len(str(m.get("content") or "")) + 16 for m in messages)
+    chars += sum(len(json.dumps(m.get("tool_calls"), ensure_ascii=False)) for m in messages if m.get("tool_calls"))
+    if tools:
+        chars += len(json.dumps(tools, ensure_ascii=False))
+    return int(chars / CHARS_POR_TOKEN) + 1
+
+
+def max_saida(messages: list, tools=None, reasoning: str = "curto") -> int:
+    """Teto de saída que mantém entrada + saída abaixo do TPM_ALVO (a Groq recusa com 413 acima do TPM)."""
+    padrao = 4096 if reasoning == "curto" else 8192
+    return max(SAIDA_MINIMA, min(padrao, TPM_ALVO - estimar_tokens(messages, tools)))
+
+
 def _chat_payload(model: str, messages: list, temperature: float, tools=None, reasoning: str = "curto",
                   stream: bool = False) -> dict:
+    wire_tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
+                                                    "parameters": t["input_schema"]}} for t in tools or []]
     payload = {
         "model": model,
         "messages": messages,
         "temperature": temperature,
-        "max_completion_tokens": 4096 if reasoning == "curto" else 8192,
+        "max_completion_tokens": max_saida(messages, wire_tools, reasoning),
         "stream": stream,
     }
     if stream:
         payload["stream_options"] = {"include_usage": True}
-    if tools:
-        payload["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
-                                                               "parameters": t["input_schema"]}} for t in tools]
+    if wire_tools:
+        payload["tools"] = wire_tools
         payload["tool_choice"] = "auto"
     if model.startswith("openai/gpt-oss"):
         payload["reasoning_effort"] = "high" if reasoning == "longo" else "low"

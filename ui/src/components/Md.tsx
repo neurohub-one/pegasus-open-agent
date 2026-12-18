@@ -1,7 +1,9 @@
 // Markdown das respostas e notas. Blocos ```grafico e ```mermaid viram visual (fora do streaming).
+// Um ```json (ou bloco sem linguagem) com um gráfico válido também vira gráfico.
 import type { ReactNode } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { isChartBlock } from '../visual';
 import { Esquema, Grafico } from './Visual';
 
 function text(children: ReactNode): string {
@@ -17,7 +19,9 @@ function components(live: boolean): Components {
       const src = text(children);
       const block = !!lang || src.includes('\n');
       if (!block) return <code>{children}</code>;
-      if (!live && lang === 'grafico') return <Grafico source={src} />;
+      // Resiliência: o modelo às vezes escreve o gráfico em ```json (ou sem linguagem). Se o JSON passa
+      // na validação do gráfico (tipo válido + séries com números), desenha igual a um ```grafico.
+      if (!live && isChartBlock(lang, src)) return <Grafico source={src} />;
       if (!live && lang === 'mermaid') return <Esquema source={src} />;
       return (
         <pre>

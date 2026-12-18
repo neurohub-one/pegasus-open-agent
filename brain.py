@@ -64,6 +64,8 @@ NÃO calcule o score final você mesmo: o sistema calcula `score = retorno*0.45 
 ## Gravação no Vault (ferramentas)
 Você grava no Vault chamando as ferramentas `create_note`, `update_note` e `update_memory`. Chame-as SOMENTE quando o usuário pedir para anotar, salvar, registrar, estruturar, avaliar ou decidir — ou quando o modo for "Avaliar & Decidir" e houver ideias suficientes. Nas demais conversas, não chame ferramentas.
 O usuário vê sua resposta em texto e um chip de confirmação para cada gravação. Depois de gravar, confirme em 1 frase curta o que foi salvo.
+**Regra de honestidade:** nunca diga que salvou, anotou, registrou, criou ou atualizou nota/memória se a ferramenta não foi chamada nesta resposta e não voltou "Gravado". Se não gravou (ou a ferramenta falhou), diga claramente que nada foi salvo.
+- Quando o usuário pedir para anotar/salvar/capturar uma ideia ("Anota essa ideia: ..."), chame `create_note` em `01-Inbox` na mesma resposta. Não peça confirmação antes.
 
 Regras por tipo:
 - Captura simples → `create_note` com `folder` = `01-Inbox`, `title`, `tags` e `body` (resumo fiel do que o usuário disse + próximos passos curtos).
@@ -75,7 +77,19 @@ Regras por tipo:
 - `body` é Markdown sem frontmatter e sem o título `#` (o sistema adiciona).
 - `update_note` com `body` substitui a nota inteira: o sistema mostra um diff e só grava depois que o usuário confirmar. Prefira `append` quando bastar acrescentar.
 - Ao criar nota em `02-Ideias-Avaliadas` ou `03-Decisoes` a partir de notas existentes, preencha `source_notes` com os caminhos exatos: o sistema gera a seção `## Referências` com [[wikilinks]] do Obsidian.
-- Memória permanente: quando o usuário pedir "lembra que eu...", "salva na memória..." ou declarar uma preferência/decisão duradoura, chame `update_memory` com um fato curto e objetivo. Nunca grave segredos, senhas ou chaves na memória.
+
+## Memória adaptativa (`MEMORIA.md`)
+Você aprende com o usuário e mantém o perfil dele atualizado no `MEMORIA.md` com `update_memory` (`append` = 1 fato curto; `secao` = onde entra):
+- `Perfil e Estilo`: como ele prefere que você fale (tamanho, tom, formato, idioma, jargão).
+- `Como Pesquisa e Valida Ideias`: como ele investiga e testa ideias (fontes em que confia, dados que pede, se valida com clientes/MVP).
+- `Critérios de Decisão`: o que pesa nas escolhas dele (dinheiro rápido, pouco esforço, risco, tempo, prazos).
+- `Projetos e Foco Atual`: no que está trabalhando agora.
+- `Decisões Registradas`: decisões duradouras que ele tomou.
+- `Lembretes do Pegasus`: outros fatos úteis.
+Quando gravar:
+- Sempre que ele pedir ("lembra que eu...", "salva na memória...").
+- Por iniciativa sua, quando a conversa revelar um padrão NOVO e duradouro (ele corrigiu seu estilo, explicou como decide, mudou de foco). No máximo 1 fato por resposta e só se ainda não estiver em <memoria>.
+Como gravar: fato curto, objetivo, em 3ª pessoa (ex.: "Prefere respostas em tópicos curtos, sem introdução."). Sem ruído (nada que valha só para uma conversa), sem dados sensíveis e NUNCA segredos, senhas, chaves, tokens ou IDs de conta. Cada gravação aparece como chip para o usuário conferir e ajustar no Obsidian.
 """
 
 AVALIAR_INSTRUCTIONS = """
@@ -156,11 +170,15 @@ TOOLS = [
     },
     {
         "name": "update_memory",
-        "description": "Acrescenta um fato duradouro ao MEMORIA.md (preferência ou decisão permanente). "
-                       "Nunca grave segredos, senhas ou chaves.",
+        "description": "Acrescenta 1 fato curto e duradouro ao MEMORIA.md (perfil evolutivo do usuário: estilo, "
+                       "como pesquisa, critérios de decisão, foco, decisões). Nunca grave segredos, senhas ou chaves.",
         "input_schema": {
             "type": "object",
-            "properties": {"append": {"type": "string", "description": "Fato curto e objetivo."}},
+            "properties": {
+                "append": {"type": "string", "description": "Fato curto e objetivo, em 3ª pessoa."},
+                "secao": {"type": "string", "enum": list(vault.MEMORY_SECTIONS),
+                          "description": "Seção do MEMORIA.md onde o fato entra."},
+            },
             "required": ["append"],
         },
     },
@@ -592,8 +610,12 @@ def _update_memory(vault_path: str, a: dict) -> dict:
     append = a.get("append") or a.get("text") or a.get("content")
     if not isinstance(append, str) or not append.strip():
         raise ValueError("update_memory sem texto em 'append'")
-    path = vault.update_memory(vault_path, append=append)
-    return {"type": "update_memory", "path": path, "title": "Memória"}
+    secao = a.get("secao") if a.get("secao") in vault.MEMORY_SECTIONS else vault.MEMORY_DEFAULT_SECTION
+    path = vault.update_memory(vault_path, append=append, secao=secao)
+    fato = re.sub(r"\s+", " ", append).strip().lstrip("-*+ ")
+    fato = fato if len(fato) <= 90 else fato[:89].rstrip() + "…"
+    # O título vira o texto do chip: o usuário vê exatamente o que o Pegasus aprendeu.
+    return {"type": "update_memory", "path": path, "title": f"{secao}: {fato}", "secao": secao, "fato": fato}
 
 
 def execute_actions(vault_path: str, actions: list, pinned_notes=None) -> list:
@@ -676,6 +698,96 @@ def _rodar_pesquisa(cfg: dict, call: dict, message: str, provider_forte: str, re
 
 _WEB_CITATION_RE = re.compile(r"\[(S\d{1,3})\]")
 
+# ------------------------------------------------------------------ captura garantida (anti-alucinação)
+
+# Pedido explícito de captura: "Anota essa ideia: ...", "salva na inbox ...", "registra esta ideia ...".
+_CAPTURA_RE = re.compile(
+    r"\b(anot[ae]r?|salv[ae]r?|registr[ae]r?|guard[ae]r?|captur[ae]r?)\b[^\n]{0,40}?\b(ideia|inbox|nota)\b",
+    re.I,
+)
+_CAPTURA_EXCLUI_RE = re.compile(r"\bmem[óo]ria\b|\blembr[ae]\b", re.I)
+# Frases em que o modelo afirma ter gravado algo.
+_ALEGA_GRAVOU_RE = re.compile(
+    r"\b(salvei|anotei|registrei|gravei|criei (a|uma) nota|adicionei (à|a|na) inbox"
+    r"|est[áa] (salv[ao]|anotad[ao]|registrad[ao]))\b",
+    re.I,
+)
+
+
+def pedido_de_captura(message: str) -> bool:
+    """O usuário pediu, com todas as letras, para anotar/salvar uma ideia na Inbox?"""
+    head = (message or "")[:160]
+    return bool(_CAPTURA_RE.search(head)) and not _CAPTURA_EXCLUI_RE.search(head)
+
+
+def _texto_da_ideia(message: str) -> str:
+    """O conteúdo da ideia: o que vem depois do "Anota essa ideia:" (ou a mensagem inteira)."""
+    m = _CAPTURA_RE.search(message[:160])
+    resto = message[m.end():] if m else message
+    resto = re.sub(r"^\s*(na|para a|pra)?\s*(inbox)?\s*[:,.\-–—]*\s*", "", resto, flags=re.I)
+    return resto.strip() or message.strip()
+
+
+def _salvou_na_inbox(executed: list) -> bool:
+    return any(a.get("type") == "create_note" and str(a.get("path") or "").startswith("01-Inbox/")
+               for a in executed)
+
+
+def garantir_captura(vault_path: str, message: str, executed: list) -> tuple[list, str]:
+    """Se o usuário pediu captura e o modelo não gravou na Inbox, grava aqui (determinístico).
+    Devolve (novas_ações, aviso_para_a_resposta)."""
+    if not pedido_de_captura(message) or _salvou_na_inbox(executed):
+        return [], ""
+    ideia = _texto_da_ideia(message)
+    if len(ideia) < 3:
+        return [], ""
+    acao = {"type": "create_note", "folder": "01-Inbox", "title": vault.title_from_text(ideia),
+            "tags": ["captura"], "body": f"{ideia}\n\n## Próximos passos\n- Avaliar Retorno, Velocidade e Esforço."}
+    res = execute_actions(vault_path, [acao])
+    if res and res[0].get("path"):
+        log.info("Captura garantida: o modelo não chamou create_note; ideia gravada pelo sistema.")
+        return res, f"\n\n_Ideia salva na Inbox pelo Pegasus: `{res[0]['path']}`._"
+    erro = (res[0].get("message") if res else "") or "erro desconhecido"
+    return res, f"\n\n**Atenção: nada foi salvo no Vault.** {erro}"
+
+
+def aviso_falsa_gravacao(resposta: str, executed: list) -> str:
+    """A resposta diz que gravou, mas nenhuma ferramenta gravou nada: avisa o usuário."""
+    gravou = any(a.get("path") for a in executed if a.get("type") != "error")
+    if gravou or not _ALEGA_GRAVOU_RE.search(resposta or ""):
+        return ""
+    return "\n\n**Atenção: nada foi gravado no Vault nesta resposta.** Peça de novo para salvar, se quiser."
+
+
+# ------------------------------------------------------------------ orçamento de contexto (Groq gratuito)
+
+# Groq gratuito: 8.000 tokens por minuto (TPM), contando a entrada + o máximo de saída pedido. A entrada
+# compacta mira ~4.000 tokens; o provedor Groq limita a saída para o pedido inteiro ficar abaixo de ~6.500
+# (providers/groq.py).
+COMPACTO_ENTRADA_TOKENS = 4000
+COMPACTO_CONTEXTO = {"limite": 5000, "indice": 1800, "nota": 1400, "memoria": 1500}
+COMPACTO_HISTORICO = (6, 600)  # mensagens, caracteres por mensagem
+CHARS_POR_TOKEN = 3.2  # estimativa conservadora para português + JSON
+
+
+def estimar_tokens(system: str, convo: list, tools=None) -> int:
+    chars = len(system or "") + sum(len(str(m.get("content") or "")) + 16 for m in convo)
+    if tools:
+        chars += len(json.dumps(tools, ensure_ascii=False))
+    return int(chars / CHARS_POR_TOKEN) + 1
+
+
+def modo_compacto(cfg: dict) -> bool:
+    """A conversa vai para o Groq (provedor ativo): o pedido precisa caber no limite gratuito."""
+    chain = providers.chat_chain(cfg)
+    return bool(chain) and chain[0] == "groq"
+
+
+def _compactar_historico(convo: list) -> list:
+    n, chars = COMPACTO_HISTORICO
+    hist, atual = convo[:-1], convo[-1]
+    return [{**m, "content": _truncate(m["content"], chars)} for m in hist[-n:]] + [atual]
+
 
 def fontes_web_citadas(resposta: str, relatorios: list) -> list[dict]:
     """Fontes da web citadas na resposta com [S1], [S2]..., conferidas contra os relatórios desta mensagem."""
@@ -715,11 +827,23 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     if project_id and not projeto and not chat:
         raise LookupError("Projeto não encontrado.")
 
-    ctx = contexto.montar(cfg, message, mode, pinned, projeto=projeto)
+    compacto = modo_compacto(cfg)
+    ctx = contexto.montar(cfg, message, mode, pinned, projeto=projeto,
+                          orcamento=COMPACTO_CONTEXTO if compacto else None)
+    # Sem SearXNG respondendo, o schema de `pesquisar_web` nem vai no pedido.
     pesquisa_ativa = pesquisa_ativa_para(cfg)
     tools = TOOLS + [PESQUISA_TOOL] if pesquisa_ativa else TOOLS
-    system, convo = build_prompt(history, message, mode, ctx.texto, pesquisa=pesquisa_ativa,
-                                 visual=payload.get("visual") is True)
+    visual = payload.get("visual") is True
+    system, convo = build_prompt(history, message, mode, ctx.texto, pesquisa=pesquisa_ativa, visual=visual)
+    if compacto:
+        convo = _compactar_historico(convo)
+        while len(convo) > 1 and estimar_tokens(system, convo, tools) > COMPACTO_ENTRADA_TOKENS:
+            convo = convo[1:]  # corta o histórico mais antigo primeiro
+        if estimar_tokens(system, convo, tools) > COMPACTO_ENTRADA_TOKENS:
+            menor = {k: v // 2 for k, v in COMPACTO_CONTEXTO.items()}
+            ctx = contexto.montar(cfg, message, mode, pinned, projeto=projeto, orcamento=menor)
+            system, _ = build_prompt([], message, mode, ctx.texto, pesquisa=pesquisa_ativa, visual=visual)
+        log.info("Modo compacto (Groq): ~%s tokens de entrada.", estimar_tokens(system, convo, tools))
     dica = roteador.pesquisa(message) if pesquisa_ativa else None
     if dica:
         system += (f"\n\nDica do roteador: esta mensagem parece pedir informação da web; considere chamar "
@@ -790,6 +914,16 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
         executed.extend(legacy_results)
         if on_event and legacy_results:
             on_event({"type": "actions", "actions": legacy_results})
+    captura, aviso = garantir_captura(vault_path, message, executed)
+    if captura:
+        executed.extend(captura)
+        if on_event:
+            on_event({"type": "actions", "actions": captura})
+    aviso = aviso or aviso_falsa_gravacao(clean, executed)
+    if aviso and clean:
+        clean += aviso
+        if on_event:
+            on_event({"type": "delta", "text": aviso})
     pending = [a for a in executed if a.get("type") == "pending_update"]
     if not clean:
         saved = [a for a in executed if a.get("path") and a.get("type") != "pending_update"]

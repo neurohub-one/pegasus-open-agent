@@ -97,3 +97,11 @@ export function chartOptions(spec: ChartSpec, theme: { text: string; muted: stri
     series: spec.series.map((s) => ({ type: spec.tipo === 'linha' ? 'line' : 'bar', name: s.nome, data: s.dados, smooth: spec.tipo === 'linha' })),
   };
 }
+
+/** Bloco de código que deve virar gráfico: ```grafico sempre; ```json ou sem linguagem só se o JSON
+ *  passar em parseChart (tipo válido + séries com números). O modelo às vezes esquece o "grafico". */
+export function isChartBlock(lang: string | undefined, src: string): boolean {
+  if (lang === 'grafico') return true;
+  if (lang && lang !== 'json') return false;
+  return 'spec' in parseChart(src);
+}
