@@ -25,6 +25,7 @@ CHAT_PROVIDERS = ["auto", "claude", "gemini", "groq"]
 CONFERENTE_MODOS = ["auto", "sempre", "desligado"]
 PESQUISA_MODOS = ["auto", "desligado"]
 LEITORES = ["auto", "crawl4ai", "simples"]
+MAOS_MODOS = ["auto", "desligado"]
 # Chaves de API: nunca aparecem em resposta, log, nota ou commit (só mascaradas).
 SECRET_KEYS = ("groq_api_key", "anthropic_api_key", "gemini_api_key")
 KEY_PREFIX = {"groq_api_key": "gsk_", "anthropic_api_key": "sk-ant-", "gemini_api_key": "AIza"}
@@ -74,6 +75,12 @@ DEFAULTS = {
     "opencode_default_agent": "gerente",
     "opencode_workdir": str(_HOME / ".gemini" / "antigravity" / "scratch"),
     "auto_send_voice": "false",
+    # Fase 4: mãos no computador. A IA só enxerga as pastas listadas em MAOS_PASTAS (separadas por ;).
+    # Vazio = ferramentas de arquivos e terminal desligadas. Ler é livre dentro delas; escrever, mover
+    # e rodar comando sempre pedem aprovação, um por um.
+    "maos": "auto",
+    "maos_pastas": "",
+    "maos_tempo_limite": "120",
 }
 KEYS = list(DEFAULTS.keys())
 
@@ -277,6 +284,12 @@ def load_config() -> dict:
     except ValueError:
         cfg["pegasus_port"] = 4790
     cfg["auto_send_voice"] = _as_bool(raw["auto_send_voice"])
+    if cfg["maos"] not in MAOS_MODOS:
+        cfg["maos"] = "auto"
+    try:
+        cfg["maos_tempo_limite"] = min(max(int(str(raw["maos_tempo_limite"]).strip()), 5), 1800)
+    except ValueError:
+        cfg["maos_tempo_limite"] = 120
     if cfg["opencode_default_agent"] not in AGENT_IDS:
         cfg["opencode_default_agent"] = "gerente"
     return cfg
@@ -341,6 +354,26 @@ def save_config(updates: dict) -> dict:
                     raise ValueError("Agente inválido.")
             elif key == "auto_send_voice":
                 value = "true" if _as_bool(value) else "false"
+            elif key == "maos":
+                value = str(value).strip()
+                if value not in MAOS_MODOS:
+                    raise ValueError("Modo das mãos no computador inválido.")
+            elif key == "maos_pastas":
+                value = str(value).replace("\r", "").replace("\n", ";").strip().strip(";")
+                if len(value) > 4000:
+                    raise ValueError("Lista de pastas longa demais.")
+                # Vazio é válido aqui: desliga as ferramentas de arquivos e terminal.
+                merged[key] = value
+                changed = True
+                continue
+            elif key == "maos_tempo_limite":
+                try:
+                    num = int(str(value).strip())
+                except ValueError:
+                    raise ValueError("Tempo limite inválido.")
+                if num < 5 or num > 1800:
+                    raise ValueError("Tempo limite deve ficar entre 5 e 1800 segundos.")
+                value = str(num)
             elif key == "pegasus_host":
                 continue
             else:
@@ -453,6 +486,9 @@ def public_config(cfg=None) -> dict:
         "opencode_default_agent": cfg["opencode_default_agent"],
         "opencode_workdir": cfg["opencode_workdir"],
         "auto_send_voice": cfg["auto_send_voice"],
+        "maos": cfg["maos"],
+        "maos_pastas": cfg["maos_pastas"],
+        "maos_tempo_limite": cfg["maos_tempo_limite"],
         "startup_enabled": is_startup_enabled(),
         "data_dir": str(DATA_DIR),
         "data_dir_cloud_synced": is_cloud_synced(DATA_DIR),

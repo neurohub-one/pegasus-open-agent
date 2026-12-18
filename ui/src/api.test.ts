@@ -32,6 +32,7 @@ describe('configDiff', () => {
   const base = {
     anthropic_api_key: '', gemini_api_key: '', groq_api_key: '', chat_provedor: 'auto', groq_chat_model: 'm1',
     conferente: 'auto', limite_mensal_usd: '10', auto_send_voice: false, startup_enabled: false,
+    maos_pastas: '', maos_tempo_limite: '',
   };
   it('não manda nada quando nada mudou', () => {
     expect(configDiff(cfg, base)).toEqual({});

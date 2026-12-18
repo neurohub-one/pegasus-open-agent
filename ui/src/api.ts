@@ -240,6 +240,9 @@ export interface PublicConfig {
   data_dir_cloud_synced: boolean;
   opencode_default_agent?: string;
   opencode_workdir?: string;
+  maos?: string;
+  maos_pastas?: string;
+  maos_tempo_limite?: number;
 }
 
 /** Campos que o POST /api/config aceita. Chave vazia ou mascarada = manter a atual. */
@@ -253,6 +256,92 @@ export interface ConfigUpdate {
   limite_mensal_usd?: string;
   auto_send_voice?: boolean;
   startup_enabled?: boolean;
+  maos_pastas?: string;
+  maos_tempo_limite?: string;
+}
+
+/** Fase 4: pedido da IA que só roda com aprovação (GET /api/maos/aprovacoes/<id>). */
+export type AprovacaoStatus = 'pendente' | 'executando' | 'executado' | 'falhou' | 'recusado' | 'expirado';
+export type AprovacaoTipo = 'escrever_arquivo' | 'editar_arquivo' | 'mover_arquivo' | 'rodar_comando';
+
+export interface Aprovacao {
+  id: string;
+  chat_id: string | null;
+  tipo: AprovacaoTipo;
+  resumo: string;
+  motivo: string;
+  status: AprovacaoStatus;
+  criado_em: number;
+  decidido_em: number | null;
+  payload: {
+    caminho?: string;
+    existia?: boolean;
+    conteudo_antigo?: string;
+    conteudo_novo?: string;
+    origem?: string;
+    destino?: string;
+    comando?: string;
+    pasta?: string;
+    shell?: string;
+    tempo_limite?: number;
+  };
+  resultado: {
+    ok?: boolean;
+    mensagem?: string;
+    saida?: string;
+    codigo_saida?: number | null;
+    estourou_tempo?: boolean;
+    duracao_ms?: number;
+  } | null;
+}
+
+/** Fase 4: ficha de um agente (GET /api/agentes). */
+export interface FichaAgente {
+  id: string;
+  nome: string;
+  onde: 'opencode' | 'pegasus';
+  papel: 'decide' | 'revisa' | 'executa' | 'busca' | 'resume';
+  classe_recomendada: 'forte' | 'barato' | 'qualquer';
+  classe_atual: 'forte' | 'barato' | 'desconhecido';
+  modelo?: string | null;
+  descricao?: string;
+  instrucoes?: string;
+  ferramentas: string[];
+  permissoes: string[];
+  ferramentas_arquivo?: Record<string, string>;
+  permissoes_arquivo?: Record<string, string>;
+  configurado: boolean;
+  alertas: string[];
+  desempenho?: { entregas: number; de_primeira: number; depois_de_devolver: number; paradas: number } | null;
+}
+
+export interface Especialista {
+  id: string;
+  nome: string;
+  base: string;
+  papel: FichaAgente['papel'];
+  modelo: string;
+  descricao: string;
+  instrucoes: string;
+  exportado: boolean;
+  classe_atual: FichaAgente['classe_atual'];
+  classe_recomendada: FichaAgente['classe_recomendada'];
+  alertas: string[];
+  desempenho?: FichaAgente['desempenho'];
+}
+
+export interface Fichas {
+  pegasus: FichaAgente[];
+  opencode: FichaAgente[];
+  especialistas: Especialista[];
+}
+
+export interface MaosStatus {
+  modo: string;
+  ativo: boolean;
+  ativo_na_conversa: boolean;
+  tempo_limite: number;
+  pastas: { nome: string; caminho: string }[];
 }
 
 export interface Custos {
@@ -325,7 +414,31 @@ export const api = {
   testProvider: (provider: ProviderName, api_key?: string) =>
     request<{ message: string }>('POST', '/api/config/test-provider', { provider, api_key: api_key || '' }),
   custos: () => request<Custos>('GET', '/api/custos'),
+
+  agentes: () => request<Fichas>('GET', '/api/agentes'),
+  salvarEspecialista: (body: { nome: string; base: string; papel?: string; modelo?: string; descricao?: string; instrucoes?: string }) =>
+    request<{ especialista: Especialista }>('POST', '/api/agentes/especialistas', body).then((d) => d.especialista),
+  apagarEspecialista: (id: string) => request<{ ok: boolean }>('DELETE', `/api/agentes/especialistas/${encodeURIComponent(id)}`),
+  exportarEspecialista: (id: string) =>
+    request<{ ok: boolean }>('POST', `/api/agentes/especialistas/${encodeURIComponent(id)}/exportar`, {}),
+
+  maosStatus: () => request<MaosStatus>('GET', '/api/maos'),
+  aprovacao: (id: string) =>
+    request<{ aprovacao: Aprovacao }>('GET', `/api/maos/aprovacoes/${encodeURIComponent(id)}`).then((d) => d.aprovacao),
+  aprovar: (id: string) =>
+    request<{ aprovacao: Aprovacao }>('POST', `/api/maos/aprovacoes/${encodeURIComponent(id)}/aprovar`, {}).then((d) => d.aprovacao),
+  recusar: (id: string) =>
+    request<{ aprovacao: Aprovacao }>('POST', `/api/maos/aprovacoes/${encodeURIComponent(id)}/recusar`, {}).then((d) => d.aprovacao),
 };
+
+/** Pastas permitidas: uma por linha na tela, separadas por ; no .env. */
+export function normalizarPastas(texto: string): string {
+  return texto
+    .split(/[;\n]/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .join(';');
+}
 
 /** Monta o corpo do POST /api/config só com o que mudou; chaves em branco ficam de fora (mantém as salvas). */
 export function configDiff(cfg: PublicConfig, form: Required<ConfigUpdate>): ConfigUpdate {
@@ -340,6 +453,10 @@ export function configDiff(cfg: PublicConfig, form: Required<ConfigUpdate>): Con
   if (form.limite_mensal_usd.trim() !== String(cfg.limite_mensal_usd)) out.limite_mensal_usd = form.limite_mensal_usd.trim();
   if (form.auto_send_voice !== cfg.auto_send_voice) out.auto_send_voice = form.auto_send_voice;
   if (form.startup_enabled !== cfg.startup_enabled) out.startup_enabled = form.startup_enabled;
+  const pastas = normalizarPastas(form.maos_pastas ?? '');
+  if (form.maos_pastas !== undefined && pastas !== normalizarPastas(cfg.maos_pastas || '')) out.maos_pastas = pastas;
+  const tempo = (form.maos_tempo_limite ?? '').trim();
+  if (tempo && tempo !== String(cfg.maos_tempo_limite ?? '')) out.maos_tempo_limite = tempo;
   return out;
 }
 

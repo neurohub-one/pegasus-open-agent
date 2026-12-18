@@ -60,6 +60,21 @@ CREATE TABLE IF NOT EXISTS project_files (
     created_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_project_files ON project_files(project_id, created_at);
+-- Fase 4: pedidos da IA que só rodam com aprovação (regras em maos/aprovacoes.py)
+CREATE TABLE IF NOT EXISTS maos_aprovacoes (
+    id TEXT PRIMARY KEY,
+    chat_id TEXT,
+    tipo TEXT,
+    resumo TEXT,
+    motivo TEXT,
+    payload_json TEXT,
+    status TEXT,
+    resultado_json TEXT,
+    entregue INTEGER DEFAULT 0,
+    criado_em INTEGER,
+    decidido_em INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_maos_aprovacoes_chat ON maos_aprovacoes(chat_id, criado_em);
 """
 
 
@@ -95,6 +110,12 @@ RUN_MIGRATIONS = (
     ("summary_path", "TEXT"),
     ("chat_id", "TEXT"),
     ("reply_msg_id", "TEXT"),
+    # Fase 4: ciclo de verificação (verificacao.py)
+    ("workdir", "TEXT"),
+    ("verificar", "INTEGER DEFAULT 0"),
+    ("tentativa", "INTEGER DEFAULT 0"),
+    ("origem_run_id", "TEXT"),
+    ("verificacao_json", "TEXT"),
 )
 MESSAGE_MIGRATIONS = (
     ("meta_json", "TEXT"),  # Fase 1: provedor, raciocínio, fontes citadas, uso de tokens
@@ -303,7 +324,8 @@ def get_messages(chat_id: str, limit=None) -> list:
 # ---------------------------------------------------------------- opencode_runs
 
 RUN_FIELDS = ("id", "title", "agent", "spec_path", "session_id", "status", "started_at",
-              "finished_at", "exit_code", "output_tail", "summary_path", "chat_id", "reply_msg_id")
+              "finished_at", "exit_code", "output_tail", "summary_path", "chat_id", "reply_msg_id",
+              "workdir", "verificar", "tentativa", "origem_run_id", "verificacao_json")
 
 
 def create_opencode_run(run_data: dict) -> str:

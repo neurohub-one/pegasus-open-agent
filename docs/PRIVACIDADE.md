@@ -83,3 +83,13 @@ A voz continua indo para o Groq Whisper (ponto 2 acima).
   repositório (docs/PESQUISA.md).
 - O cache de buscas e páginas fica em `PEGASUS_DATA_DIR/pesquisa_cache.db` (só conteúdo público).
 - Testes em `tests/test_pesquisa_base.py` e `tests/test_pesquisa_hyper.py`.
+
+## Mãos no computador (Fase 4, `maos/`)
+- A IA só enxerga as pastas de `MAOS_PASTAS`, pelo apelido: o caminho completo (com o nome do usuário do
+  Windows) nunca vai para o modelo.
+- Conteúdo de arquivo e saída de comando são nível **forte**: as ferramentas só entram na conversa com Claude
+  ou Gemini na frente, e a conversa com elas não cai para o Groq.
+- `.env`, chaves, `.ssh`, `.aws` e o `pegasus.db` nunca são lidos pela IA, mesmo dentro de uma pasta permitida.
+  Chaves que aparecerem num arquivo ou na saída de um comando saem mascaradas (`config.redact`).
+- Comandos aprovados rodam sem as chaves de API no ambiente.
+- O registro (`PEGASUS_DATA_DIR/maos/registro.jsonl`) é nível **local**. Regras completas em [MAOS.md](MAOS.md).

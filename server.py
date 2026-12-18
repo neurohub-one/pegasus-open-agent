@@ -26,6 +26,7 @@ from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response, StreamingResponse
 
+import agentes
 import brain
 import chat_store
 import config
@@ -34,6 +35,10 @@ import indice
 import projetos
 import providers
 import vault
+from maos import aprovacoes as maos_aprovacoes
+from maos import ferramentas as maos_ferramentas  # noqa: F401  (registra quem executa cada pedido)
+from maos import permissoes as maos_permissoes
+from maos import registro as maos_registro
 from providers.base import ProviderError
 
 try:
@@ -303,7 +308,8 @@ def _post_config(body: dict) -> Response:
     updates = {k: body[k] for k in ("groq_api_key", "groq_chat_model", "auto_send_voice",
                                      "opencode_default_agent", "opencode_workdir",
                                      "anthropic_api_key", "gemini_api_key", "chat_provedor",
-                                     "groq_reserva_conversa", "limite_mensal_usd", "conferente") if k in body}
+                                     "groq_reserva_conversa", "limite_mensal_usd", "conferente",
+                                     "maos", "maos_pastas", "maos_tempo_limite") if k in body}
     cfg = config.save_config(updates)
     if body.get("startup_enabled") is not None:
         wanted = bool(body.get("startup_enabled"))
@@ -657,6 +663,92 @@ def create_app() -> FastAPI:
         body = await _oc_json(request)
         return _oc_result(await call(opencode_bridge.save_summary, config.load_config(),
                                      str(body.get("run_id") or "")), 200)
+
+    # ---- Fase 4: mãos no computador (aprovações e registro)
+    APR_ID = re.compile(r"apr_[a-f0-9]{12}")
+
+    def _apr_id(aid: str) -> str:
+        if not APR_ID.fullmatch(aid):
+            raise HttpError(404, "Pedido não encontrado.")
+        return aid
+
+    def _apr(fn, *args) -> Response:
+        try:
+            a = fn(*args)
+        except maos_aprovacoes.AprovacaoErro as e:
+            raise HttpError(e.status, e.message)
+        if a is None:
+            raise HttpError(404, "Pedido não encontrado.")
+        return json_response(200, {"ok": True, "aprovacao": maos_aprovacoes.publico(a)})
+
+    @r.get("/api/maos")
+    async def maos_status():
+        cfg = config.load_config()
+        lista = await call(maos_permissoes.raizes, cfg)
+        return json_response(200, {"ok": True, "modo": cfg["maos"], "ativo": bool(lista),
+                                   "ativo_na_conversa": await call(brain.maos_ativas_para, cfg),
+                                   "tempo_limite": cfg["maos_tempo_limite"],
+                                   "pastas": [{"nome": x.nome, "caminho": str(x.caminho)} for x in lista]})
+
+    @r.get("/api/maos/aprovacoes")
+    async def maos_lista(request: Request):
+        q = _query(request)
+        status = q.get("status") or None
+        if status and status not in maos_aprovacoes.STATUS:
+            raise HttpError(400, "Status inválido.")
+        chat = q.get("chat_id") or None
+        if chat:
+            _chat_id(chat)
+        itens = await call(maos_aprovacoes.listar, chat, status)
+        return json_response(200, {"ok": True, "aprovacoes": [maos_aprovacoes.publico(a) for a in itens]})
+
+    @r.get("/api/maos/aprovacoes/{aid}")
+    async def maos_obter(aid: str):
+        return await call(_apr, maos_aprovacoes.obter, _apr_id(aid))
+
+    @r.post("/api/maos/aprovacoes/{aid}/aprovar")
+    async def maos_aprovar(aid: str, request: Request):
+        await json_body(request)
+        return await call(_apr, maos_aprovacoes.aprovar, config.load_config(), _apr_id(aid))
+
+    @r.post("/api/maos/aprovacoes/{aid}/recusar")
+    async def maos_recusar(aid: str, request: Request):
+        await json_body(request)
+        return await call(_apr, maos_aprovacoes.recusar, _apr_id(aid))
+
+    @r.get("/api/maos/registro")
+    async def maos_registro_rota(request: Request):
+        try:
+            limite = int(_query(request).get("limite") or 100)
+        except ValueError:
+            raise HttpError(400, "Limite inválido.")
+        return json_response(200, {"ok": True, "registro": await call(maos_registro.ultimos, limite)})
+
+    # ---- Fase 4: curadoria dos agentes (fichas e especialistas salvos)
+    def _esp_id(aid: str) -> str:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9\-]{0,39}", aid):
+            raise HttpError(404, "Especialista não encontrado.")
+        return aid
+
+    @r.get("/api/agentes")
+    async def agentes_fichas():
+        return json_response(200, await call(agentes.fichas, config.load_config()))
+
+    @r.post("/api/agentes/especialistas")
+    async def agentes_salvar(request: Request):
+        body = await json_body(request)
+        return json_response(201, {"ok": True, "especialista": await call(agentes.salvar_especialista, body)})
+
+    @r.delete("/api/agentes/especialistas/{aid}")
+    async def agentes_apagar(aid: str):
+        if not await call(agentes.apagar_especialista, _esp_id(aid)):
+            raise HttpError(404, "Especialista não encontrado.")
+        return json_response(200, {"ok": True})
+
+    @r.post("/api/agentes/especialistas/{aid}/exportar")
+    async def agentes_exportar(aid: str, request: Request):
+        await json_body(request)
+        return json_response(200, await call(agentes.exportar_para_opencode, config.load_config(), _esp_id(aid)))
 
     # ---- resto: 404 na API, estáticos no GET, 405 nos demais métodos
     @r.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],

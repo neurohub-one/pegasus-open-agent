@@ -33,6 +33,12 @@ pagos até o mês virar. O Gemini só entra nessa conta se você preencher `GEMI
 `GEMINI_PRECO_SAIDA_USD`; com preço 0 (padrão, cota gratuita) ele não é somado nem bloqueado. O botão "Pensar mais" pede raciocínio longo para uma mensagem; perguntas de decisão e o
 modo Avaliar já usam raciocínio longo sozinhos.
 
+## Mãos no computador
+Em ⚙️ Configurações > Mãos no computador, liste as pastas que a IA pode ver. Dentro delas ela lê e busca
+livremente; criar, editar, mover arquivos e rodar comandos sempre aparecem num card para você aprovar, um por um.
+Comandos perigosos são bloqueados. SPECs do OpenCode passam por conferência automática dos critérios de aceite.
+Detalhes em [docs/MAOS.md](docs/MAOS.md).
+
 ## Onde ficam os dados
 O banco de conversas e os logs ficam em `PEGASUS_DATA_DIR`, por padrão `%LOCALAPPDATA%\Pegasus`,
 fora do OneDrive (o OneDrive trava o SQLite ao sincronizar). Na primeira vez, o Pegasus copia o banco
