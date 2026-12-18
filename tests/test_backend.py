@@ -12,7 +12,10 @@ from pathlib import Path
 TMP = Path(tempfile.mkdtemp(prefix="pegasus_test_"))
 os.environ["PEGASUS_DATA_DIR"] = str(TMP / "data")
 os.environ["PEGASUS_ENV_PATH"] = str(TMP / ".env")
-sys.path.insert(0, sys.argv.pop(1) if len(sys.argv) > 1 else str(Path(__file__).resolve().parent.parent))
+# Rodando o arquivo direto, o 1º argumento pode apontar outra instalação. Em `unittest discover` o
+# sys.argv é do unittest (`discover`, `-s`...), então nunca é lido aqui.
+sys.path.insert(0, sys.argv.pop(1) if __name__ == "__main__" and len(sys.argv) > 1
+                else str(Path(__file__).resolve().parent.parent))
 
 import config  # noqa: E402
 import groq_client  # noqa: E402

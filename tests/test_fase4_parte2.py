@@ -226,5 +226,40 @@ class TestAutoedicao(Base):
         self.assertFalse({n for n in nomes if "aplicar" in n or "testar" in n or "reverter" in n})
 
 
+# Cada arquivo de teste é importado sozinho, como se fosse o primeiro, no mesmo jeito que a autoedição
+# roda a suíte: `python -I` (sem a pasta atual nem PYTHONPATH no sys.path) e com o sys.argv do unittest.
+_IMPORTA_ISOLADO = r"""
+import importlib, os, sys
+raiz = os.path.normcase(os.path.abspath(sys.argv[1]))
+base = list(sys.path)
+falhas = []
+for nome in sys.argv[2:]:
+    for m in [m for m, mod in list(sys.modules.items())
+              if os.path.normcase(getattr(mod, "__file__", None) or "").startswith(raiz)]:
+        del sys.modules[m]
+    sys.path[:] = [os.path.join(raiz, "tests")] + base
+    sys.argv[:] = ["python -m unittest", "discover", "-s", "tests"]
+    try:
+        importlib.import_module(nome)
+    except Exception as e:
+        falhas.append(f"{nome}: {type(e).__name__}: {e}")
+print("\n".join(falhas))
+sys.exit(1 if falhas else 0)
+"""
+
+
+class TestSuiteComoNaAutoedicao(unittest.TestCase):
+    def test_todo_arquivo_de_teste_importa_em_modo_isolado(self):
+        raiz = Path(__file__).resolve().parent.parent
+        nomes = sorted(p.stem for p in (raiz / "tests").glob("test_*.py"))
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PEGASUS_")}
+            env.update(PEGASUS_DATA_DIR=str(Path(tmp) / "data"), PEGASUS_ENV_PATH=str(Path(tmp) / ".env"),
+                       PYTHONIOENCODING="utf-8")
+            r = subprocess.run([sys.executable, "-I", "-c", _IMPORTA_ISOLADO, str(raiz), *nomes], cwd=tmp,
+                               env=env, capture_output=True, text=True, encoding="utf-8", timeout=180)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
