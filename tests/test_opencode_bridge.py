@@ -46,6 +46,16 @@ if not any(f.endswith("-spec.md") for f in files):
     agent = args[args.index("--agent") + 1]
     db = sqlite3.connect(os.environ["FAKE_OC_DB"])
     now = int(time.time() * 1000)
+    if os.environ.get("FAKE_OC_SUSPEND"):
+        # OpenCode desconectado: cria a sessão, suspende logo em seguida e o CLI fica parado para sempre
+        sid = "ses_susp_" + uuid.uuid4().hex[:8]
+        db.execute("INSERT INTO session_v2 (id, title, agent, model, directory, time_created, time_updated, time_busy, "
+                   "time_suspended, tokens_input, tokens_output, tokens_reasoning, cost) "
+                   "VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, 0, 0, 0, 0)",
+                   (sid, args[args.index("--title") + 1], agent, os.getcwd(), now, now, now, now + 1))
+        db.commit()
+        time.sleep(120)
+        sys.exit(0)
     if "--session" in args:
         sid = args[args.index("--session") + 1]
         db.execute("UPDATE session_v2 SET time_busy = ?, time_updated = ? WHERE id = ?", (now, now, sid))
@@ -347,6 +357,50 @@ class TestBridge(unittest.TestCase):
         finally:
             httpd.shutdown()
             httpd.server_close()
+
+    def test_7_stalled_session_is_stopped(self):
+        # Sessão suspensa sem resposta (OpenCode sem conta/modelo): o Pegasus encerra o CLI e grava o aviso.
+        conn = sqlite3.connect(DB)
+        conn.execute("ALTER TABLE session_v2 ADD COLUMN time_suspended INTEGER")
+        conn.commit()
+        conn.close()
+        os.environ["FAKE_OC_SUSPEND"] = "1"
+        os.environ["FAKE_OC_ARGS"] = str(TMP / "stall_args.jsonl")
+        old_grace = ob.SUSPENDED_GRACE_MS
+        ob.SUSPENDED_GRACE_MS = 300
+        try:
+            d = ob.chat_turn(self.cfg, {"message": "Pesquise algo"})
+            chat_id = d["chat"]["id"]
+            started = time.time()
+            live = None
+            while time.time() - started < 20:
+                live = ob.get_chat_live(self.cfg, chat_id)
+                if live["status"] != "working" and live["reply_saved"]:
+                    break
+                time.sleep(0.3)
+            self.assertEqual(live["status"], "error", live)
+            self.assertTrue(live["reply_saved"], live)
+            self.assertLess(time.time() - started, 20)
+            msgs = chat_store.get_messages(chat_id)
+            self.assertEqual([m["role"] for m in msgs], ["user", "assistant"])
+            self.assertIn("suspendeu a sessão", msgs[1]["content"])
+            self.assertIn("OpenCode Desktop", msgs[1]["content"])
+            run = chat_store.get_opencode_run(live["run_id"])
+            self.assertEqual(run["status"], "error")
+            self.assertFalse(ob._is_process_alive(live["run_id"]))
+        finally:
+            ob.SUSPENDED_GRACE_MS = old_grace
+            os.environ.pop("FAKE_OC_SUSPEND", None)
+
+    def test_8_session_state_suspended(self):
+        now = 1_000_000
+        s = {"time_busy": now - 100, "time_suspended": now - 99, "time_idle": None}
+        self.assertEqual(ob.session_state(s, now), "working")  # dentro do prazo: pode voltar
+        self.assertEqual(ob.session_state(s, now + ob.SUSPENDED_GRACE_MS), "error")
+        resumed = dict(s, time_busy=now - 10)  # voltou a trabalhar depois de suspensa
+        self.assertEqual(ob.session_state(resumed, now + ob.SUSPENDED_GRACE_MS), "working")
+        finished = dict(s, time_idle=now - 5, idle_outcome="succeeded")
+        self.assertEqual(ob.session_state(finished, now + ob.SUSPENDED_GRACE_MS), "done")
 
 
 if __name__ == "__main__":

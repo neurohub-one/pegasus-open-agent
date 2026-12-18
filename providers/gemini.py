@@ -18,6 +18,10 @@ log = logging.getLogger("pegasus.gemini")
 NAME = "gemini"
 NIVEL = NIVEL_FORTE
 TIMEOUT_MS = 120_000
+# Conversa normal: se o Gemini não manda nada em 30 s (fila, limite de uso), desiste e deixa a cadeia de
+# provedores tentar o próximo, em vez de deixar a pessoa olhando "Pensando…" por 2 minutos.
+# O raciocínio longo pode ficar calado mais tempo antes do primeiro trecho.
+TIMEOUT_CURTO_MS = 30_000
 
 
 def is_configured(cfg: dict) -> bool:
@@ -42,9 +46,9 @@ def _sdk():
     return genai, types, errors
 
 
-def _client(key: str):
+def _client(key: str, timeout_ms: int = TIMEOUT_MS):
     genai, types, _ = _sdk()
-    return genai.Client(api_key=key, http_options=types.HttpOptions(timeout=TIMEOUT_MS))
+    return genai.Client(api_key=key, http_options=types.HttpOptions(timeout=timeout_ms))
 
 
 def _to_contents(messages: list, types) -> list:
@@ -143,7 +147,7 @@ def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: flo
     key = _require_key(cfg)
     model = model or cfg.get("gemini_modelo") or "gemini-3.8-flash"
     _, types, _ = _sdk()
-    client = _client(key)
+    client = _client(key, TIMEOUT_MS if reasoning == "longo" else TIMEOUT_CURTO_MS)
     contents = _to_contents(messages, types)
     conf = _config(system, tools, temperature, reasoning, types)
     t0 = time.perf_counter()

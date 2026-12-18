@@ -44,8 +44,15 @@ MAX_CHAT_CHARS = 20_000
 MAX_CHAT_FILES = 8
 CHAT_TITLE_CHARS = 54
 PARTIAL_TEXT_CHARS = 1500
+# Quando o provedor do modelo não responde, o OpenCode suspende a sessão e o CLI fica tentando de novo por
+# muito tempo (ou para sempre). Passado este prazo sem a sessão voltar, o Pegasus encerra a execução e avisa.
+SUSPENDED_GRACE_MS = 120_000
+SUSPENDED_MESSAGE = ("O OpenCode suspendeu a sessão sem conseguir resposta do modelo. Costuma ser o provedor do "
+                     "modelo fora do ar ou sem acesso (conta desconectada, chave ou limite). Abra o OpenCode "
+                     "Desktop, confira o modelo e a conta do provedor e mande a mensagem de novo.")
 
 _procs: dict = {}  # run_id -> Popen (None = thread disparada, processo ainda subindo)
+_stop_reasons: dict = {}  # run_id -> motivo, quando o Pegasus encerra o CLI parado
 _procs_lock = threading.Lock()
 _finalize_lock = threading.Lock()
 
@@ -367,10 +374,13 @@ def _run_worker(cfg: dict, run_id: str, cmd: list, workdir: Path) -> None:
         with _procs_lock:
             _procs.pop(run_id, None)
 
+    reason = _stop_reasons.pop(run_id, None)
+    if reason:
+        push(("\n" if tail else "") + reason)
     _try_correlate(cfg, run_id)
     chat_store.update_opencode_run(
         run_id,
-        status="done" if code == 0 else "error",
+        status="done" if code == 0 and not reason else "error",
         exit_code=code,
         finished_at=_now_ms(),
         output_tail="".join(tail),
@@ -392,6 +402,30 @@ def _is_process_alive(run_id: str) -> bool:
             return False
         proc = _procs[run_id]
     return proc is None or proc.poll() is None
+
+
+def _stop_run(run_id: str, reason: str) -> bool:
+    """Encerra o CLI de uma execução parada; o worker grava o motivo como erro e finaliza o chat."""
+    with _procs_lock:
+        proc = _procs.get(run_id)
+        if proc is None or proc.poll() is not None or run_id in _stop_reasons:
+            return False
+        _stop_reasons[run_id] = reason
+    log.warning("OpenCode parado, encerrando o CLI (run=%s): %s", run_id, reason)
+    try:
+        if config.IS_WINDOWS:  # derruba a árvore: um .cmd/.exe pode ter filhos segurando a saída
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=10,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+        if proc.poll() is None:
+            proc.kill()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return True
+
+
+def _stop_if_stalled(run: dict, live) -> None:
+    if live and live.get("stalled") and _is_process_alive(run["id"]):
+        _stop_run(run["id"], SUSPENDED_MESSAGE)
 
 
 # ======================================================================== leitura read-only do opencode.db
@@ -432,7 +466,25 @@ def _int(value):
         return None
 
 
-def session_state(s: dict) -> str:
+def _suspended_at(s: dict):
+    """Momento em que o OpenCode suspendeu a sessão, se ela segue suspensa (sem voltar a trabalhar nem terminar)."""
+    sus = _int(s.get("time_suspended"))
+    if sus is None:
+        return None
+    busy, idle = _int(s.get("time_busy")), _int(s.get("time_idle"))
+    if (busy is not None and busy > sus) or (idle is not None and idle >= sus):
+        return None
+    return sus
+
+
+def is_stalled(s: dict, now=None) -> bool:
+    sus = _suspended_at(s)
+    return sus is not None and ((now or _now_ms()) - sus) >= SUSPENDED_GRACE_MS
+
+
+def session_state(s: dict, now=None) -> str:
+    if _suspended_at(s) is not None:
+        return "error" if is_stalled(s, now) else "working"
     busy, idle = _int(s.get("time_busy")), _int(s.get("time_idle"))
     outcome = s.get("idle_outcome")
     if busy is not None and (idle is None or busy > idle):
@@ -590,7 +642,10 @@ def _build_live(conn, root_id: str) -> dict:
         if msg and e["session_id"] not in error_msgs:
             error_msgs[e["session_id"]] = msg
 
-    states = {s["id"]: session_state(s) for s in sessions}
+    states = {s["id"]: session_state(s, now) for s in sessions}
+    stalled = [s["id"] for s in sessions if is_stalled(s, now)]
+    for sid in stalled:
+        error_msgs.setdefault(sid, SUSPENDED_MESSAGE)
     for sid, msg in error_msgs.items():
         if states.get(sid) == "done":
             states[sid] = "error"
@@ -634,6 +689,14 @@ def _build_live(conn, root_id: str) -> dict:
                 mins = int((now - busy) / 60000)
                 alerts.append({"level": "warn", "message":
                                f"{s.get('agent') or 'Sessão'} em working há {mins} min: possível fila 503 ou travamento do provedor."})
+    for s in sessions:
+        sus = _suspended_at(s)
+        if sus is not None and s["id"] not in stalled:
+            secs = int(max(0, now - sus) / 1000)
+            alerts.append({"level": "warn", "message":
+                           f"{s.get('agent') or 'Sessão'}: o modelo do OpenCode não respondeu e ele está tentando "
+                           f"de novo (há {secs} s). Se não voltar em {SUSPENDED_GRACE_MS // 60000} min, "
+                           "o Pegasus encerra e avisa."})
     for sid, msg in error_msgs.items():
         alerts.append({"level": "error", "message": f"{by_id.get(sid, {}).get('agent') or 'Sessão'}: {msg}"})
     children = len(sessions) - 1
@@ -651,6 +714,7 @@ def _build_live(conn, root_id: str) -> dict:
         "session_id": root["id"],
         "title": root.get("title") or "",
         "status": root_state,
+        "stalled": root["id"] in stalled,
         "started_at": _int(root.get("time_created")),
         "updated_at": max((_int(s.get("time_updated")) or 0) for s in sessions) or None,
         "agents": agents,
@@ -725,6 +789,7 @@ def get_status(cfg: dict, run_id=None) -> dict:
                     target["session_id"] = row["id"]
             if target and target.get("session_id"):
                 live = _build_live(conn, target["session_id"])
+                _stop_if_stalled(target, live)
             elif not target:
                 latest = _rows(conn, "SELECT id FROM session_v2 WHERE parent_id IS NULL "
                                      "ORDER BY time_updated DESC LIMIT 1")
@@ -926,7 +991,10 @@ def finalize_chat_run(cfg: dict, run_id: str):
         if not text:
             text = "_O OpenCode terminou sem texto de resposta._"
         code = run.get("exit_code")
-        if run.get("status") == "error" or code not in (None, 0):
+        if SUSPENDED_MESSAGE in text:
+            detail = text.replace(SUSPENDED_MESSAGE, "").strip()
+            text = f"> {SUSPENDED_MESSAGE}" + (f"\n\nÚltimas linhas do OpenCode:\n\n{detail}" if detail else "")
+        elif run.get("status") == "error" or code not in (None, 0):
             text = f"> O OpenCode encerrou com erro (código {code if code is not None else 'n/d'}).\n\n{text}"
         msg = chat_store.add_message(chat["id"], "assistant", config.redact(text), mode="opencode",
                                      model=f"opencode/{run.get('agent') or CHAT_DEFAULT_AGENT}")
@@ -1046,7 +1114,15 @@ def get_chat_live(cfg: dict, chat_id: str) -> dict:
                     run["session_id"] = session_id
             if session_id:
                 live = _build_live(conn, session_id)
+                _stop_if_stalled(run, live)
                 partial = _turn_reply_text(conn, session_id, _int(run.get("started_at")) or 0)
+                tail = run.get("output_tail") or ""
+                if not alive and live and live.get("stalled") and not run.get("reply_msg_id") \
+                        and SUSPENDED_MESSAGE not in tail:
+                    # CLI de outra execução do servidor (já sem processo aqui): grava o motivo para o chat
+                    tail = (tail.rstrip() + "\n" if tail.strip() else "") + SUSPENDED_MESSAGE
+                    chat_store.update_opencode_run(run["id"], output_tail=tail)
+                    run["output_tail"] = tail
                 if not alive:
                     _refresh_run(conn, run, _turn_state(conn, run, session_id))
         except sqlite3.Error as e:
