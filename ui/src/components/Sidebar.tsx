@@ -1,9 +1,14 @@
 import { useState } from 'react';
-import { OC_ACTIVE, type Chat, type VaultFolder } from '../api';
+import { OC_ACTIVE, type Chat, type Project, type VaultFolder } from '../api';
+import { chatsByProject } from '../projects';
 import { THEMES, type Theme } from '../theme';
 
 interface Props {
   chats: Chat[];
+  projects: Project[];
+  activeProjectId: string | null;
+  onOpenProject: (id: string) => void;
+  onNewProject: () => void;
   folders: VaultFolder[];
   activeChatId: string | null;
   activeNote: string | null;
@@ -15,6 +20,7 @@ interface Props {
   onPin: (id: string, pinned: boolean) => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
+  onMove: (id: string, projectId: string | null) => void;
   onNew: () => void;
   ocAvailable: boolean;
   onNewOc: () => void;
@@ -39,8 +45,13 @@ export function Sidebar(p: Props) {
   const term = p.search.trim().toLowerCase();
   const chats = term ? p.chats.filter((c) => (c.title || '').toLowerCase().includes(term)) : p.chats;
   const pinned = chats.filter((c) => c.pinned);
-  const projects = chats.filter((c) => !c.pinned && c.kind === 'opencode');
-  const rest = chats.filter((c) => !c.pinned && c.kind !== 'opencode');
+  const ocProjects = chats.filter((c) => !c.pinned && c.kind === 'opencode');
+  const knownProjects = new Set(p.projects.map((x) => x.id));
+  const rest = chats.filter((c) => !c.pinned && c.kind !== 'opencode' && !(c.project_id && knownProjects.has(c.project_id)));
+  const byProject = chatsByProject(chats);
+  const shownProjects = term
+    ? p.projects.filter((x) => x.name.toLowerCase().includes(term) || byProject.has(x.id))
+    : p.projects;
   const list = (items: Chat[]) => (
     <ul className="chat-list">
       {items.map((c) => (
@@ -95,6 +106,21 @@ export function Sidebar(p: Props) {
               <button type="button" className="mini-btn" onClick={() => { setRenaming({ id: c.id, title: c.title }); closeMenu(); }}>
                 Renomear
               </button>
+              {c.kind !== 'opencode' && p.projects.length > 0 && (
+                <select
+                  className="mini-select"
+                  aria-label="Mover para projeto"
+                  value={c.project_id && knownProjects.has(c.project_id) ? c.project_id : ''}
+                  onChange={(e) => { p.onMove(c.id, e.target.value || null); closeMenu(); }}
+                >
+                  <option value="">Sem projeto</option>
+                  {p.projects.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               {confirmDel === c.id ? (
                 <button type="button" className="mini-btn danger" onClick={() => { p.onDelete(c.id); closeMenu(); }}>
                   Confirmar exclusão
@@ -135,7 +161,45 @@ export function Sidebar(p: Props) {
             {list(pinned)}
           </section>
         )}
-        {(projects.length > 0 || p.ocAvailable) && (
+        <section aria-label="Projetos">
+          <div className="sb-title-row">
+            <h2 className="sb-title">Projetos</h2>
+            <button type="button" className="mini-btn" onClick={p.onNewProject} title="Projeto com instruções, arquivos e notas fixas">
+              + Novo
+            </button>
+          </div>
+          {shownProjects.map((x) => {
+            const its = byProject.get(x.id) || [];
+            const isOpen = open[`proj:${x.id}`] || (!!term && its.length > 0) || its.some((c) => c.id === p.activeChatId);
+            return (
+              <div key={x.id} className="folder">
+                <div className="folder-row">
+                  <button
+                    type="button"
+                    className="icon-btn xs"
+                    aria-expanded={isOpen}
+                    aria-label={(isOpen ? 'Recolher ' : 'Abrir ') + x.name}
+                    onClick={() => setOpen((o) => ({ ...o, [`proj:${x.id}`]: !isOpen }))}
+                  >
+                    {isOpen ? '▾' : '▸'}
+                  </button>
+                  <button
+                    type="button"
+                    className={'chat-item folder-btn' + (x.id === p.activeProjectId ? ' active' : '')}
+                    onClick={() => p.onOpenProject(x.id)}
+                    title={x.name}
+                  >
+                    <span>{x.name}</span>
+                    <small>{its.length}</small>
+                  </button>
+                </div>
+                {isOpen && (its.length ? <div className="nested">{list(its)}</div> : <p className="sb-empty nested">Sem conversas ainda.</p>)}
+              </div>
+            );
+          })}
+          {shownProjects.length === 0 && <p className="sb-empty">{term ? 'Nenhum projeto encontrado.' : 'Nenhum projeto ainda.'}</p>}
+        </section>
+        {(ocProjects.length > 0 || p.ocAvailable) && (
           <section aria-label="Projetos OpenCode">
             <div className="sb-title-row">
               <h2 className="sb-title">Projetos OpenCode</h2>
@@ -155,7 +219,7 @@ export function Sidebar(p: Props) {
                 <span>◎ Painel dos agentes</span>
               </button>
             )}
-            {projects.length > 0 ? list(projects) : <p className="sb-empty">Nenhum projeto ainda.</p>}
+            {ocProjects.length > 0 ? list(ocProjects) : <p className="sb-empty">Nenhum projeto ainda.</p>}
           </section>
         )}
         <section aria-label="Conversas">

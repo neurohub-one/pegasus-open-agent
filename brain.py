@@ -14,6 +14,7 @@ import assets
 import chat_store
 import conferente
 import contexto
+import projetos
 import providers
 import roteador
 import vault
@@ -709,8 +710,12 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     if chat_id and not chat:
         raise LookupError("Conversa não encontrada.")
     history = chat_store.get_messages(chat_id, limit=HISTORY_MESSAGES) if chat else []
+    project_id = chat.get("project_id") if chat else (payload.get("project_id") or None)
+    projeto = projetos.get_project(project_id, with_content=True) if project_id else None
+    if project_id and not projeto and not chat:
+        raise LookupError("Projeto não encontrado.")
 
-    ctx = contexto.montar(cfg, message, mode, pinned)
+    ctx = contexto.montar(cfg, message, mode, pinned, projeto=projeto)
     pesquisa_ativa = pesquisa_ativa_para(cfg)
     tools = TOOLS + [PESQUISA_TOOL] if pesquisa_ativa else TOOLS
     system, convo = build_prompt(history, message, mode, ctx.texto, pesquisa=pesquisa_ativa,
@@ -798,7 +803,7 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     title_seed = re.sub(r"\s+", " ", message)
     auto_title = title_seed[:48] + ("..." if len(title_seed) > 48 else "")
     if not chat:
-        chat = chat_store.create_chat(auto_title)
+        chat = chat_store.create_chat(auto_title, project_id=projeto["id"] if projeto else None)
     elif chat["title"] in ("", "Nova conversa") and not history:
         chat_store.rename_chat(chat["id"], auto_title)
         chat["title"] = auto_title

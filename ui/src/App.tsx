@@ -10,6 +10,7 @@ import {
   type Mode,
   type OcAgent,
   type OcLive,
+  type Project,
   type VaultFolder,
 } from './api';
 import { Composer } from './components/Composer';
@@ -17,6 +18,7 @@ import { MessageView } from './components/MessageView';
 import { NoteView, type NoteTarget } from './components/NoteView';
 import { OcLiveView } from './components/OcLiveView';
 import { OcPanelView } from './components/OcPanelView';
+import { ProjectView } from './components/ProjectView';
 import { SettingsView } from './components/SettingsView';
 import { Sidebar } from './components/Sidebar';
 import { SpecView, type SpecSource } from './components/SpecView';
@@ -39,7 +41,8 @@ type View =
   | { kind: 'settings' }
   | NoteTarget
   | ({ kind: 'spec' } & SpecSource)
-  | { kind: 'oc-panel'; runId: string | null };
+  | { kind: 'oc-panel'; runId: string | null }
+  | { kind: 'project'; id: string | null };
 
 export function App() {
   const [chats, setChats] = useState<Chat[]>([]);
@@ -55,6 +58,8 @@ export function App() {
   const [view, setView] = useState<View>({ kind: 'chat' });
   const [folders, setFolders] = useState<VaultFolder[]>([]);
   const [search, setSearch] = useState('');
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [draftProjectId, setDraftProjectId] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   // OpenCode: null = módulo não instalado (501) ou ainda carregando
   const [ocAgents, setOcAgents] = useState<OcAgent[] | null>(null);
@@ -85,6 +90,14 @@ export function App() {
     return () => clearTimeout(t);
   }, [search, refreshVault]);
 
+  const refreshProjects = useCallback(async () => {
+    try {
+      setProjects(await api.listProjects());
+    } catch {
+      // sem projetos: a seção fica vazia e o resto segue funcionando
+    }
+  }, []);
+
   const refreshChats = useCallback(async () => {
     try {
       setChats(await api.listChats());
@@ -98,12 +111,13 @@ export function App() {
 
   useEffect(() => {
     void refreshChats();
+    void refreshProjects();
     api.getConfig().then((c) => setAutoSendVoice(c.auto_send_voice)).catch(() => undefined);
     api
       .ocAgents()
       .then((d) => setOcAgents(d.agents?.length ? d.agents : null))
       .catch(() => setOcAgents(null));
-  }, [refreshChats]);
+  }, [refreshChats, refreshProjects]);
 
   // Enquanto o OpenCode responde, consulta o estado ao vivo; ao terminar, recarrega a conversa.
   useEffect(() => {
@@ -153,6 +167,7 @@ export function App() {
     setActiveId(id);
     setError('');
     const chat = chats.find((c) => c.id === id);
+    setDraftProjectId(null);
     setOcMode(chat?.kind === 'opencode');
     setOcLive(null);
     setOcWaiting(chat?.kind === 'opencode' && OC_ACTIVE.includes(chat.oc_status || ''));
@@ -165,9 +180,10 @@ export function App() {
     }
   };
 
-  const newChat = (opencode = false) => {
+  const newChat = (opencode = false, projectId: string | null = null) => {
     if (busy) return;
     setView({ kind: 'chat' });
+    setDraftProjectId(projectId);
     setActiveId(null);
     setMessages([]);
     setError('');
@@ -224,7 +240,7 @@ export function App() {
       setMessages((m) => m.map((x) => (x.id === DRAFT_ID ? fn(x) : x)));
     try {
       const done = await streamChat(
-        { message: text, chat_id: activeId, mode, visual: true },
+        { message: text, chat_id: activeId, mode, visual: true, project_id: activeId ? undefined : draftProjectId },
         {
           onDelta: (t) => patchDraft((d) => ({ ...d, content: d.content + t })),
           onStatus: addStep,
@@ -249,6 +265,7 @@ export function App() {
       );
       setActiveId(done.chat_id);
       void refreshChats();
+      if (!activeId && draftProjectId) void refreshProjects();
       if (done.assistant_message.actions?.length) void refreshVault(search.trim() || undefined);
     } catch (e) {
       setMessages((m) => m.filter((x) => x.id !== DRAFT_ID || x.content));
@@ -262,9 +279,12 @@ export function App() {
   const openSpec = ocAgents ? (notePaths: string[], excerpt = '') => setView({ kind: 'spec', notePaths, excerpt }) : undefined;
   const openNote = (path: string) => setView({ kind: 'note', path });
 
+  const activeChat = chats.find((c) => c.id === activeId);
+  const chatProject = projects.find((x) => x.id === (activeId ? activeChat?.project_id : draftProjectId)) || null;
+  const viewProject = view.kind === 'project' && view.id ? projects.find((x) => x.id === view.id) || null : null;
   const title =
     view.kind === 'chat'
-      ? chats.find((c) => c.id === activeId)?.title || (ocMode ? 'Novo projeto OpenCode' : 'Nova conversa')
+      ? activeChat?.title || (ocMode ? 'Novo projeto OpenCode' : 'Nova conversa')
       : view.kind === 'settings'
         ? 'Configurações'
         : view.kind === 'memory'
@@ -273,12 +293,24 @@ export function App() {
             ? 'Novo SPEC'
             : view.kind === 'oc-panel'
               ? 'Painel dos agentes'
-              : 'Vault';
+              : view.kind === 'project'
+                ? viewProject?.name || 'Novo projeto'
+                : 'Vault';
 
   return (
     <div className={'app' + (sidebarOpen ? '' : ' sb-closed')}>
       <Sidebar
         chats={chats}
+        projects={projects}
+        activeProjectId={view.kind === 'project' ? view.id : null}
+        onOpenProject={(id) => setView({ kind: 'project', id })}
+        onNewProject={() => setView({ kind: 'project', id: null })}
+        onMove={(id, projectId) =>
+          void chatAction(async () => {
+            await api.moveChat(id, projectId);
+            void refreshProjects();
+          })
+        }
         folders={folders}
         activeChatId={view.kind === 'chat' ? activeId : null}
         activeNote={view.kind === 'note' ? view.path : null}
@@ -316,7 +348,14 @@ export function App() {
           >
             ☰
           </button>
-          <h1>{title}</h1>
+          <h1>
+            {title}
+            {view.kind === 'chat' && chatProject && (
+              <button type="button" className="project-tag" onClick={() => setView({ kind: 'project', id: chatProject.id })} title="Abrir o projeto">
+                {chatProject.name}
+              </button>
+            )}
+          </h1>
         </header>
         {view.kind === 'chat' ? (
           <>
@@ -325,11 +364,13 @@ export function App() {
                 {messages.length === 0 && !error && (
                   <div className="empty">
                     <img src="/pegasus-logo.png" alt="" />
-                    <h2>{ocMode ? 'Projeto OpenCode' : 'Pegasus'}</h2>
+                    <h2>{ocMode ? 'Projeto OpenCode' : chatProject ? chatProject.name : 'Pegasus'}</h2>
                     <p>
                       {ocMode
                         ? 'Descreva a tarefa. O agente escolhido trabalha numa sessão própria do OpenCode e responde aqui.'
-                        : 'Anote uma ideia, peça uma avaliação ou pergunte sobre o seu Vault.'}
+                        : chatProject
+                          ? 'Conversa dentro do projeto: as instruções, os arquivos e as notas fixas dele já entram no contexto.'
+                          : 'Anote uma ideia, peça uma avaliação ou pergunte sobre o seu Vault.'}
                     </p>
                   </div>
                 )}
@@ -374,6 +415,24 @@ export function App() {
                   void refreshVault(search.trim() || undefined);
                   setView({ kind: 'oc-panel', runId });
                 }}
+              />
+            ) : view.kind === 'project' ? (
+              <ProjectView
+                project={viewProject}
+                chats={chats.filter((c) => view.id && c.project_id === view.id)}
+                folders={folders}
+                onSaved={(p) => {
+                  setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)]);
+                  setView({ kind: 'project', id: p.id });
+                }}
+                onDeleted={() => {
+                  void refreshProjects();
+                  void refreshChats();
+                  setView({ kind: 'chat' });
+                }}
+                onOpenChat={(id) => void openChat(id)}
+                onNewChat={(id) => newChat(false, id)}
+                onOpenNote={openNote}
               />
             ) : view.kind === 'oc-panel' ? (
               <OcPanelView

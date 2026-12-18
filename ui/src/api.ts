@@ -10,7 +10,29 @@ export interface Chat {
   pinned: boolean;
   oc_status?: string | null;
   opencode_agent?: string | null;
+  project_id?: string | null;
 }
+
+export interface ProjectFile {
+  id: string;
+  name: string;
+  chars: number;
+  created_at: number;
+}
+
+/** Projeto de verdade: instruções, arquivos e notas fixas que entram em toda conversa dele. */
+export interface Project {
+  id: string;
+  name: string;
+  instructions: string;
+  notes: string[];
+  files: ProjectFile[];
+  chat_count: number;
+  created_at: number;
+  updated_at: number;
+}
+
+export const PROJECT_FILE_MAX_CHARS = 200_000;
 
 export interface OcAgent {
   id: string;
@@ -273,6 +295,21 @@ export const api = {
     request<OcStatus>('GET', '/api/opencode/status' + (runId ? `?run_id=${encodeURIComponent(runId)}` : '')),
   ocSaveSummary: (runId: string) => request<{ summary_path: string }>('POST', '/api/opencode/save-summary', { run_id: runId }),
 
+  listProjects: () => request<{ projects: Project[] }>('GET', '/api/projects').then((d) => d.projects),
+  createProject: (body: { name: string; instructions?: string; notes?: string[] }) =>
+    request<{ project: Project }>('POST', '/api/projects', body).then((d) => d.project),
+  updateProject: (id: string, body: { name?: string; instructions?: string; notes?: string[] }) =>
+    request<{ project: Project }>('PATCH', `/api/projects/${encodeURIComponent(id)}`, body).then((d) => d.project),
+  deleteProject: (id: string) => request<{ ok: boolean }>('DELETE', `/api/projects/${encodeURIComponent(id)}`),
+  addProjectFile: (id: string, name: string, content: string) =>
+    request<{ project: Project }>('POST', `/api/projects/${encodeURIComponent(id)}/files`, { name, content }).then((d) => d.project),
+  deleteProjectFile: (id: string, fileId: string) =>
+    request<{ project: Project }>('DELETE', `/api/projects/${encodeURIComponent(id)}/files/${encodeURIComponent(fileId)}`).then(
+      (d) => d.project,
+    ),
+  moveChat: (id: string, project_id: string | null) =>
+    request<{ chat: Chat }>('PATCH', `/api/chats/${encodeURIComponent(id)}`, { project_id }),
+
   getConfig: () => request<PublicConfig>('GET', '/api/config'),
   saveConfig: (body: ConfigUpdate) => request<PublicConfig>('POST', '/api/config', body),
   testProvider: (provider: ProviderName, api_key?: string) =>
@@ -329,7 +366,7 @@ export interface StreamHandlers {
 
 /** POST /api/chat/stream: chama os handlers a cada evento e devolve o evento final `done`. */
 export async function streamChat(
-  body: { message: string; chat_id?: string | null; mode?: Mode; visual?: boolean },
+  body: { message: string; chat_id?: string | null; mode?: Mode; visual?: boolean; project_id?: string | null },
   h: StreamHandlers = {},
 ): Promise<ChatDone> {
   let res: Response;
