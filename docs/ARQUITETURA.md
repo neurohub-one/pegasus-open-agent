@@ -54,6 +54,8 @@ pegasus/
 ├── chat_store.py                # Persistência de conversas em PEGASUS_DATA_DIR/pegasus.db
 ├── vault.py                     # Operações seguras no Vault Obsidian + índice compacto
 ├── providers/                   # Fase 1: Claude, Gemini e Groq (streaming, ferramentas nativas, reserva)
+├── custos.py                    # Custo em dólar por chamada e limite mensal
+├── cota.py                      # Cota por provedor (chamadas/minuto, chamadas/dia, tokens/dia, pausa após 429)
 ├── groq_client.py               # Atalho de compatibilidade para providers/groq.py
 ├── brain.py                     # Orquestração da secretária, contexto e pegasus_action
 ├── opencode_bridge.py           # Disparo CLI silencioso + leitura read-only opencode.db
@@ -187,6 +189,16 @@ SQLite local dedicado ao Pegasus (separado do `opencode.db` e fora do Vault Obsi
 - Tabela `chats`: `id TEXT PRIMARY KEY, title TEXT, created_at INTEGER, updated_at INTEGER`
 - Tabela `messages`: `id TEXT PRIMARY KEY, chat_id TEXT, role TEXT, content TEXT, mode TEXT, actions_json TEXT, model TEXT, created_at INTEGER`
 - Tabela `opencode_runs`: `id TEXT PRIMARY KEY, title TEXT, agent TEXT, spec_path TEXT, session_id TEXT, status TEXT, started_at INTEGER, finished_at INTEGER, exit_code INTEGER, output_tail TEXT, summary_path TEXT`
+
+### 4.5.1 `cota.py` — Cota e limite de uso por provedor
+O limite mensal em dólar (`custos.py`) cuida do dinheiro; `cota.py` cuida da cota de cada provedor:
+- Limites no `.env`: `COTA_<CLAUDE|GEMINI|GROQ>_POR_MINUTO`, `_POR_DIA` (últimas 24 h) e `_TOKENS_DIA`; 0 = sem limite.
+- O uso é contado pelo Python a partir da tabela `uso_ia` (a mesma do painel de custo).
+- Antes de cada chamada, `providers.chat` tira da cadeia quem está sem cota e segue no próximo. Se todos estão
+  sem cota, responde o erro `cota_esgotada`.
+- Um HTTP 429 do provedor deixa ele de fora por 1 min, dobrando a cada 429 seguido (até 1 h); uma resposta boa zera.
+- Para usar o Gemini primeiro enquanto houver cota: `CHAT_PROVEDOR=gemini`. Sem cota, a conversa passa para o Claude.
+- A tela de Configurações mostra o uso e a situação de cada provedor (`/api/custos` → `cotas`).
 
 ### 4.6 Launcher Windows Silencioso & Single-Instance
 Para eliminar bugs comuns no Windows (janela preta piscando, porta 4790 ocupada ao clicar 2x no ícone):

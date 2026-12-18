@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS uso_ia (
     input_tokens INTEGER, output_tokens INTEGER, cache_tokens INTEGER, custo_usd REAL
 );
 CREATE INDEX IF NOT EXISTS idx_uso_mes ON uso_ia(mes);
+CREATE INDEX IF NOT EXISTS idx_uso_prov_ts ON uso_ia(provider, ts);
 """
 
 

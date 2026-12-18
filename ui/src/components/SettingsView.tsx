@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, configDiff, type ConfigUpdate, type Custos, type ProviderName, type PublicConfig } from '../api';
+import { api, configDiff, cotaTexto, type ConfigUpdate, type Custos, type ProviderName, type PublicConfig } from '../api';
 
 const PROVIDERS: { id: ProviderName; label: string; field: 'anthropic_api_key' | 'gemini_api_key' | 'groq_api_key' }[] = [
   { id: 'claude', label: 'Claude', field: 'anthropic_api_key' },
@@ -181,6 +181,31 @@ export function SettingsView() {
                   ))}
                 </tbody>
               </table>
+            )}
+            {custos.cotas && custos.cotas.length > 0 && (
+              <>
+                <h4>Cota por provedor</h4>
+                <p className="muted">
+                  Sem cota, o provedor sai da fila e a conversa segue no próximo; quando a cota volta, ele volta sozinho.
+                  Os limites ficam no .env (COTA_GEMINI_POR_DIA etc.; 0 = sem limite).
+                </p>
+                <table className="table">
+                  <thead>
+                    <tr><th>Provedor</th><th>Último minuto</th><th>Últimas 24 h</th><th>Tokens 24 h</th><th>Situação</th></tr>
+                  </thead>
+                  <tbody>
+                    {custos.cotas.map((c) => (
+                      <tr key={c.provider}>
+                        <td>{c.provider}</td>
+                        <td className="num">{cotaTexto(c.uso.por_minuto, c.limites.por_minuto)}</td>
+                        <td className="num">{cotaTexto(c.uso.por_dia, c.limites.por_dia)}</td>
+                        <td className="num">{cotaTexto(c.uso.tokens_dia, c.limites.tokens_dia)}</td>
+                        <td className={c.disponivel ? 'muted' : 'err-text'}>{c.disponivel ? 'com cota' : c.motivo}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
             )}
           </>
         )}

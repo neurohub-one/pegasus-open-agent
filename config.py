@@ -55,6 +55,17 @@ DEFAULTS = {
     "limite_mensal_usd": "10",
     "gemini_preco_entrada_usd": "0",
     "gemini_preco_saida_usd": "0",
+    # Cota por provedor (cota.py): chamadas por minuto, chamadas por dia (24 h) e tokens por dia.
+    # 0 = sem limite. Passou do limite, o provedor sai da cadeia e a conversa segue no próximo.
+    "cota_claude_por_minuto": "0",
+    "cota_claude_por_dia": "0",
+    "cota_claude_tokens_dia": "0",
+    "cota_gemini_por_minuto": "10",
+    "cota_gemini_por_dia": "250",
+    "cota_gemini_tokens_dia": "0",
+    "cota_groq_por_minuto": "30",
+    "cota_groq_por_dia": "1000",
+    "cota_groq_tokens_dia": "0",
     # Conferente (controle de alucinação): auto, sempre ou desligado.
     "conferente": "auto",
     # Fase 2: pesquisa na web (Hyper Research). Sem SEARXNG_URL respondendo, a ferramenta fica de fora.
@@ -343,6 +354,14 @@ def save_config(updates: dict) -> dict:
                 if num < 0 or num > 10000:
                     raise ValueError("Limite mensal deve ficar entre 0 e 10.000 dólares.")
                 value = f"{num:g}"
+            elif key.startswith("cota_"):
+                try:
+                    num = int(str(value).strip() or "0")
+                except ValueError:
+                    raise ValueError("Limite de cota inválido (use um número inteiro; 0 = sem limite).")
+                if num < 0 or num > 1_000_000_000:
+                    raise ValueError("Limite de cota fora do intervalo.")
+                value = str(num)
             elif key in ("groq_reserva_conversa", "busca_semantica"):
                 value = "true" if _as_bool(value) else "false"
             elif key == "groq_chat_model":
@@ -478,6 +497,8 @@ def public_config(cfg=None) -> dict:
         "groq_reserva_conversa": cfg["groq_reserva_conversa"],
         "ai": _ai_status(cfg),
         "limite_mensal_usd": cfg["limite_mensal_usd"],
+        "cotas": {p: {c: cfg[f"cota_{p}_{c}"] for c in ("por_minuto", "por_dia", "tokens_dia")}
+                  for p in ("claude", "gemini", "groq")},
         "conferente": cfg["conferente"],
         "conferente_modos": list(CONFERENTE_MODOS),
         "pesquisa": cfg["pesquisa"],

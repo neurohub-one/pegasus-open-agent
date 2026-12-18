@@ -546,7 +546,14 @@ def create_app() -> FastAPI:
         mes = _query(request).get("mes") or None
         if mes and not re.fullmatch(r"\d{4}-\d{2}", mes):
             raise HttpError(400, "Mês inválido. Use AAAA-MM.")
-        return json_response(200, await call(custos.resumo, config.load_config(), mes))
+        cfg = config.load_config()
+
+        def montar():
+            import cota
+            out = custos.resumo(cfg, mes)
+            out["cotas"] = cota.resumo(cfg, providers.configured(cfg))
+            return out
+        return json_response(200, await call(montar))
 
     # ---- voz
     @r.post("/api/transcribe")
