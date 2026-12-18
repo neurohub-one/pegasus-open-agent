@@ -4,6 +4,8 @@ import {
   ApiError,
   OC_ACTIVE,
   OC_DEFAULT_AGENT,
+  PROVIDER_NAMES,
+  type Health,
   streamChat,
   type Chat,
   type Message,
@@ -13,7 +15,8 @@ import {
   type Project,
   type VaultFolder,
 } from './api';
-import { Composer } from './components/Composer';
+import { Composer, type Draft } from './components/Composer';
+import type { NoteRef } from './mention';
 import { MessageView } from './components/MessageView';
 import { NoteView, type NoteTarget } from './components/NoteView';
 import { OcLiveView } from './components/OcLiveView';
@@ -62,6 +65,12 @@ export function App() {
   const [search, setSearch] = useState('');
   const [projects, setProjects] = useState<Project[]>([]);
   const [draftProjectId, setDraftProjectId] = useState<string | null>(null);
+  // Paridade com a tela antiga: @nota, pensar mais, atalhos e servidor fora do ar
+  const [pinned, setPinned] = useState<NoteRef[]>([]);
+  const [thinkMore, setThinkMore] = useState(false);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [health, setHealth] = useState<Health | null>(null);
+  const [offline, setOffline] = useState(false);
   // Painel lateral: nota aberta ao lado da conversa
   const [side, setSide] = useState<{ kind: 'note'; path: string } | { kind: 'memory' } | null>(null);
   const [sideWidth, setSideWidth] = useState(() => clampSide(savedSideWidth(), window.innerWidth - 264));
@@ -94,6 +103,29 @@ export function App() {
     const t = setTimeout(() => void refreshVault(search.trim() || undefined), search ? 250 : 0);
     return () => clearTimeout(t);
   }, [search, refreshVault]);
+
+  useEffect(() => {
+    let alive = true;
+    const beat = async () => {
+      try {
+        const h = await api.health();
+        if (!alive) return;
+        setHealth(h);
+        setOffline(false);
+      } catch (e) {
+        if (alive && e instanceof ApiError && e.code === 'offline') setOffline(true);
+      }
+    };
+    void beat();
+    const t = setInterval(beat, 30000);
+    const back = () => void beat();
+    window.addEventListener('focus', back);
+    return () => {
+      alive = false;
+      clearInterval(t);
+      window.removeEventListener('focus', back);
+    };
+  }, []);
 
   const refreshProjects = useCallback(async () => {
     try {
@@ -205,6 +237,7 @@ export function App() {
     if (busy) return;
     setView({ kind: 'chat' });
     setDraftProjectId(projectId);
+    setPinned([]);
     setActiveId(null);
     setMessages([]);
     setError('');
@@ -219,7 +252,8 @@ export function App() {
     const tempId = `${DRAFT_ID}u`;
     setMessages((m) => [...m, { id: tempId, role: 'user', content: text, mode: 'opencode' }]);
     try {
-      const res = await api.ocChat({ chat_id: activeId, message: text, agent: ocAgent });
+      const res = await api.ocChat({ chat_id: activeId, message: text, agent: ocAgent, pinned_notes: pinned.map((n) => n.path) });
+      setPinned([]);
       setActiveId(res.chat.id);
       setMessages((m) => m.map((x) => (x.id === tempId ? res.user_message : x)));
       setOcLive(null);
@@ -261,7 +295,15 @@ export function App() {
       setMessages((m) => m.map((x) => (x.id === DRAFT_ID ? fn(x) : x)));
     try {
       const done = await streamChat(
-        { message: text, chat_id: activeId, mode, visual: true, project_id: activeId ? undefined : draftProjectId },
+        {
+          message: text,
+          chat_id: activeId,
+          mode,
+          visual: true,
+          project_id: activeId ? undefined : draftProjectId,
+          pinned_notes: pinned.map((n) => n.path),
+          ...(thinkMore ? { raciocinio: 'longo' as const } : {}),
+        },
         {
           onDelta: (t) => patchDraft((d) => ({ ...d, content: d.content + t })),
           onStatus: addStep,
@@ -285,6 +327,8 @@ export function App() {
         ),
       );
       setActiveId(done.chat_id);
+      setPinned([]);
+      setThinkMore(false);
       void refreshChats();
       if (!activeId && draftProjectId) void refreshProjects();
       if (done.assistant_message.actions?.length) void refreshVault(search.trim() || undefined);
@@ -299,6 +343,15 @@ export function App() {
 
   const openSpec = ocAgents ? (notePaths: string[], excerpt = '') => setView({ kind: 'spec', notePaths, excerpt }) : undefined;
   const openNote = (path: string) => setView({ kind: 'note', path });
+  const allNotes: NoteRef[] = folders.flatMap((f) => f.notes.map((n) => ({ path: n.path, title: n.title, folder: f.label })));
+  const pin = (n: NoteRef) => setPinned((ps) => (ps.some((x) => x.path === n.path) ? ps : [...ps, n]));
+  const putDraft = (d: Omit<Draft, 'nonce'>) => setDraft({ ...d, nonce: Date.now() });
+  /** "Próximo passo" de uma nota: fixa a nota e prepara a mensagem na conversa. */
+  const startFromNote = (path: string, title: string, mode: Mode, text: string) => {
+    newChat(false);
+    pin({ path, title });
+    putDraft({ text, mode });
+  };
   /** Na conversa, a nota abre ao lado; nas outras telas, na área principal. */
   const openNoteBeside = (path: string) => setSide({ kind: 'note', path });
 
@@ -358,6 +411,7 @@ export function App() {
         onOpenNote={(path) => setView({ kind: 'note', path })}
         onNewNote={(folder) => setView({ kind: 'new', folder })}
         onMemory={() => setView({ kind: 'memory' })}
+        onOpenVaultFolder={() => void api.openVaultFolder().catch((e: Error) => setError(e.message))}
         onSettings={() => setView({ kind: 'settings' })}
         onTheme={(t) => void changeTheme(t)}
       />
@@ -379,7 +433,27 @@ export function App() {
               </button>
             )}
           </h1>
+          {health && (
+            <button
+              type="button"
+              className={'ai-status' + (health.ai?.chain?.length ? '' : ' warn')}
+              onClick={() => setView({ kind: 'settings' })}
+              title={
+                health.ai?.chain?.length
+                  ? `Conversa com ${health.ai.chain.map((x) => PROVIDER_NAMES[x] || x).join(', depois ')}`
+                  : 'Configure uma chave de IA (Claude, Gemini ou Groq)'
+              }
+            >
+              <span className={'status-dot ' + (health.ai?.chain?.length ? 'done' : 'error')} />
+              {health.ai?.chain?.length ? PROVIDER_NAMES[health.ai.chain[0]] || health.ai.chain[0] : 'Configurar IA'}
+            </button>
+          )}
         </header>
+        {offline && (
+          <div className="offline-bar" role="alert">
+            O servidor do Pegasus está fora do ar. Tentando de novo a cada 30 segundos.
+          </div>
+        )}
         {view.kind === 'chat' ? (
           <>
             <div className="messages" ref={scroller}>
@@ -395,6 +469,32 @@ export function App() {
                           ? 'Conversa dentro do projeto: as instruções, os arquivos e as notas fixas dele já entram no contexto.'
                           : 'Anote uma ideia, peça uma avaliação ou pergunte sobre o seu Vault.'}
                     </p>
+                    {!ocMode && (
+                      <div className="quick">
+                        <button type="button" className="btn" onClick={() => putDraft({ text: 'Anota essa ideia: ', mode: 'rapido' })}>
+                          Capturar ideia
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={busy}
+                          onClick={() =>
+                            putDraft({
+                              mode: 'avaliar',
+                              send: true,
+                              text: 'Avalie as ideias da minha Inbox com Retorno, Velocidade e Esforço, compare as opções e grave as avaliações e a decisão no Vault.',
+                            })
+                          }
+                        >
+                          Avaliar a Inbox
+                        </button>
+                        {openSpec && (
+                          <button type="button" className="btn" onClick={() => openSpec([])}>
+                            Enviar ao OpenCode
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
                 {messages.map((m) => (
@@ -420,6 +520,14 @@ export function App() {
               onAgent={setOcAgent}
               onSend={(t, m) => void send(t, m)}
               onError={setError}
+              notes={allNotes}
+              pinned={pinned}
+              onPin={pin}
+              onUnpin={(path) => setPinned((ps) => ps.filter((x) => x.path !== path))}
+              thinkMore={thinkMore}
+              onThinkMore={setThinkMore}
+              draft={draft}
+              onDraftUsed={() => setDraft(null)}
             />
           </>
         ) : (
@@ -475,6 +583,8 @@ export function App() {
                 }}
                 onClosed={() => setView({ kind: 'chat' })}
                 onSpec={openSpec && ((path) => openSpec([path]))}
+                onStart={(path, title, mode, text) => startFromNote(path, title, mode, text)}
+                printable
                 onSide={
                   view.kind === 'note' || view.kind === 'memory'
                     ? () => {

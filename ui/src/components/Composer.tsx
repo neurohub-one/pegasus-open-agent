@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Mode, OcAgent } from '../api';
+import { findMention, mentionCandidates, removeMention, type NoteRef } from '../mention';
 import { micErrorMessage, startRecording, transcribe, type Recording } from '../voice';
+
+/** Texto posto no campo por fora (atalhos da tela inicial, próximo passo de uma nota). */
+export interface Draft {
+  text: string;
+  mode?: Mode;
+  send?: boolean;
+  nonce: number;
+}
 
 interface Props {
   busy: boolean;
@@ -11,11 +20,63 @@ interface Props {
   onAgent?: (id: string) => void;
   onSend: (text: string, mode: Mode) => void;
   onError: (message: string) => void;
+  /** Notas do Vault para o @ e as já fixadas nesta mensagem. */
+  notes: NoteRef[];
+  pinned: NoteRef[];
+  onPin: (n: NoteRef) => void;
+  onUnpin: (path: string) => void;
+  thinkMore: boolean;
+  onThinkMore: (on: boolean) => void;
+  draft?: Draft | null;
+  /** Avisa que o rascunho já foi usado (para não voltar ao remontar). */
+  onDraftUsed?: () => void;
 }
 
-export function Composer({ busy, autoSendVoice, agents, agent, onAgent, onSend, onError }: Props) {
+export function Composer(p: Props) {
+  const { busy, autoSendVoice, agents, agent, onAgent, onSend, onError } = p;
   const [text, setText] = useState('');
   const [mode, setMode] = useState<Mode>('rapido');
+  const [mention, setMention] = useState<{ start: number; end: number; items: NoteRef[]; index: number } | null>(null);
+
+  useEffect(() => {
+    const d = p.draft;
+    if (!d) return;
+    p.onDraftUsed?.();
+    if (d.mode) setMode(d.mode);
+    if (d.send) {
+      if (!busy) onSend(d.text, d.mode || mode);
+      return;
+    }
+    setText(d.text);
+    requestAnimationFrame(() => {
+      const el = ref.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(d.text.length, d.text.length);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.draft?.nonce]);
+
+  const updateMention = (value: string, caret: number | null) => {
+    const m = caret == null ? null : findMention(value, caret);
+    if (!m) return setMention(null);
+    const items = mentionCandidates(p.notes, m.query, p.pinned.map((n) => n.path));
+    setMention((old) => ({ start: m.start, end: caret as number, items, index: old && old.index < items.length ? old.index : 0 }));
+  };
+
+  const chooseMention = (i: number) => {
+    if (!mention) return;
+    const note = mention.items[i];
+    if (!note) return;
+    const r = removeMention(text, mention.start, mention.end);
+    setText(r.text);
+    setMention(null);
+    p.onPin(note);
+    requestAnimationFrame(() => {
+      ref.current?.focus();
+      ref.current?.setSelectionRange(r.caret, r.caret);
+    });
+  };
   const ref = useRef<HTMLTextAreaElement>(null);
   const rec = useRef<Recording | null>(null);
   const [voice, setVoice] = useState<'idle' | 'recording' | 'transcribing'>('idle');
@@ -87,7 +148,43 @@ export function Composer({ busy, autoSendVoice, agents, agent, onAgent, onSend, 
 
   return (
     <div className="composer">
+      {mention && (
+        <div className="mention-pop" id="mention-pop" role="listbox" aria-label="Fixar nota do Vault no contexto">
+          <div className="mention-head">@ Fixar nota do Vault no contexto</div>
+          {mention.items.map((n, i) => (
+            <div
+              key={n.path}
+              id={`mention-${i}`}
+              role="option"
+              aria-selected={i === mention.index}
+              className={'mention-item' + (i === mention.index ? ' active' : '')}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                chooseMention(i);
+              }}
+              onMouseMove={() => i !== mention.index && setMention({ ...mention, index: i })}
+              title={n.path}
+            >
+              <span>{n.title}</span>
+              <small>{n.folder || n.path}</small>
+            </div>
+          ))}
+          {!mention.items.length && <div className="mention-empty">Nenhuma nota encontrada.</div>}
+        </div>
+      )}
       <div className="composer-box">
+        {p.pinned.length > 0 && (
+          <div className="chips pinned-chips" aria-label="Notas fixadas nesta mensagem">
+            {p.pinned.map((n) => (
+              <span key={n.path} className="chip" title={n.path}>
+                @ {n.title}
+                <button type="button" className="chip-x" aria-label={`Desafixar ${n.title}`} onClick={() => p.onUnpin(n.path)}>
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         <textarea
           ref={ref}
           rows={1}
@@ -97,11 +194,36 @@ export function Composer({ busy, autoSendVoice, agents, agent, onAgent, onSend, 
               ? 'Transcrevendo sua voz…'
               : agents
                 ? 'Descreva a tarefa para o OpenCode…'
-                : 'Anote, avalie ou decida uma ideia…'
+                : 'Anote, avalie ou decida uma ideia… (@ fixa uma nota)'
           }
           aria-label="Mensagem"
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            updateMention(e.target.value, e.target.selectionStart === e.target.selectionEnd ? e.target.selectionStart : null);
+          }}
+          onBlur={() => setTimeout(() => setMention(null), 120)}
+          aria-autocomplete="list"
+          aria-controls={mention ? 'mention-pop' : undefined}
+          aria-activedescendant={mention?.items.length ? `mention-${mention.index}` : undefined}
           onKeyDown={(e) => {
+            if (mention) {
+              const n = mention.items.length;
+              if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && n) {
+                e.preventDefault();
+                setMention({ ...mention, index: (mention.index + (e.key === 'ArrowDown' ? 1 : -1) + n) % n });
+                return;
+              }
+              if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey && n) {
+                e.preventDefault();
+                chooseMention(mention.index);
+                return;
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setMention(null);
+                return;
+              }
+            }
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               send();
@@ -127,6 +249,17 @@ export function Composer({ busy, autoSendVoice, agents, agent, onAgent, onSend, 
                 Avaliar
               </button>
             </div>
+          )}
+          {!agents && (
+            <button
+              type="button"
+              className={'mini-btn' + (p.thinkMore ? ' on' : '')}
+              aria-pressed={p.thinkMore}
+              onClick={() => p.onThinkMore(!p.thinkMore)}
+              title="Raciocínio mais longo na próxima mensagem (mais lento e mais caro)"
+            >
+              Pensar mais
+            </button>
           )}
           <div className="spacer" />
           {voice === 'recording' && (

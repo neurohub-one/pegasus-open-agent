@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api, type Action, type Message, type Source } from '../api';
 import { specSourcePaths } from '../ocpanel';
 import { isNotePath } from '../side';
+import { speak, stopSpeaking, ttsSupported } from '../speech';
 import { Md } from './Md';
 import { PendingCard } from './PendingCard';
 import { WorkSummary } from './WorkSummary';
@@ -36,6 +37,7 @@ export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged,
   const [saved, setSaved] = useState<Action[]>([]);
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   if (msg.role === 'user') {
     return (
       <div className="msg user">
@@ -129,6 +131,21 @@ export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged,
           <button type="button" className="link" onClick={() => void navigator.clipboard?.writeText(msg.content)}>
             Copiar
           </button>
+          {ttsSupported() && (
+            <button
+              type="button"
+              className="link"
+              aria-pressed={speaking}
+              onClick={() => {
+                if (speaking) return stopSpeaking();
+                const off = () => setSpeaking(false);
+                if (speak(msg.content, { onEnd: off, onStop: off, onError: () => (off(), setSaveError('Não foi possível ler em voz alta.')) })) setSpeaking(true);
+              }}
+              title="Ler esta resposta em voz alta"
+            >
+              {speaking ? 'Parar leitura' : 'Ouvir'}
+            </button>
+          )}
           {onSpec && msg.mode !== 'opencode' && (
             <button type="button" className="link" onClick={() => onSpec(specSourcePaths(all), msg.content)} title="Gerar um SPEC a partir desta resposta">
               Enviar ao OpenCode

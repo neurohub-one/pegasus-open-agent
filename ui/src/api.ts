@@ -209,6 +209,15 @@ export interface VaultNote {
 
 export type ProviderName = 'claude' | 'gemini' | 'groq';
 
+/** GET /api/health: servidor no ar e quais IAs estão configuradas. */
+export interface Health {
+  ok: boolean;
+  app: string;
+  ai?: { configured: string[]; chain: string[]; active: string | null };
+}
+
+export const PROVIDER_NAMES: Record<string, string> = { claude: 'Claude', gemini: 'Gemini', groq: 'Groq' };
+
 export interface PublicConfig {
   groq_key_configured: boolean;
   groq_key_masked: string;
@@ -284,7 +293,7 @@ export const api = {
   openVaultFolder: () => request<{ ok: boolean }>('POST', '/api/system/open-vault-folder', {}),
 
   ocAgents: () => request<{ agents: OcAgent[]; default_agent?: string }>('GET', '/api/opencode/agents'),
-  ocChat: (body: { chat_id?: string | null; message: string; agent: string }) =>
+  ocChat: (body: { chat_id?: string | null; message: string; agent: string; pinned_notes?: string[] }) =>
     request<{ chat: Chat; user_message: Message; run_id: string; status: string }>('POST', '/api/opencode/chat', body),
   ocLive: (chatId: string) => request<OcLive>('GET', `/api/opencode/chat/${encodeURIComponent(chatId)}/live`),
   ocPrepareSpec: (body: { note_paths: string[]; extra_instructions: string; chat_excerpt: string }) =>
@@ -310,6 +319,7 @@ export const api = {
   moveChat: (id: string, project_id: string | null) =>
     request<{ chat: Chat }>('PATCH', `/api/chats/${encodeURIComponent(id)}`, { project_id }),
 
+  health: () => request<Health>('GET', '/api/health'),
   getConfig: () => request<PublicConfig>('GET', '/api/config'),
   saveConfig: (body: ConfigUpdate) => request<PublicConfig>('POST', '/api/config', body),
   testProvider: (provider: ProviderName, api_key?: string) =>
@@ -366,7 +376,15 @@ export interface StreamHandlers {
 
 /** POST /api/chat/stream: chama os handlers a cada evento e devolve o evento final `done`. */
 export async function streamChat(
-  body: { message: string; chat_id?: string | null; mode?: Mode; visual?: boolean; project_id?: string | null },
+  body: {
+    message: string;
+    chat_id?: string | null;
+    mode?: Mode;
+    visual?: boolean;
+    project_id?: string | null;
+    pinned_notes?: string[];
+    raciocinio?: 'longo';
+  },
   h: StreamHandlers = {},
 ): Promise<ChatDone> {
   let res: Response;

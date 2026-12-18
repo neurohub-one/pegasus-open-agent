@@ -29,6 +29,7 @@ interface Props {
   onOpenNote: (path: string) => void;
   onNewNote: (folder: string) => void;
   onMemory: () => void;
+  onOpenVaultFolder: () => void;
   onSettings: () => void;
   onTheme: (t: Theme) => void;
 }
@@ -233,9 +234,14 @@ export function Sidebar(p: Props) {
         <section aria-label="Vault">
           <div className="sb-title-row">
             <h2 className="sb-title">Vault</h2>
-            <button type="button" className="mini-btn" onClick={p.onMemory} title="Abrir MEMORIA.md (memória persistente)">
-              Memória
-            </button>
+            <span className="sb-row-btns">
+              <button type="button" className="mini-btn" onClick={p.onOpenVaultFolder} title="Abrir a pasta do Vault no Explorador">
+                Pasta
+              </button>
+              <button type="button" className="mini-btn" onClick={p.onMemory} title="Abrir MEMORIA.md (memória persistente)">
+                Memória
+              </button>
+            </span>
           </div>
           {p.folders.map((f) => {
             const isOpen = open[f.name] || (!!term && f.count > 0);

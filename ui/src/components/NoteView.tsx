@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from '../api';
+import { api, type Mode } from '../api';
 import { splitFrontmatter } from '../markdown';
 import { Md } from './Md';
 
@@ -14,9 +14,40 @@ interface Props {
   onSpec?: (path: string) => void;
   /** Presente na área principal: abre a nota no painel ao lado da conversa. */
   onSide?: () => void;
+  /** Próximo passo: fixa a nota e prepara a mensagem na conversa. */
+  onStart?: (path: string, title: string, mode: Mode, text: string) => void;
+  /** Mostra "Exportar PDF" (só na área principal). */
+  printable?: boolean;
 }
 
-export function NoteView({ target, folders, onChanged, onClosed, onSpec, onSide }: Props) {
+/** Próximo passo sugerido por pasta, igual à tela antiga. */
+export function nextSteps(path: string): { label: string; mode?: Mode; text?: string; spec?: boolean }[] {
+  const folder = path.split('/')[0];
+  if (folder === '01-Inbox')
+    return [{ label: 'Avaliar esta ideia', mode: 'avaliar', text: 'Avalie a ideia fixada nos critérios Retorno, Velocidade e Esforço e salve em 02-Ideias-Avaliadas.' }];
+  if (folder === '02-Ideias-Avaliadas')
+    return [
+      { label: 'Comparar e decidir', mode: 'avaliar', text: 'Compare a ideia fixada com as outras ideias avaliadas do Vault em uma matriz comparativa e registre a decisão em 03-Decisoes.' },
+      { label: 'Executar no OpenCode', spec: true },
+    ];
+  if (folder === '03-Decisoes') return [{ label: 'Gerar SPEC OpenCode', spec: true }];
+  return [];
+}
+
+function printNote(title: string) {
+  const old = document.title;
+  const done = () => {
+    document.body.classList.remove('printing');
+    document.title = old;
+    window.removeEventListener('afterprint', done);
+  };
+  document.title = title;
+  document.body.classList.add('printing');
+  window.addEventListener('afterprint', done);
+  window.print();
+}
+
+export function NoteView({ target, folders, onChanged, onClosed, onSpec, onSide, onStart, printable }: Props) {
   const isNew = target.kind === 'new';
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
@@ -148,6 +179,11 @@ export function NoteView({ target, folders, onChanged, onClosed, onSpec, onSide 
               </button>
             </>
           )}
+          {printable && !isNew && !editing && !loading && (
+            <button type="button" className="btn ghost" onClick={() => printNote(title || 'Nota')} title="Salvar como PDF pela janela de impressão">
+              Exportar PDF
+            </button>
+          )}
           {onSide && !isNew && !editing && (
             <button type="button" className="btn ghost" onClick={onSide} title="Ver esta nota ao lado da conversa">
               Ao lado da conversa
@@ -173,6 +209,24 @@ export function NoteView({ target, folders, onChanged, onClosed, onSpec, onSide 
       </div>
       {error && <div className="error" role="alert">{error}</div>}
       {info && <div className="info" role="status">{info}</div>}
+      {target.kind === 'note' && !editing && !loading && onStart && (() => {
+        const steps = nextSteps(target.path).filter((st) => !st.spec); // o SPEC já tem o botão "Enviar ao OpenCode"
+        return steps.length ? (
+          <div className="note-next" aria-label="Próximo passo">
+            <span className="muted">Próximo passo:</span>
+            {steps.map((st, i) => (
+              <button
+                key={st.label}
+                type="button"
+                className={'btn' + (i === 0 ? ' primary' : '')}
+                onClick={() => (st.spec ? onSpec?.(target.path) : onStart(target.path, title || target.path, st.mode as Mode, st.text as string))}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
+        ) : null;
+      })()}
       {loading ? (
         <p className="muted">Carregando…</p>
       ) : editing ? (
