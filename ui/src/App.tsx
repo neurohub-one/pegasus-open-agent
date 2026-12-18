@@ -20,8 +20,10 @@ import { OcLiveView } from './components/OcLiveView';
 import { OcPanelView } from './components/OcPanelView';
 import { ProjectView } from './components/ProjectView';
 import { SettingsView } from './components/SettingsView';
+import { SidePanel } from './components/SidePanel';
 import { Sidebar } from './components/Sidebar';
 import { SpecView, type SpecSource } from './components/SpecView';
+import { clampSide, savedSideWidth } from './side';
 import { applyTheme, savedTheme, type Theme } from './theme';
 
 const DRAFT_ID = '__rascunho__';
@@ -60,6 +62,9 @@ export function App() {
   const [search, setSearch] = useState('');
   const [projects, setProjects] = useState<Project[]>([]);
   const [draftProjectId, setDraftProjectId] = useState<string | null>(null);
+  // Painel lateral: nota aberta ao lado da conversa
+  const [side, setSide] = useState<{ kind: 'note'; path: string } | { kind: 'memory' } | null>(null);
+  const [sideWidth, setSideWidth] = useState(() => clampSide(savedSideWidth(), window.innerWidth - 264));
   const scroller = useRef<HTMLDivElement>(null);
   // OpenCode: null = módulo não instalado (501) ou ainda carregando
   const [ocAgents, setOcAgents] = useState<OcAgent[] | null>(null);
@@ -155,6 +160,22 @@ export function App() {
       clearTimeout(timer);
     };
   }, [ocWaiting, activeId, refreshChats]);
+
+  useEffect(() => {
+    const fit = () => setSideWidth((w) => clampSide(w, window.innerWidth - 264));
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
+
+  useEffect(() => {
+    if (!side) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.key === 'Escape' && !(t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) setSide(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [side]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -278,6 +299,8 @@ export function App() {
 
   const openSpec = ocAgents ? (notePaths: string[], excerpt = '') => setView({ kind: 'spec', notePaths, excerpt }) : undefined;
   const openNote = (path: string) => setView({ kind: 'note', path });
+  /** Na conversa, a nota abre ao lado; nas outras telas, na área principal. */
+  const openNoteBeside = (path: string) => setSide({ kind: 'note', path });
 
   const activeChat = chats.find((c) => c.id === activeId);
   const chatProject = projects.find((x) => x.id === (activeId ? activeChat?.project_id : draftProjectId)) || null;
@@ -298,7 +321,7 @@ export function App() {
                 : 'Vault';
 
   return (
-    <div className={'app' + (sidebarOpen ? '' : ' sb-closed')}>
+    <div className={'app' + (sidebarOpen ? '' : ' sb-closed') + (side && view.kind === 'chat' ? ' has-side' : '')}>
       <Sidebar
         chats={chats}
         projects={projects}
@@ -380,7 +403,7 @@ export function App() {
                 msg={m}
                 streaming={busy && m.id === DRAFT_ID}
                 steps={busy && m.id === DRAFT_ID ? steps : undefined}
-                onOpenNote={openNote}
+                onOpenNote={openNoteBeside}
                 onVaultChanged={() => void refreshVault(search.trim() || undefined)}
                 onSpec={openSpec}
               />
@@ -452,11 +475,35 @@ export function App() {
                 }}
                 onClosed={() => setView({ kind: 'chat' })}
                 onSpec={openSpec && ((path) => openSpec([path]))}
+                onSide={
+                  view.kind === 'note' || view.kind === 'memory'
+                    ? () => {
+                        setSide(view.kind === 'note' ? { kind: 'note', path: view.path } : { kind: 'memory' });
+                        setView({ kind: 'chat' });
+                      }
+                    : undefined
+                }
               />
             )}
           </div>
         )}
       </main>
+      {side && view.kind === 'chat' && (
+        <SidePanel
+          key={side.kind === 'note' ? side.path : 'memory'}
+          target={side}
+          width={sideWidth}
+          folders={folders}
+          onWidth={setSideWidth}
+          onClose={() => setSide(null)}
+          onFull={() => {
+            setView(side);
+            setSide(null);
+          }}
+          onChanged={() => void refreshVault(search.trim() || undefined)}
+          onSpec={openSpec && ((path) => openSpec([path]))}
+        />
+      )}
     </div>
   );
 }
