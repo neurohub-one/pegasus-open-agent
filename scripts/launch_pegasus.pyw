@@ -3,7 +3,8 @@
 Uso: pythonw.exe scripts/launch_pegasus.pyw [--daemon-only]
 - Se o backend já responde em 127.0.0.1:4790, não sobe outro processo.
 - Caso contrário, inicia `pythonw.exe server.py` sem janela e aguarda até 6s ficar saudável.
-- Sem --daemon-only, abre a janela nativa (Edge --app, fallback Chrome --app, fallback navegador padrão).
+- Sem --daemon-only, abre a janela: o app desktop (Tauri, pasta desktop/) se estiver compilado ou
+  instalado; senão Edge --app, fallback Chrome --app, fallback navegador padrão.
 """
 from __future__ import annotations
 
@@ -139,7 +140,32 @@ def browser_candidates() -> list:
     ]
 
 
+def desktop_candidates() -> list:
+    """App desktop (Fase 3): PEGASUS_DESKTOP_EXE, o compilado em desktop/ ou o instalado pelo instalador."""
+    local = os.environ.get("LOCALAPPDATA", "")
+    exe = "pegasus.exe" if IS_WINDOWS else "pegasus"
+    out = [os.environ.get("PEGASUS_DESKTOP_EXE") or None,
+           ROOT / "desktop" / "src-tauri" / "target" / "release" / exe]
+    if local:
+        out.append(Path(local) / "Pegasus" / exe)
+    return [Path(p) for p in out if p]
+
+
+def open_desktop_app() -> bool:
+    for exe in desktop_candidates():
+        if exe.is_file():
+            try:
+                env = {**os.environ, "PEGASUS_HOME": str(ROOT)}
+                subprocess.Popen([str(exe)], cwd=str(ROOT), env=env, close_fds=True)
+                return True
+            except OSError as e:
+                log(f"Falha ao abrir o app desktop {exe}: {e}")
+    return False
+
+
 def open_window() -> None:
+    if open_desktop_app():
+        return
     for exe in browser_candidates():
         if exe and exe.is_file():
             try:

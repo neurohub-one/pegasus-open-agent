@@ -61,3 +61,7 @@ backups/
 
 # Nova interface (Fase 3): dependências do Node ficam fora do Git; a tela compilada (static/nova/) entra.
 ui/node_modules/
+# App desktop (Tauri): compilação e esquemas gerados
+desktop/node_modules/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
