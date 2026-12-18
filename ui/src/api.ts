@@ -380,6 +380,22 @@ export interface Custos {
   percentual: number | null;
   bloqueado: boolean;
   modelos: { provider: string; model: string; chamadas: number; input_tokens: number; output_tokens: number; custo_usd: number; preco_conhecido: boolean }[];
+  cotas?: CotaProvedor[];
+}
+
+/** Cota por provedor (cota.py): limites do .env (0 = sem limite) e uso no último minuto e nas últimas 24 h. */
+export interface CotaProvedor {
+  provider: string;
+  limites: { por_minuto: number; por_dia: number; tokens_dia: number };
+  uso: { por_minuto: number; por_dia: number; tokens_dia: number };
+  pausa_segundos: number;
+  disponivel: boolean;
+  motivo: string;
+}
+
+export function cotaTexto(uso: number, limite: number): string {
+  const n = (x: number) => x.toLocaleString('pt-BR');
+  return limite ? `${n(uso)} de ${n(limite)}` : `${n(uso)} (sem limite)`;
 }
 
 const q = (path: string) => `path=${encodeURIComponent(path)}`;

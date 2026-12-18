@@ -119,6 +119,16 @@ def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: flo
                                 "Aumente em Configurações ou espere o próximo mês.", status=400,
                                 code="limite_mensal", retryable=False)
         chain = free
+    import cota  # controle de cota e limite de uso por provedor
+    livres, fora = cota.filtrar(cfg, chain)
+    if not livres:
+        detalhes = "; ".join(f"{n}: {m}" for n, m in fora.items())
+        raise ProviderError(f"Cota de uso esgotada em todos os provedores disponíveis ({detalhes}). "
+                            "Aguarde ou ajuste os limites em Configurações.", status=429,
+                            code="cota_esgotada", retryable=False)
+    if fora:
+        log.info("Cota: %s fora da cadeia (%s).", ", ".join(fora), "; ".join(fora.values()))
+    chain = livres
     emitted = []
 
     def tracked(piece):
@@ -134,6 +144,7 @@ def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: flo
                                    model=model_for(cfg, name, role))
             if i > 0:
                 result.used_fallback = True
+            cota.liberar(name)
             try:
                 result.usage["custo_usd"] = custos.registrar(cfg, result.provider, result.model, role, result.usage)
             except Exception as e:  # registrar custo nunca derruba a conversa
@@ -142,6 +153,8 @@ def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: flo
         except ProviderError as err:
             err.provider = err.provider or name
             last = err
+            if err.upstream_status == 429:
+                log.warning("Provedor %s avisou limite de uso; fica de fora por %s s.", name, int(cota.pausar(name)))
             if emitted or not err.retryable or i == len(chain) - 1:
                 raise
             log.warning("Provedor %s falhou (%s). Tentando %s.", name, err.code, chain[i + 1])
@@ -151,9 +164,15 @@ def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: flo
 def status(cfg: dict) -> dict:
     """Resumo para a tela de Configurações e o /api/health (sem chaves)."""
     chain = chat_chain(cfg)
+    try:
+        import cota
+        sem_cota = cota.filtrar(cfg, chain)[1]
+    except Exception:  # status nunca derruba a tela
+        sem_cota = {}
     return {
         "configured": configured(cfg),
         "chain": chain,
         "active": chain[0] if chain else None,
         "strong_active": bool(chain) and PROVIDERS[chain[0]].NIVEL == NIVEL_FORTE,
+        "sem_cota": sem_cota,
     }
