@@ -26,6 +26,7 @@ import {
   rotuloFonte,
   virgulas,
 } from '../biblioteca';
+import { ImportarConversas } from './ImportarConversas';
 
 type Modo = 'arquivo' | 'link' | 'texto';
 
@@ -453,7 +454,7 @@ function SituacaoForm({ slug, onFeito }: { slug: string; onFeito: (msg: string) 
 }
 
 /** Fase 5: biblioteca curada (adicionar, revisar e aprovar fontes; conceitos em duas camadas; regras do acervo). */
-export function BibliotecaView() {
+export function BibliotecaView({ onOpenNote }: { onOpenNote?: (path: string) => void }) {
   const [acervo, setAcervo] = useState<Acervo | null>(null);
   const [uso, setUso] = useState<{ usadas: { ficha: string; vezes: number }[]; nunca_usadas: string[] } | null>(null);
   const [revisando, setRevisando] = useState<{ id: string; avisos: string[] } | null>(null);
@@ -577,6 +578,8 @@ export function BibliotecaView() {
         </section>
       )}
       {conceito && acervo && <Conceito nome={conceito} acervo={acervo} />}
+
+      <ImportarConversas onOpenNote={onOpenNote} />
 
       {uso && (uso.usadas.length > 0 || uso.nunca_usadas.length > 0) && (
         <section className="card">

@@ -636,7 +636,7 @@ export function App() {
             ) : view.kind === 'agentes' ? (
               <AgentesView />
             ) : view.kind === 'biblioteca' ? (
-              <BibliotecaView />
+              <BibliotecaView onOpenNote={openNote} />
             ) : view.kind === 'oc-panel' ? (
               <OcPanelView
                 agents={ocAgents || []}

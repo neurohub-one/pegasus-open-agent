@@ -73,3 +73,19 @@ Tela **Biblioteca** → "Adicionar conhecimento" (código: `leitura.py`; testes:
 5. O resultado é um rascunho. Revise na própria tela (capítulos, conceitos, definições, citações) e aprove.
 
 PDF escaneado (sem texto) ainda não é lido.
+
+## Importador de conversas (ChatGPT, Claude e Gemini)
+
+Tela **Biblioteca** → "Importar conversas de outros chats" (código: `importador.py`; testes:
+`tests/test_fase5_importador.py`).
+
+- Envie o `.zip` da exportação oficial (ou o `.json` de dentro dele): `conversations.json` do ChatGPT e do
+  Claude, ou `MyActivity.json` dos apps do Gemini no Google Takeout (as perguntas do mesmo dia viram uma
+  conversa, porque o Takeout não traz o id da conversa).
+- Escolha as conversas. Cada uma vira uma nota em `07-Conversas/<origem>/`, com o id de origem no
+  frontmatter: importar de novo não duplica.
+- Com "Resumir", o modelo forte (papel "rápido") põe no topo da nota o resumo, os temas (viram tags), as
+  ideias e as decisões do usuário. Com "Mandar as ideias para a Inbox", cada ideia vira uma nota na Inbox,
+  com link para a conversa, para ser avaliada.
+- As conversas importadas entram na busca por significado, então aparecem no contexto quando o assunto
+  bate ("isso tem a ver com aquela conversa de março").

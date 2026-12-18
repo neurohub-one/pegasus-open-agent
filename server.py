@@ -31,6 +31,7 @@ import autoedicao
 import brain
 import chat_store
 import config
+import importador
 import conhecimento
 import leitura
 import groq_client
@@ -863,6 +864,27 @@ def create_app() -> FastAPI:
     @r.get("/api/conhecimento/tratar/{tid}")
     async def conhecimento_tarefa(tid: str):
         return json_response(200, {"ok": True, "tarefa": leitura.tarefa(tid)})
+
+    # ---- Fase 5: importador de conversas (ChatGPT, Claude, Gemini)
+    @r.post("/api/importar")
+    async def importar_abrir(request: Request):
+        """Recebe o .zip ou .json exportado (corpo cru, nome em X-Filename) e devolve as conversas achadas."""
+        from urllib.parse import unquote
+        dados = await read_body(request, importador.MAX_ARQUIVO)
+        return json_response(201, {"ok": True, **await call(importador.abrir, config.load_config(),
+                                                            unquote(request.headers.get("x-filename") or ""), dados)})
+
+    @r.post("/api/importar/{sid}")
+    async def importar_rodar(sid: str, request: Request):
+        body = await json_body(request)
+        ids = body.get("ids") if isinstance(body.get("ids"), list) else []
+        return json_response(202, {"ok": True, "andamento": await call(
+            importador.importar, config.load_config(), sid, [str(i) for i in ids],
+            body.get("resumir") is True, body.get("ideias_na_inbox") is True)})
+
+    @r.get("/api/importar/{sid}")
+    async def importar_andamento(sid: str):
+        return json_response(200, {"ok": True, "andamento": importador.andamento(sid)})
 
     @r.delete("/api/conhecimento/rascunhos/{rid}")
     async def conhecimento_descartar(rid: str):

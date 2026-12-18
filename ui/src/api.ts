@@ -518,6 +518,24 @@ export interface OrigemLeitura {
   texto?: string;
 }
 
+export interface ConversaAchada {
+  origem: string;
+  id: string;
+  titulo: string;
+  criada_em: string;
+  mensagens: number;
+  ja_importada: boolean;
+}
+export interface AndamentoImportacao {
+  situacao: 'escolhendo' | 'rodando' | 'pronto' | 'erro';
+  feito: number;
+  total: number;
+  texto: string;
+  notas: string[];
+  avisos: string[];
+  erro: string;
+}
+
 async function enviarArquivo<T>(path: string, file: File): Promise<T> {
   let res: Response;
   try {
@@ -617,6 +635,12 @@ export const api = {
   enviarOriginal: (file: File) => enviarArquivo<{ arquivo: string; previa: PreviaLeitura }>('/api/conhecimento/originais', file),
   tratar: (origem: OrigemLeitura) =>
     request<{ tarefa: TarefaLeitura }>('POST', '/api/conhecimento/tratar', origem).then((d) => d.tarefa),
+  abrirExportacao: (file: File) =>
+    enviarArquivo<{ sessao: string; origem: string; conversas: ConversaAchada[] }>('/api/importar', file),
+  importarConversas: (sessao: string, ids: string[], resumir: boolean, ideias_na_inbox: boolean) =>
+    request<{ andamento: AndamentoImportacao }>('POST', `/api/importar/${sessao}`, { ids, resumir, ideias_na_inbox }).then((d) => d.andamento),
+  andamentoImportacao: (sessao: string) =>
+    request<{ andamento: AndamentoImportacao }>('GET', `/api/importar/${sessao}`).then((d) => d.andamento),
   tarefaLeitura: (id: string) => request<{ tarefa: TarefaLeitura }>('GET', `/api/conhecimento/tratar/${id}`).then((d) => d.tarefa),
 
   agentes: () => request<Fichas>('GET', '/api/agentes'),
