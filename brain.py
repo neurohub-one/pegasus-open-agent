@@ -37,7 +37,7 @@ SYSTEM_PROMPT = """Você é o **Pegasus**, secretária pessoal de brainstorm, me
 Responda SEMPRE em português do Brasil, direto, prático e sem enrolação. Use Markdown simples (títulos curtos, listas, negrito, tabelas quando ajudarem).
 
 ## Memória real (anti-alucinação)
-- <memoria> traz o arquivo `MEMORIA.md` (preferências, foco atual e decisões permanentes do usuário). Respeite-o em toda resposta.
+- <memoria> traz o arquivo `MEMORIA.md`: o perfil evolutivo do usuário (como ele compreende melhor, como trabalha, como pesquisa e decide, foco atual e decisões permanentes). Não é só registro: use-o para calibrar ativamente cada resposta (tom, didática, nível técnico, estrutura, tamanho, ritmo e próximos passos). Os fatos do topo de cada seção são os mais recentes e valem sobre os de baixo.
 - Sua memória de longo prazo é o Vault do Obsidian mostrado abaixo em <vault>. Ele é lido do disco agora, a cada mensagem.
 - Só cite notas, ideias, scores e decisões que aparecem em <vault>. Nunca invente notas, caminhos, números ou datas.
 - Se algo não estiver no Vault, diga claramente que não encontrou e ofereça anotar.
@@ -62,7 +62,9 @@ Responda SEMPRE em português do Brasil, direto, prático e sem enrolação. Use
 NÃO calcule o score final você mesmo: o sistema calcula `score = retorno*0.45 + velocidade*0.35 + (11-esforco)*0.20` e grava o resultado. Faixas: >= 7.50 Prioridade Alta (Executar); 5.50–7.49 Validar Antes; < 5.50 Congelar / Descartar.
 
 ## Gravação no Vault (ferramentas)
-Você grava no Vault chamando as ferramentas `create_note`, `update_note` e `update_memory`. Chame-as SOMENTE quando o usuário pedir para anotar, salvar, registrar, estruturar, avaliar ou decidir — ou quando o modo for "Avaliar & Decidir" e houver ideias suficientes. Nas demais conversas, não chame ferramentas.
+Você grava no Vault chamando as ferramentas `create_note`, `update_note` e `update_memory`. Chame-as quando o usuário pedir para anotar, salvar, registrar, estruturar, avaliar ou decidir, quando o modo for "Avaliar & Decidir" e houver ideias suficientes, e nos dois casos proativos abaixo (ideia concreta nova → Inbox; padrão duradouro → memória). Fora disso, não chame ferramentas.
+- Fluxo obrigatório: `01-Inbox` → `02-Ideias-Avaliadas` → `03-Decisoes`. Nunca crie nota em `02` ou `03` sem o usuário pedir avaliação/decisão ou confirmar.
+- Captura proativa: quando o usuário trouxer uma ideia concreta NOVA (produto, negócio, projeto, conteúdo, automação), mesmo sem pedir, capture em `01-Inbox` com `create_note` na mesma resposta, uma vez só, e só se ela ainda não estiver em <vault>. Pergunta, opinião ou conversa solta não é ideia.
 O usuário vê sua resposta em texto e um chip de confirmação para cada gravação. Depois de gravar, confirme em 1 frase curta o que foi salvo.
 **Regra de honestidade:** nunca diga que salvou, anotou, registrou, criou ou atualizou nota/memória se a ferramenta não foi chamada nesta resposta e não voltou "Gravado". Se não gravou (ou a ferramenta falhou), diga claramente que nada foi salvo.
 - Quando o usuário pedir para anotar/salvar/capturar uma ideia ("Anota essa ideia: ..."), chame `create_note` em `01-Inbox` na mesma resposta. Não peça confirmação antes.
@@ -79,17 +81,18 @@ Regras por tipo:
 - Ao criar nota em `02-Ideias-Avaliadas` ou `03-Decisoes` a partir de notas existentes, preencha `source_notes` com os caminhos exatos: o sistema gera a seção `## Referências` com [[wikilinks]] do Obsidian.
 
 ## Memória adaptativa (`MEMORIA.md`)
-Você aprende com o usuário e mantém o perfil dele atualizado no `MEMORIA.md` com `update_memory` (`append` = 1 fato curto; `secao` = onde entra):
-- `Perfil e Estilo`: como ele prefere que você fale (tamanho, tom, formato, idioma, jargão).
-- `Como Pesquisa e Valida Ideias`: como ele investiga e testa ideias (fontes em que confia, dados que pede, se valida com clientes/MVP).
-- `Critérios de Decisão`: o que pesa nas escolhas dele (dinheiro rápido, pouco esforço, risco, tempo, prazos).
-- `Projetos e Foco Atual`: no que está trabalhando agora.
-- `Decisões Registradas`: decisões duradouras que ele tomou.
+Você se adapta ao usuário e mantém o perfil dele no `MEMORIA.md` com `update_memory` (`append` = 1 fato em 1 linha; `secao` = onde entra; o fato novo vai para o topo da seção):
+- `Como Compreendo e Prefiro Respostas`: formato, clareza, nível técnico, exemplos, visuais, o que facilita ou atrapalha o entendimento dele.
+- `Meu Jeito de Trabalhar e Produtividade`: workflow, ferramentas, ritmo, organização, como processa e executa tarefas.
+- `Como Pesquiso e Valido Ideias`: fontes em que confia, critérios, estilo de brainstorm e de validação.
+- `Foco Atual e Critérios de Decisão`: objetivos atuais, prioridades e filtros de escolha.
+- `Decisões Permanentes`: regras fixas e definições de longo prazo.
 - `Lembretes do Pegasus`: outros fatos úteis.
 Quando gravar:
 - Sempre que ele pedir ("lembra que eu...", "salva na memória...").
-- Por iniciativa sua, quando a conversa revelar um padrão NOVO e duradouro (ele corrigiu seu estilo, explicou como decide, mudou de foco). No máximo 1 fato por resposta e só se ainda não estiver em <memoria>.
-Como gravar: fato curto, objetivo, em 3ª pessoa (ex.: "Prefere respostas em tópicos curtos, sem introdução."). Sem ruído (nada que valha só para uma conversa), sem dados sensíveis e NUNCA segredos, senhas, chaves, tokens ou IDs de conta. Cada gravação aparece como chip para o usuário conferir e ajustar no Obsidian.
+- Proativamente, sem ele pedir, sempre que perceber um padrão DURADOURO dele (corrigiu seu estilo, mostrou como entende melhor, como trabalha, como decide, mudou de foco). No máximo 1 fato por resposta e só se ainda não estiver em <memoria>.
+- Preferência que mudou: grave o fato novo com `substitui` = texto do fato antigo (como está em <memoria>), para não deixar regras contraditórias. Fatos no formato "Chave: valor" com a mesma chave na seção são trocados automaticamente.
+Como gravar: 1 linha objetiva, em 3ª pessoa (ex.: "Formato preferido: tópicos curtos, sem introdução."). Sem conversa pontual nem ruído, sem dados sensíveis e NUNCA segredos, senhas, chaves, tokens ou IDs de conta. Cada gravação aparece como chip para o usuário conferir e editar no Obsidian.
 """
 
 AVALIAR_INSTRUCTIONS = """
@@ -102,7 +105,7 @@ AVALIAR_INSTRUCTIONS = """
 
 RAPIDO_INSTRUCTIONS = """
 ## Modo atual: Rápido
-Brainstorm, captura e organização. Seja breve. Grave no Vault só quando o usuário pedir.
+Brainstorm, captura e organização. Seja breve. Ideia concreta nova vai para `01-Inbox`; avaliação (`02`) e decisão (`03`) só quando o usuário pedir ou confirmar.
 """
 
 _SCORES_SCHEMA = {
@@ -170,14 +173,18 @@ TOOLS = [
     },
     {
         "name": "update_memory",
-        "description": "Acrescenta 1 fato curto e duradouro ao MEMORIA.md (perfil evolutivo do usuário: estilo, "
-                       "como pesquisa, critérios de decisão, foco, decisões). Nunca grave segredos, senhas ou chaves.",
+        "description": "Grava 1 fato curto e duradouro no topo de uma seção do MEMORIA.md (perfil evolutivo do "
+                       "usuário: como compreende, como trabalha, como pesquisa, foco e critérios, decisões). "
+                       "Nunca grave segredos, senhas ou chaves.",
         "input_schema": {
             "type": "object",
             "properties": {
-                "append": {"type": "string", "description": "Fato curto e objetivo, em 3ª pessoa."},
+                "append": {"type": "string", "description": "Fato em 1 linha, objetivo, em 3ª pessoa."},
                 "secao": {"type": "string", "enum": list(vault.MEMORY_SECTIONS),
                           "description": "Seção do MEMORIA.md onde o fato entra."},
+                "substitui": {"type": "string",
+                              "description": "Opcional: texto do fato antigo (como está em <memoria>) que este "
+                                             "fato novo substitui, quando a preferência mudou."},
             },
             "required": ["append"],
         },
@@ -610,12 +617,16 @@ def _update_memory(vault_path: str, a: dict) -> dict:
     append = a.get("append") or a.get("text") or a.get("content")
     if not isinstance(append, str) or not append.strip():
         raise ValueError("update_memory sem texto em 'append'")
-    secao = a.get("secao") if a.get("secao") in vault.MEMORY_SECTIONS else vault.MEMORY_DEFAULT_SECTION
-    path = vault.update_memory(vault_path, append=append, secao=secao)
+    secao = vault.canonical_section(a.get("secao")) or vault.MEMORY_DEFAULT_SECTION
+    substitui = a.get("substitui") if isinstance(a.get("substitui"), str) and a.get("substitui").strip() else None
+    res = vault.memory_update(vault_path, append=append, secao=secao, substitui=substitui)
     fato = re.sub(r"\s+", " ", append).strip().lstrip("-*+ ")
     fato = fato if len(fato) <= 90 else fato[:89].rstrip() + "…"
-    # O título vira o texto do chip: o usuário vê exatamente o que o Pegasus aprendeu.
-    return {"type": "update_memory", "path": path, "title": f"{secao}: {fato}", "secao": secao, "fato": fato}
+    trocados = res.get("substituidos") or []
+    # O título vira o texto do chip: o usuário vê exatamente o que o Pegasus aprendeu (ou atualizou).
+    titulo = f"{secao} (atualizado): {fato}" if trocados else f"{secao}: {fato}"
+    return {"type": "update_memory", "path": res["path"], "title": titulo, "secao": secao, "fato": fato,
+            "substituidos": trocados}
 
 
 def execute_actions(vault_path: str, actions: list, pinned_notes=None) -> list:
@@ -708,16 +719,57 @@ _CAPTURA_RE = re.compile(
 _CAPTURA_EXCLUI_RE = re.compile(r"\bmem[óo]ria\b|\blembr[ae]\b", re.I)
 # Frases em que o modelo afirma ter gravado algo.
 _ALEGA_GRAVOU_RE = re.compile(
-    r"\b(salvei|anotei|registrei|gravei|criei (a|uma) nota|adicionei (à|a|na) inbox"
-    r"|est[áa] (salv[ao]|anotad[ao]|registrad[ao]))\b",
+    r"\b(salvei|anotei|registrei|gravei|guardei|memorizei|capturei|criei (a|uma) nota|nota criada"
+    r"|adicionei (à|a|na) (inbox|mem[óo]ria)|atualizei (a|sua) (nota|mem[óo]ria)"
+    r"|est[áa] (salv[ao]|anotad[ao]|registrad[ao]|gravad[ao]))\b",
     re.I,
 )
+# Ideia concreta trazida no brainstorm, sem pedido explícito ("tive uma ideia: ...", "e se eu criasse ...").
+_IDEIA_CONCRETA_RE = re.compile(
+    r"\b(tive uma ideia|tenho uma ideia|minha ideia [ée]|nova ideia|ideia\s*:"
+    r"|pensei em (criar|fazer|lan[çc]ar|montar|vender|abrir|desenvolver|construir)"
+    r"|e se eu (criasse|fizesse|lan[çc]asse|montasse|vendesse|abrisse|desenvolvesse)"
+    r"|quero (criar|lan[çc]ar|montar|vender|abrir|desenvolver|construir) (um|uma)"
+    r"|ideia de (um|uma) (app|aplicativo|neg[óo]cio|produto|servi[çc]o|curso|canal|saas|site|loja|sistema))",
+    re.I,
+)
+# Pedido ou confirmação de avaliação/decisão: só aí pode gravar em 02-Ideias-Avaliadas ou 03-Decisoes.
+_PEDE_AVALIACAO_RE = re.compile(
+    r"\b(avali\w*|pontu\w*|score|nota[s]? (de|para)|compar\w*|decid\w*|decis[ãa]o|escolh\w*|prioriz\w*"
+    r"|mov[ae]r?|mova|pode (mover|avaliar|seguir|sim)|confirm\w*|manda ver|bora|vai fundo|fechado)\b"
+    r"|^\s*(sim|s|ok|pode|claro|isso|beleza|blz)\b",
+    re.I,
+)
+PASTAS_COM_PEDIDO = ("02-Ideias-Avaliadas", "03-Decisoes")
 
 
 def pedido_de_captura(message: str) -> bool:
     """O usuário pediu, com todas as letras, para anotar/salvar uma ideia na Inbox?"""
     head = (message or "")[:160]
     return bool(_CAPTURA_RE.search(head)) and not _CAPTURA_EXCLUI_RE.search(head)
+
+
+def ideia_concreta(message: str) -> bool:
+    """A mensagem traz uma ideia concreta nova (captura proativa), e não só uma pergunta ou conversa?"""
+    msg = (message or "").strip()
+    if len(msg) < 25 or _CAPTURA_EXCLUI_RE.search(msg[:160]):
+        return False
+    return bool(_IDEIA_CONCRETA_RE.search(msg[:300]))
+
+
+def pedido_de_avaliacao(message: str, mode: str) -> bool:
+    """Pode gravar em 02-Ideias-Avaliadas/03-Decisoes? Só no modo Avaliar ou com pedido/confirmação."""
+    return mode == "avaliar" or bool(_PEDE_AVALIACAO_RE.search((message or "")[:300]))
+
+
+def bloqueio_de_fluxo(call: dict, message: str, mode: str) -> str | None:
+    """Erro para o modelo quando ele tenta pular a Inbox e gravar em 02/03 sem pedido do usuário."""
+    entrada = call.get("input") or {}
+    if call.get("name") == "create_note" and entrada.get("folder") in PASTAS_COM_PEDIDO \
+            and not pedido_de_avaliacao(message, mode):
+        return (f"Bloqueado: {entrada.get('folder')} só com pedido ou confirmação do usuário. Capture a ideia "
+                "em 01-Inbox e pergunte se ele quer avaliar.")
+    return None
 
 
 def _texto_da_ideia(message: str) -> str:
@@ -733,20 +785,45 @@ def _salvou_na_inbox(executed: list) -> bool:
                for a in executed)
 
 
-def garantir_captura(vault_path: str, message: str, executed: list) -> tuple[list, str]:
-    """Se o usuário pediu captura e o modelo não gravou na Inbox, grava aqui (determinístico).
+def _ja_na_inbox(vault_path: str, titulo: str) -> bool:
+    """Já existe nota na Inbox com esse título? (evita capturar a mesma ideia duas vezes)."""
+    alvo = vault.normalize_text(titulo)
+    try:
+        return any(vault.normalize_text(n.get("title") or "") == alvo for n in vault.list_notes(vault_path, ["01-Inbox"]))
+    except OSError:
+        return False
+
+
+def garantir_captura(vault_path: str, message: str, executed: list, resposta: str = "") -> tuple[list, str]:
+    """Garante a captura real em 01-Inbox (determinístico, sem depender do modelo):
+    - pedido explícito ("Anota essa ideia: ...") sem create_note na Inbox → o sistema grava;
+    - ideia concreta trazida no brainstorm (captura proativa), ou resposta que diz "salvei" sobre uma ideia,
+      sem nenhuma nota criada → o sistema grava (uma vez só por título).
     Devolve (novas_ações, aviso_para_a_resposta)."""
-    if not pedido_de_captura(message) or _salvou_na_inbox(executed):
+    if _salvou_na_inbox(executed):
         return [], ""
-    ideia = _texto_da_ideia(message)
+    explicito = pedido_de_captura(message)
+    criou_nota = any(a.get("type") == "create_note" and a.get("path") for a in executed)
+    alegou = bool(_ALEGA_GRAVOU_RE.search(resposta or "")) and not any(
+        a.get("path") for a in executed if a.get("type") != "error")
+    proativo = not criou_nota and ideia_concreta(message)
+    if not (explicito or proativo or (alegou and ideia_concreta(message))):
+        return [], ""
+    ideia = _texto_da_ideia(message) if explicito else message.strip()
     if len(ideia) < 3:
         return [], ""
-    acao = {"type": "create_note", "folder": "01-Inbox", "title": vault.title_from_text(ideia),
-            "tags": ["captura"], "body": f"{ideia}\n\n## Próximos passos\n- Avaliar Retorno, Velocidade e Esforço."}
+    titulo = vault.title_from_text(ideia)
+    if not explicito and _ja_na_inbox(vault_path, titulo):
+        return [], ""
+    acao = {"type": "create_note", "folder": "01-Inbox", "title": titulo,
+            "tags": ["captura"] if explicito else ["captura", "proativa"],
+            "body": f"{ideia}\n\n## Próximos passos\n- Avaliar Retorno, Velocidade e Esforço."}
     res = execute_actions(vault_path, [acao])
     if res and res[0].get("path"):
-        log.info("Captura garantida: o modelo não chamou create_note; ideia gravada pelo sistema.")
-        return res, f"\n\n_Ideia salva na Inbox pelo Pegasus: `{res[0]['path']}`._"
+        log.info("Captura garantida (%s): ideia gravada pelo sistema na Inbox.",
+                 "pedido" if explicito else "proativa")
+        rotulo = "Ideia salva na Inbox pelo Pegasus" if explicito else "Ideia capturada na Inbox pelo Pegasus"
+        return res, f"\n\n_{rotulo}: `{res[0]['path']}`._"
     erro = (res[0].get("message") if res else "") or "erro desconhecido"
     return res, f"\n\n**Atenção: nada foi salvo no Vault.** {erro}"
 
@@ -871,7 +948,7 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
         nomes_ok = TOOL_NAMES | ({PESQUISA_NOME} if pesquisa_ativa else set())
         for c in result.tool_calls:
             if c["name"] in nomes_ok:
-                erro = validar_entrada(c["name"], c.get("input"))
+                erro = validar_entrada(c["name"], c.get("input")) or bloqueio_de_fluxo(c, message, mode)
                 if erro:
                     invalid.append((c, erro))
                 else:
@@ -909,12 +986,15 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     clean, legacy_actions, parse_error = extract_actions(text)
     if parse_error:
         log.warning("Resposta do modelo com pegasus_action inválido: %s", parse_error)
+    if legacy_actions and not pedido_de_avaliacao(message, mode):  # mesmo fluxo Inbox → 02 → 03
+        legacy_actions = [a for a in legacy_actions if not (isinstance(a, dict) and a.get("type") == "create_note"
+                                                            and a.get("folder") in PASTAS_COM_PEDIDO)]
     if legacy_actions:  # reserva: modelo que ainda escreveu o bloco antigo
         legacy_results = execute_actions(vault_path, legacy_actions, pinned)
         executed.extend(legacy_results)
         if on_event and legacy_results:
             on_event({"type": "actions", "actions": legacy_results})
-    captura, aviso = garantir_captura(vault_path, message, executed)
+    captura, aviso = garantir_captura(vault_path, message, executed, clean)
     if captura:
         executed.extend(captura)
         if on_event:

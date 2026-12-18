@@ -76,24 +76,24 @@ class TestCapturaGarantida(BaseVault):
 
 class TestMemoriaAdaptativa(BaseVault):
     def test_fato_entra_na_secao_e_vira_chip(self):
-        r = brain.execute_actions(self.vp, [{"type": "update_memory", "secao": "Critérios de Decisão",
+        r = brain.execute_actions(self.vp, [{"type": "update_memory", "secao": "Foco Atual e Critérios de Decisão",
                                              "append": "Prioriza ideias que dão dinheiro em até 30 dias."}])[0]
         self.assertEqual(r["type"], "update_memory")
-        self.assertIn("Critérios de Decisão: Prioriza ideias", r["title"])
+        self.assertIn("Foco Atual e Critérios de Decisão: Prioriza ideias", r["title"])
         mem = vault.read_memory(self.vp, max_chars=None)
-        secao = mem.split("## Critérios de Decisão", 1)[1].split("\n## ", 1)[0]
+        secao = mem.split("## Foco Atual e Critérios de Decisão", 1)[1].split("\n## ", 1)[0]
         self.assertIn("- Prioriza ideias que dão dinheiro em até 30 dias.", secao)
 
     def test_secao_criada_em_memoria_antiga(self):
         Path(self.vp, vault.MEMORY_FILE).write_text("# Memória\n\n## Perfil e Estilo\n- Direto.\n", encoding="utf-8")
-        vault.update_memory(self.vp, append="Valida ideias com 5 clientes antes.", secao="Como Pesquisa e Valida Ideias")
+        vault.update_memory(self.vp, append="Valida ideias com 5 clientes antes.", secao="Como Pesquiso e Valido Ideias")
         mem = vault.read_memory(self.vp, max_chars=None)
-        self.assertIn("## Como Pesquisa e Valida Ideias\n- Valida ideias com 5 clientes antes.", mem)
+        self.assertIn("## Como Pesquiso e Valido Ideias\n- Valida ideias com 5 clientes antes.", mem)
 
     def test_sem_repeticao_e_sem_segredo(self):
-        vault.update_memory(self.vp, append="Prefere tópicos curtos.", secao="Perfil e Estilo")
+        vault.update_memory(self.vp, append="Prefere tópicos curtos.", secao="Como Compreendo e Prefiro Respostas")
         with self.assertRaises(ValueError):
-            vault.update_memory(self.vp, append="prefere tópicos curtos", secao="Perfil e Estilo")
+            vault.update_memory(self.vp, append="prefere tópicos curtos", secao="Como Compreendo e Prefiro Respostas")
         with self.assertRaises(ValueError):
             vault.update_memory(self.vp, append="Minha chave é gsk_ABCDEF1234567890")
         with self.assertRaises(ValueError):
@@ -103,7 +103,7 @@ class TestMemoriaAdaptativa(BaseVault):
     def test_schema_tem_secoes(self):
         tool = next(t for t in brain.TOOLS if t["name"] == "update_memory")
         self.assertEqual(tool["input_schema"]["properties"]["secao"]["enum"], list(vault.MEMORY_SECTIONS))
-        self.assertIsNone(brain.validar_entrada("update_memory", {"append": "x", "secao": "Perfil e Estilo"}))
+        self.assertIsNone(brain.validar_entrada("update_memory", {"append": "x", "secao": "Decisões Permanentes"}))
         self.assertIsNotNone(brain.validar_entrada("update_memory", {"append": "x", "secao": "Outra"}))
 
 

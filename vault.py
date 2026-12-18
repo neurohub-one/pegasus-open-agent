@@ -464,34 +464,52 @@ MEMORY_APPEND_MAX = 600
 
 DEFAULT_MEMORY = """# Memória Persistente — Pegasus
 
-Este arquivo guarda o perfil evolutivo do usuário: como ele fala, pesquisa e decide, o foco atual e as
-decisões permanentes. O Pegasus lê este arquivo como contexto fixo em todas as conversas e acrescenta
-fatos curtos quando aprende algo útil (cada gravação aparece como chip na conversa). Edite à vontade.
+Este arquivo guarda o perfil evolutivo do usuário: como ele compreende melhor as respostas, como trabalha,
+como pesquisa e valida ideias, o foco atual e as decisões permanentes. O Pegasus lê este arquivo em todas as
+conversas, calibra cada resposta por ele e grava fatos curtos quando aprende algo duradouro (cada gravação
+aparece como chip na conversa). Os fatos mais recentes ficam no topo de cada seção. Edite à vontade.
 
-## Perfil e Estilo
+## Como Compreendo e Prefiro Respostas
 - Preferência de comunicação: direta, prática, em português do Brasil.
 
-## Como Pesquisa e Valida Ideias
+## Meu Jeito de Trabalhar e Produtividade
 
-## Critérios de Decisão
+## Como Pesquiso e Valido Ideias
 
-## Projetos e Foco Atual
+## Foco Atual e Critérios de Decisão
 
-## Decisões Registradas
+## Decisões Permanentes
 
 ## Lembretes do Pegasus
 """
 
 # Seções do MEMORIA.md onde o Pegasus grava os aprendizados (`update_memory` com `secao`).
 MEMORY_SECTIONS = (
-    "Perfil e Estilo",
-    "Como Pesquisa e Valida Ideias",
-    "Critérios de Decisão",
-    "Projetos e Foco Atual",
-    "Decisões Registradas",
+    "Como Compreendo e Prefiro Respostas",
+    "Meu Jeito de Trabalhar e Produtividade",
+    "Como Pesquiso e Valido Ideias",
+    "Foco Atual e Critérios de Decisão",
+    "Decisões Permanentes",
     "Lembretes do Pegasus",
 )
 MEMORY_DEFAULT_SECTION = "Lembretes do Pegasus"
+# Nomes antigos das seções (MEMORIA.md criados antes): o fato entra no título antigo se o novo não existir,
+# sem renomear nada no arquivo do usuário.
+MEMORY_LEGACY_SECTIONS = {
+    "Perfil e Estilo": "Como Compreendo e Prefiro Respostas",
+    "Como Pesquisa e Valida Ideias": "Como Pesquiso e Valido Ideias",
+    "Critérios de Decisão": "Foco Atual e Critérios de Decisão",
+    "Projetos e Foco Atual": "Foco Atual e Critérios de Decisão",
+    "Decisões Registradas": "Decisões Permanentes",
+}
+MEMORY_ITEM_CONTEXT_CHARS = 400  # no contexto resumido, cada fato longo é cortado neste tamanho
+
+
+def canonical_section(secao):
+    """Nome atual da seção (aceita os nomes antigos); None se não for uma seção conhecida."""
+    if secao in MEMORY_SECTIONS:
+        return secao
+    return MEMORY_LEGACY_SECTIONS.get(secao)
 
 
 def memory_path(vault_path) -> Path:
@@ -512,15 +530,63 @@ def _ensure_memory(vault_path) -> Path:
     return target
 
 
+def _memory_sections(body: str):
+    """Divide o corpo do MEMORIA.md em (título_da_seção, [itens]) na ordem do arquivo.
+    Itens são as linhas não vazias da seção (comentários HTML e citações ficam de fora)."""
+    sections, current = [], None
+    for raw in body.split("\n"):
+        line = raw.rstrip()
+        if line.startswith("## "):
+            current = (line[3:].strip(), [])
+            sections.append(current)
+        elif current is not None and line.strip() and not line.lstrip().startswith(("<!--", ">")):
+            current[1].append(line)
+    return sections
+
+
+def _memory_compact(text: str, max_chars: int) -> str:
+    """Resumo do MEMORIA.md que cabe em `max_chars` sem perder os fatos mais recentes.
+
+    Os fatos novos entram no topo de cada seção, então o 1º item de cada seção é o mais recente. Os itens
+    entram em rodadas (o 1º de todas as seções, depois o 2º...) até o orçamento acabar: nenhuma seção
+    perde o seu aprendizado mais recente por causa do tamanho das outras."""
+    _fm, body = split_frontmatter(text)
+    title = next((l.strip() for l in body.split("\n") if l.startswith("# ")), "# Memória Persistente")
+    sections = [(h, items) for h, items in _memory_sections(body) if items]
+    marker = "\n…(memória resumida: fatos mais antigos omitidos; veja o MEMORIA.md)"
+    budget = max_chars - len(title) - len(marker) - 2
+    budget -= sum(len(h) + 5 for h, _ in sections)
+    item_max = max(60, min(MEMORY_ITEM_CONTEXT_CHARS, max_chars // 4))
+    chosen = [[] for _ in sections]
+    depth = max((len(items) for _, items in sections), default=0)
+    for rank in range(depth):
+        for i, (_h, items) in enumerate(sections):
+            if rank >= len(items):
+                continue
+            item = items[rank] if len(items[rank]) <= item_max else items[rank][: item_max - 1].rstrip() + "…"
+            if len(item) + 1 <= budget:
+                chosen[i].append(item)
+                budget -= len(item) + 1
+    parts = [title]
+    for (h, _items), picked in zip(sections, chosen):
+        if picked:
+            parts.append(f"\n## {h}\n" + "\n".join(picked))
+    out = "\n".join(parts).rstrip() + marker
+    return out if len(out) <= max_chars else out[: max_chars - len(marker)].rstrip() + marker
+
+
 def read_memory(vault_path, max_chars=MEMORY_CONTEXT_CHARS) -> str:
-    """Lê MEMORIA.md (cria o padrão se faltar). `max_chars=None` devolve o arquivo inteiro."""
+    """Lê MEMORIA.md (cria o padrão se faltar). `max_chars=None` devolve o arquivo inteiro.
+
+    Acima de `max_chars`, devolve um resumo por seção que sempre mantém os fatos mais recentes (topo de
+    cada seção) em vez de cortar o fim do arquivo."""
     target = _ensure_memory(vault_path)
     try:
         text = target.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
     if max_chars is not None and len(text) > max_chars:
-        text = text[:max_chars].rstrip() + "\n…(memória truncada)"
+        text = _memory_compact(text, max_chars)
     return text
 
 
@@ -535,54 +601,102 @@ def _touch_memory_date(text: str) -> str:
 # Nada que pareça segredo entra na memória (chaves de API, tokens, IDs de organização, senhas).
 _MEMORY_SECRET_RE = re.compile(
     r"gsk_[A-Za-z0-9]{6,}|sk-[A-Za-z0-9_\-]{6,}|AIza[0-9A-Za-z_\-]{10,}|org_[A-Za-z0-9]{6,}"
-    r"|\b(senha|password|api[ _-]?key|token|segredo)\b\s*[:=]",
+    r"|gh[pousr]_[A-Za-z0-9]{10,}|xox[abp]-[A-Za-z0-9\-]{10,}|eyJ[A-Za-z0-9_\-]{20,}"
+    r"|\b(senha|password|api[ _-]?key|token|segredo|chave)\b\s*(de\s+\w+\s*)?[:=]",
     re.I,
 )
+_BULLET_RE = re.compile(r"^[-*+]\s")
 
 
 def _memory_line(append: str) -> str:
     line = re.sub(r"\s+", " ", append).strip()[:MEMORY_APPEND_MAX]
-    return line if re.match(r"^[-*+]\s", line) else "- " + line
+    return line if _BULLET_RE.match(line) else "- " + line
 
 
 def _norm_fact(line: str) -> str:
     return re.sub(r"[^\w]+", " ", re.sub(r"^[-*+]\s+", "", line).lower()).strip()
 
 
+def _fact_key(line: str) -> str:
+    """Chave de um fato no formato "Chave: valor" (ex.: "Formato preferido: tópicos"); "" se não tiver."""
+    m = re.match(r"^[-*+]\s+\**([^:\n]{3,40}?)\**\s*:\s+\S", line.strip())
+    return _norm_fact(m.group(1)) if m else ""
+
+
+def _section_bounds(lines: list, section):
+    """(índice do título, fim) da seção `## section` (ou de um nome antigo equivalente); None se faltar."""
+    nomes = [section] + [old for old, new in MEMORY_LEGACY_SECTIONS.items() if new == section]
+    for nome in nomes:
+        head = next((i for i, l in enumerate(lines) if l.strip().lower() == f"## {nome}".lower()), None)
+        if head is not None:
+            end = next((i for i in range(head + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+            return head, end
+    return None
+
+
 def _insert_in_section(text: str, section: str, line: str) -> str:
-    """Põe `line` no fim da seção `## section` (cria a seção no fim do arquivo se não existir)."""
+    """Põe `line` no TOPO da seção `## section` (mais recente primeiro). Cria a seção no fim se faltar."""
     lines = text.rstrip("\n").split("\n")
-    head = next((i for i, l in enumerate(lines) if l.strip().lower() == f"## {section}".lower()), None)
-    if head is None:
+    bounds = _section_bounds(lines, section)
+    if bounds is None:
         return "\n".join(lines) + f"\n\n## {section}\n{line}\n"
-    end = next((i for i in range(head + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
-    last = end
-    while last > head + 1 and not lines[last - 1].strip():
-        last -= 1
-    lines.insert(last, line)
+    head, end = bounds
+    pos = head + 1
+    while pos < end and lines[pos].lstrip().startswith(("<!--", ">")):
+        pos += 1  # comentário/descrição logo abaixo do título continua em cima
+    lines.insert(pos, line)
     return "\n".join(lines) + "\n"
 
 
-def update_memory(vault_path, content=None, append=None, secao=None) -> str:
-    """Substitui (`content`) ou acrescenta um fato (`append`) em MEMORIA.md. Escrita atômica UTF-8.
+def _remove_facts(text: str, section, old, key: str):
+    """Tira de `text` os fatos substituídos: o que bate com `old` (texto do fato antigo) em qualquer seção,
+    ou, dentro de `section`, o que tem a mesma chave "Chave:" do fato novo. Devolve (texto, removidos)."""
+    lines = text.split("\n")
+    alvo = _norm_fact(old) if isinstance(old, str) else ""
+    bounds = _section_bounds(lines, section) if section else None
+    removed, keep = [], []
+    for i, l in enumerate(lines):
+        if _BULLET_RE.match(l):
+            fato = _norm_fact(l)
+            by_old = bool(alvo) and (fato == alvo or (len(alvo) >= 12 and alvo in fato))
+            by_key = bool(key) and bounds is not None and bounds[0] < i < bounds[1] and _fact_key(l) == key
+            if by_old or by_key:
+                removed.append(l.strip())
+                continue
+        keep.append(l)
+    return "\n".join(keep), removed
 
-    Com `secao` (uma de MEMORY_SECTIONS), o fato entra no fim daquela seção; sem ela, vai para o fim do
-    arquivo (comportamento antigo). Fato repetido ou com cara de segredo é recusado (ValueError).
+
+def update_memory(vault_path, content=None, append=None, secao=None, substitui=None) -> str:
+    """Substitui o arquivo (`content`) ou grava um fato (`append`) em MEMORIA.md. Escrita atômica UTF-8.
+
+    Com `secao` (uma de MEMORY_SECTIONS, ou um nome antigo), o fato entra no TOPO daquela seção (mais
+    recente primeiro); sem ela, vai para o fim do arquivo. Quando uma preferência muda, `substitui` (texto
+    do fato antigo) ou a mesma chave "Chave: valor" na seção trocam o fato antigo pelo novo, sem deixar
+    regras contraditórias. Fato repetido ou com cara de segredo é recusado (ValueError).
     """
+    return memory_update(vault_path, content=content, append=append, secao=secao, substitui=substitui)["path"]
+
+
+def memory_update(vault_path, content=None, append=None, secao=None, substitui=None) -> dict:
+    """Como update_memory, mas diz o que aconteceu: {"path", "secao", "substituidos": [fatos trocados]}."""
     target = _ensure_memory(vault_path)
+    removed, secao_ok = [], None
     with _lock:
         if isinstance(content, str):
             text = content
         elif isinstance(append, str) and append.strip():
             line = _memory_line(append)
-            if _MEMORY_SECRET_RE.search(line):
+            if _MEMORY_SECRET_RE.search(line) or (isinstance(substitui, str) and _MEMORY_SECRET_RE.search(substitui)):
                 raise ValueError("Isso parece um segredo (chave, token ou senha): não gravo na memória.")
             current = target.read_text(encoding="utf-8", errors="replace").rstrip("\n")
             fato = _norm_fact(line)
-            if fato and any(_norm_fact(x) == fato for x in current.split("\n") if re.match(r"^[-*+]\s", x)):
+            if fato and any(_norm_fact(x) == fato for x in current.split("\n") if _BULLET_RE.match(x)):
                 raise ValueError("Esse fato já está no MEMORIA.md; nada foi alterado.")
-            if secao in MEMORY_SECTIONS:
-                text = _touch_memory_date(_insert_in_section(current, secao, line))
+            secao_ok = canonical_section(secao)
+            current, removed = _remove_facts(current, secao_ok, substitui, _fact_key(line))
+            if secao_ok:
+                text = _touch_memory_date(_insert_in_section(current, secao_ok, line))
             else:
                 text = _touch_memory_date(current + "\n" + line + "\n")
         else:
@@ -590,7 +704,7 @@ def update_memory(vault_path, content=None, append=None, secao=None) -> str:
         if len(text.encode("utf-8")) > MAX_NOTE_BYTES:
             raise ValueError("Memória grande demais (máx. 2 MB).")
         _atomic_write(target, text if text.endswith("\n") else text + "\n")
-    return MEMORY_FILE
+    return {"path": MEMORY_FILE, "secao": secao_ok, "substituidos": removed}
 
 
 # ------------------------------------------------------------------ wikilinks do Obsidian
