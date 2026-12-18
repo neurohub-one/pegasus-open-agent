@@ -173,6 +173,11 @@ export function SpecView({ source, agents, folders, onStarted, onCancel }: Props
           placeholder="Gere a prévia ou escreva o SPEC em Markdown."
           aria-label="Texto do SPEC"
         />
+        <p className="muted small">
+          {/crit[ée]rios de aceite/i.test(spec)
+            ? 'Quando o OpenCode terminar, o Pegasus confere os Critérios de Aceite sozinho e devolve com o erro exato até 3 vezes. As linhas [comando] rodam na pasta de trabalho: confira-as antes de executar.'
+            : 'Sem a seção "## Critérios de Aceite", a entrega não passa pela conferência automática.'}
+        </p>
       </section>
 
       {status && <p className="muted" aria-live="polite">{status}</p>}

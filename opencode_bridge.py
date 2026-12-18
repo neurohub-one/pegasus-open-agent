@@ -54,6 +54,7 @@ SUSPENDED_MESSAGE = ("O OpenCode suspendeu a sessão sem conseguir resposta do m
 _procs: dict = {}  # run_id -> Popen (None = thread disparada, processo ainda subindo)
 _stop_reasons: dict = {}  # run_id -> motivo, quando o Pegasus encerra o CLI parado
 _procs_lock = threading.Lock()
+_verificando: set = set()  # run_ids com a conferência automática em andamento (Fase 4)
 _finalize_lock = threading.Lock()
 
 
@@ -113,6 +114,17 @@ Responda APENAS com o Markdown do SPEC, sem cercas de código e sem comentários
 
 ## Restrições e Premissas
 - <restrições técnicas, prazo, custo, premissas>
+
+## Critérios de Aceite
+- [comando] <comando que prova que funciona, rodado na pasta do projeto; ex.: python -m pytest -q>
+- [arquivo] <caminho relativo de um arquivo que precisa existir>
+- [contem] <caminho relativo> :: <texto que precisa aparecer no arquivo>
+- [manual] <critério que não dá para medir por comando ou arquivo>
+
+Regras dos Critérios de Aceite (o Pegasus confere sozinho quando o OpenCode termina): cada linha começa com
+[comando], [arquivo], [contem] ou [manual]. Prefira [comando], [arquivo] e [contem], que o Python confere; use
+[manual] só para o que não dá para medir. Caminhos são relativos à pasta do projeto. Comandos não podem apagar,
+formatar, instalar nada globalmente nem mexer em credenciais. Para tarefas sem código, use [arquivo], [contem] e [manual].
 """
 
 
@@ -232,7 +244,8 @@ def _vault_context(cfg: dict) -> str:
 def _prompt_message(spec_abs: Path, title: str, cfg: dict | None = None) -> str:
     return (_vault_context(cfg) if cfg else "") + (
         f'Execute o SPEC anexado ("{spec_abs.name}") do projeto "{title}" do início ao fim. '
-        "Siga o Objetivo, os Entregáveis Esperados e os Critérios de Pronto. "
+        "Siga o Objetivo, os Entregáveis Esperados, os Critérios de Pronto e os Critérios de Aceite "
+        "(o Pegasus confere os Critérios de Aceite automaticamente quando você terminar). "
         "Ao terminar, responda com um resumo final da entrega: o que foi feito, arquivos criados ou alterados, "
         "como testar e pendências."
     )
@@ -298,9 +311,12 @@ def start_run(cfg: dict, payload: dict) -> dict:
         f"**Executar SPEC:** {title}\n\nAgente: `{agent}` · SPEC: {vault.wikilink(rel_spec)}",
         mode="opencode",
     )
+    import verificacao  # import tardio: verificacao usa maos/, que não depende da ponte
+    criterios = verificacao.extrair_criterios(spec_md)
     run_id = chat_store.create_opencode_run({
         "title": title, "agent": agent, "spec_path": rel_spec, "status": "starting", "started_at": _now_ms(),
-        "chat_id": chat["id"],
+        "chat_id": chat["id"], "workdir": str(workdir.resolve()), "verificar": 1 if criterios else 0,
+        "tentativa": 0,
     })
     chat_store.update_chat(chat["id"], opencode_run_id=run_id)
     cmd = [
@@ -377,6 +393,8 @@ def _run_worker(cfg: dict, run_id: str, cmd: list, workdir: Path) -> None:
     reason = _stop_reasons.pop(run_id, None)
     if reason:
         push(("\n" if tail else "") + reason)
+    if (chat_store.get_opencode_run(run_id) or {}).get("verificar"):
+        _verificando.add(run_id)  # a tela continua "trabalhando" até a conferência terminar
     _try_correlate(cfg, run_id)
     chat_store.update_opencode_run(
         run_id,
@@ -387,6 +405,58 @@ def _run_worker(cfg: dict, run_id: str, cmd: list, workdir: Path) -> None:
     )
     log.info("OpenCode finalizado: run=%s exit=%s", run_id, code)
     _finalize_safely(cfg, run_id)
+    _verificar_safely(cfg, run_id)
+
+
+def _verificar_safely(cfg: dict, run_id: str) -> None:
+    """Fase 4: ciclo de verificação (critérios de aceite) depois de uma execução de SPEC."""
+    try:
+        import verificacao
+        verificacao.depois_da_execucao(cfg, run_id, devolver=devolver_para_corrigir)
+    except Exception:
+        log.exception("Falha na conferência automática (run=%s)", run_id)
+    finally:
+        _verificando.discard(run_id)
+
+
+def devolver_para_corrigir(cfg: dict, run: dict, mensagem: str, tentativa: int) -> str:
+    """Devolve ao OpenCode, na mesma sessão, com os erros exatos da conferência. Devolve o run_id novo."""
+    import verificacao
+    cli = Path(cfg.get("opencode_cli_path") or "")
+    if not cli.is_file():
+        raise ValueError("opencode-cli não encontrado. Ajuste OPENCODE_CLI_PATH no .env.")
+    workdir = Path(run.get("workdir") or "")
+    if not workdir.is_dir():
+        raise ValueError("A pasta do projeto não existe mais.")
+    chat_id = run.get("chat_id")
+    session_id = run.get("session_id") or _try_correlate(cfg, run["id"])
+    origem = run.get("origem_run_id") or run["id"]
+    spec_path = run.get("spec_path") or (chat_store.get_opencode_run(origem) or {}).get("spec_path")
+    if chat_id:
+        chat_store.add_message(chat_id, "user", f"**Pegasus devolveu ao OpenCode** (devolução {tentativa} de "
+                               f"{verificacao.MAX_DEVOLUCOES}):\n\n{mensagem}", mode="opencode")
+    new_id = chat_store.create_opencode_run({
+        "title": run.get("title"), "agent": run.get("agent"), "spec_path": None, "session_id": session_id,
+        "status": "starting", "started_at": _now_ms(), "chat_id": chat_id, "workdir": str(workdir),
+        "verificar": 1, "tentativa": tentativa, "origem_run_id": origem,
+    })
+    if chat_id:
+        chat_store.update_chat(chat_id, opencode_run_id=new_id)
+    cmd = [str(cli), "run"]
+    if session_id:
+        cmd += ["--session", session_id]
+    else:  # sessão não encontrada: começa outra, com o SPEC anexado de novo
+        cmd += ["--title", f"{TITLE_PREFIX}{run.get('title') or 'Correção'}"]
+        if spec_path:
+            try:
+                cmd += ["--file", str(vault.resolve_note_path(cfg["obsidian_vault_path"], spec_path))]
+            except ValueError:
+                pass
+    cmd += ["--agent", run.get("agent") or "gerente", "--auto"]
+    cmd.append(" " + mensagem if mensagem.startswith("-") else mensagem)
+    _spawn(cfg, new_id, cmd, workdir)
+    log.info("OpenCode devolvido para correção: run=%s origem=%s tentativa=%s", new_id, origem, tentativa)
+    return new_id
 
 
 def _finalize_safely(cfg: dict, run_id: str) -> None:
@@ -1136,6 +1206,10 @@ def get_chat_live(cfg: dict, chat_id: str) -> dict:
     if status != "working" and not run.get("reply_msg_id"):
         finalize_chat_run(cfg, run["id"])
         run = chat_store.get_opencode_run(run["id"]) or run
+    conferindo = run["id"] in _verificando
+    if conferindo:  # Fase 4: o OpenCode terminou e o Pegasus está conferindo os critérios de aceite
+        status = "working"
+        partial = partial or "O Pegasus está conferindo os critérios de aceite…"
     started = _int(run.get("started_at")) or _now_ms()
     end = _now_ms() if status == "working" else (_int(run.get("finished_at")) or _now_ms())
     totals = (live or {}).get("totals") or {}
@@ -1148,7 +1222,7 @@ def get_chat_live(cfg: dict, chat_id: str) -> dict:
         "run_id": run["id"],
         "status": status,
         "agent": run.get("agent"),
-        "active_agents": active,
+        "active_agents": active + (["Conferente do Pegasus"] if conferindo else []),
         "session_id": run.get("session_id"),
         "partial_text": config.redact(partial[-PARTIAL_TEXT_CHARS:]) if partial else "",
         "duration_sec": round(max(0, end - started) / 1000, 1),
