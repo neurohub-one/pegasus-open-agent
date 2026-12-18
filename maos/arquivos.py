@@ -175,6 +175,39 @@ def buscar(cfg: dict, texto: str, pasta: str | None = None, arquivos: str | None
     return {"resultados": resultados, "arquivos_lidos": min(vistos, MAX_BUSCA_ARQUIVOS), "cortado": cortado}
 
 
+# ------------------------------------------------------------------ editor (a própria pessoa mexe)
+
+def abrir(cfg: dict, caminho: str) -> dict:
+    """Arquivo inteiro para o editor da tela. Quem edita é a pessoa, então não passa por aprovação e não mascara
+    nada; as regras de pasta permitida e de arquivo protegido valem igual."""
+    raiz, real = resolver(cfg, caminho)
+    data = _ler_bytes(real)
+    if _e_binario(data):
+        raise ArquivoErro("Arquivo binário: o editor só abre texto.")
+    return {"caminho": relativo(raiz, real), "conteudo": _texto_normalizado(data), "hash": _hash(data),
+            "fim_de_linha": "crlf" if b"\r\n" in data else "lf", "bytes": len(data)}
+
+
+def salvar_manual(cfg: dict, caminho: str, conteudo: str, hash_antigo: str | None, criar: bool = False) -> dict:
+    """Grava o que a pessoa editou. Se o arquivo mudou no disco desde que foi aberto, não grava (conflito)."""
+    conteudo = str(conteudo if conteudo is not None else "").replace("\r\n", "\n")
+    if len(conteudo.encode("utf-8")) > MAX_ESCRITA:
+        raise ArquivoErro("Conteúdo grande demais para o editor (máximo 1 MB).")
+    raiz, real = resolver(cfg, caminho, para_escrita=True)
+    if not real.exists() and not criar:
+        raise ArquivoErro("O arquivo não existe mais.")
+    data, eol = _estado_atual(real)
+    if data is not None and _hash(data) != hash_antigo:
+        raise ArquivoErro("O arquivo mudou no disco depois que você o abriu. Nada foi gravado; abra de novo.")
+    payload = {"caminho": relativo(raiz, real), "hash_antigo": _hash(data), "conteudo_novo": conteudo,
+               "fim_de_linha": "crlf" if eol == "\r\n" else "lf",
+               "bom": bool(data and data.startswith(b"\xef\xbb\xbf"))}
+    r = executar_escrita(cfg, payload)
+    novo = real.read_bytes()
+    registro.anotar("editor_salvou", caminho=payload["caminho"], bytes=len(novo))
+    return {"ok": True, "caminho": r["caminho"], "hash": _hash(novo)}
+
+
 # ------------------------------------------------------------------ escrita (com aprovação)
 
 def _estado_atual(real: Path) -> tuple[bytes | None, str]:
@@ -284,5 +317,5 @@ aprovacoes.registrar_executor("escrever_arquivo", executar_escrita)
 aprovacoes.registrar_executor("editar_arquivo", executar_escrita)
 aprovacoes.registrar_executor("mover_arquivo", executar_mover)
 
-__all__ = ["ArquivoErro", "PermissaoNegada", "listar", "ler", "buscar", "propor_escrita", "propor_edicao",
+__all__ = ["ArquivoErro", "PermissaoNegada", "listar", "ler", "buscar", "abrir", "salvar_manual", "propor_escrita", "propor_edicao",
            "propor_mover", "executar_escrita", "executar_mover"]

@@ -16,6 +16,9 @@ dependencies = [
     # computador: os embeddings são gerados localmente (fastembed/ONNX, sem PyTorch).
     "lancedb>=0.42,<0.43",
     "fastembed>=0.9,<1",
+    # Fase 4: terminal dentro do app (WebSocket e PowerShell real; pywinpty só no Windows).
+    "websockets>=15",
+    "pywinpty>=2.0,<4; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]

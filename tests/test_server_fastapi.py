@@ -46,7 +46,13 @@ NEW_ROUTES = {("POST", "/api/chat/stream"), ("POST", "/api/config/test-provider"
               ("POST", "/api/maos/aprovacoes/{aid}/aprovar"), ("POST", "/api/maos/aprovacoes/{aid}/recusar"),
               ("GET", "/api/maos/registro"),
               ("GET", "/api/agentes"), ("POST", "/api/agentes/especialistas"),
-              ("DELETE", "/api/agentes/especialistas/{aid}"), ("POST", "/api/agentes/especialistas/{aid}/exportar")}
+              ("DELETE", "/api/agentes/especialistas/{aid}"), ("POST", "/api/agentes/especialistas/{aid}/exportar"),
+              # Fase 4 (parte 2): editor e autoedição (o terminal é uma rota WebSocket)
+              ("GET", "/api/maos/pasta"), ("GET", "/api/maos/arquivo"), ("PUT", "/api/maos/arquivo"),
+              ("GET", "/api/autoedicao"), ("POST", "/api/autoedicao"), ("GET", "/api/autoedicao/{aid}"),
+              ("GET", "/api/autoedicao/{aid}/diff"), ("POST", "/api/autoedicao/{aid}/testar"),
+              ("POST", "/api/autoedicao/{aid}/aplicar"), ("POST", "/api/autoedicao/{aid}/reverter"),
+              ("POST", "/api/autoedicao/{aid}/descartar")}
 
 
 class TestFastApiServer(unittest.TestCase):
@@ -75,7 +81,7 @@ class TestFastApiServer(unittest.TestCase):
         app = server.create_app().app
         routes = set()
         for route in app.routes:
-            if getattr(route, "path", "").startswith("/api/"):
+            if getattr(route, "path", "").startswith("/api/") and hasattr(route, "methods"):
                 for m in route.methods - {"HEAD"}:
                     routes.add((m, route.path))
         self.assertEqual(len(EXPECTED_ROUTES), 28)

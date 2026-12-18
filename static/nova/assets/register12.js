@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/yaml.js","assets/editor.api.js","assets/index.js","assets/index.css","assets/editor.css"])))=>i.map(i=>d[i]);
+import{t as e}from"./_.contribution.js";import{t}from"./index.js";e({id:`yaml`,extensions:[`.yaml`,`.yml`],aliases:[`YAML`,`yaml`,`YML`,`yml`],mimetypes:[`application/x-yaml`,`text/x-yaml`],loader:()=>t(()=>import(`./yaml.js`),__vite__mapDeps([0,1,2,3,4]))});

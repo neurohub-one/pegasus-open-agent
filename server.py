@@ -21,12 +21,13 @@ import traceback
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.routing import APIRoute
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response, StreamingResponse
 
 import agentes
+import autoedicao
 import brain
 import chat_store
 import config
@@ -37,7 +38,9 @@ import providers
 import vault
 from maos import aprovacoes as maos_aprovacoes
 from maos import ferramentas as maos_ferramentas  # noqa: F401  (registra quem executa cada pedido)
+from maos import arquivos as maos_arquivos
 from maos import permissoes as maos_permissoes
+from maos import pty_terminal
 from maos import registro as maos_registro
 from providers.base import ProviderError
 
@@ -237,6 +240,14 @@ class PegasusRoute(APIRoute):
             except ProviderError as e:
                 log.warning("IA (%s): %s (%s)", e.provider or "?", e.message, e.code)
                 response = error_response(e.status, e.message, code=e.code)
+            except autoedicao.AutoedicaoErro as e:
+                response = error_response(e.status, e.message)
+            except maos_aprovacoes.AprovacaoErro as e:
+                response = error_response(e.status, e.message)
+            except maos_permissoes.PermissaoNegada as e:
+                response = error_response(403, str(e))
+            except maos_arquivos.ArquivoErro as e:
+                response = error_response(400, e.message)
             except KeyError:
                 log.error("Erro interno em %s %s\n%s", request.method, request.url.path, traceback.format_exc())
                 response = error_response(500, "Erro interno do Pegasus. Detalhes em pegasus.log, na pasta de dados do Pegasus.")
@@ -749,6 +760,131 @@ def create_app() -> FastAPI:
     async def agentes_exportar(aid: str, request: Request):
         await json_body(request)
         return json_response(200, await call(agentes.exportar_para_opencode, config.load_config(), _esp_id(aid)))
+
+    # ---- Fase 4: terminal e editor dentro do app (a própria pessoa mexe, sem aprovação)
+    @r.get("/api/maos/pasta")
+    async def maos_pasta(request: Request):
+        return json_response(200, {"ok": True, **await call(maos_arquivos.listar, config.load_config(),
+                                                            _query(request).get("caminho") or None)})
+
+    @r.get("/api/maos/arquivo")
+    async def maos_abrir(request: Request):
+        return json_response(200, {"ok": True, **await call(maos_arquivos.abrir, config.load_config(),
+                                                            _query(request).get("caminho", ""))})
+
+    @r.put("/api/maos/arquivo")
+    async def maos_salvar(request: Request):
+        body = await json_body(request)
+        if not isinstance(body.get("conteudo"), str):
+            raise HttpError(400, "Campo 'conteudo' obrigatório.")
+        hash_antigo = body.get("hash") if isinstance(body.get("hash"), str) else None
+        return json_response(200, await call(maos_arquivos.salvar_manual, config.load_config(),
+                                             str(body.get("caminho") or ""), body["conteudo"], hash_antigo,
+                                             body.get("criar") is True))
+
+    @r.websocket("/api/terminal/ws")
+    async def terminal_ws(ws: WebSocket):
+        """PowerShell real. Só aceita a própria janela do Pegasus (Host e Origin) e só com pastas permitidas."""
+        port = (ws.scope.get("server") or ("", 0))[1]
+        permitidos = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        host = (ws.headers.get("host") or "").strip().lower()
+        origin = (ws.headers.get("origin") or "").strip().lower()
+        if host not in permitidos or origin not in {f"http://{h}" for h in permitidos}:
+            await ws.close(code=1008)  # sem Origin válido: página de outro site tentando abrir um terminal
+            return
+        cfg = config.load_config()
+        lista = maos_permissoes.raizes(cfg)
+        await ws.accept()
+        if not lista:
+            await ws.send_json({"type": "erro", "mensagem": "Configure ao menos uma pasta permitida em Configurações."})
+            await ws.close(code=1000)
+            return
+        try:
+            alvo = ws.query_params.get("pasta") or lista[0].nome
+            _, cwd = maos_permissoes.resolver(cfg, alvo, raizes_cache=lista)
+            if not cwd.is_dir():
+                raise maos_permissoes.PermissaoNegada("A pasta não existe.")
+            sessao = await call(pty_terminal.Sessao, str(cwd))
+        except (maos_permissoes.PermissaoNegada, pty_terminal.TerminalIndisponivel) as e:
+            await ws.send_json({"type": "erro", "mensagem": str(e)})
+            await ws.close(code=1000)
+            return
+        except Exception:
+            log.error("Falha ao abrir o terminal\n%s", traceback.format_exc())
+            await ws.send_json({"type": "erro", "mensagem": "Não foi possível abrir o terminal. Detalhes em pegasus.log."})
+            await ws.close(code=1011)
+            return
+        maos_registro.anotar("terminal_aberto", pasta=maos_permissoes.relativo(
+            next(x for x in lista if cwd == x.caminho or cwd.is_relative_to(x.caminho)), cwd))
+        loop = asyncio.get_running_loop()
+
+        async def saida():
+            while True:
+                texto = await loop.run_in_executor(None, sessao.ler)
+                if texto is None:
+                    await ws.send_json({"type": "fim"})
+                    return
+                await ws.send_text(texto)
+
+        tarefa = asyncio.create_task(saida())
+        try:
+            while True:
+                msg = json.loads(await ws.receive_text())
+                if msg.get("type") == "input" and isinstance(msg.get("data"), str):
+                    sessao.escrever(msg["data"][:65536])
+                elif msg.get("type") == "resize":
+                    sessao.redimensionar(int(msg.get("rows") or 24), int(msg.get("cols") or 80))
+        except (WebSocketDisconnect, ValueError, RuntimeError):
+            pass
+        finally:
+            tarefa.cancel()
+            await call(sessao.fechar)
+            maos_registro.anotar("terminal_fechado")
+
+    # ---- Fase 4: autoedição segura (cópia, testes, aplicar e reiniciar)
+    def _ae_id(aid: str) -> str:
+        if not re.fullmatch(r"[a-f0-9]{8}", aid):
+            raise HttpError(404, "Sessão de autoedição não encontrada.")
+        return aid
+
+    @r.get("/api/autoedicao")
+    async def ae_lista():
+        return json_response(200, {"ok": True, "sessoes": await call(autoedicao.listar)})
+
+    @r.post("/api/autoedicao")
+    async def ae_iniciar(request: Request):
+        body = await json_body(request)
+        return json_response(201, {"ok": True, "sessao": await call(autoedicao.iniciar, str(body.get("titulo") or ""))})
+
+    @r.get("/api/autoedicao/{aid}/diff")
+    async def ae_diff(aid: str):
+        return json_response(200, await call(autoedicao.diff, _ae_id(aid)))
+
+    @r.post("/api/autoedicao/{aid}/testar")
+    async def ae_testar(aid: str, request: Request):
+        await json_body(request)
+        return json_response(202, {"ok": True, "sessao": await call(autoedicao.rodar_testes, _ae_id(aid))})
+
+    @r.get("/api/autoedicao/{aid}")
+    async def ae_obter(aid: str):
+        d = await call(autoedicao.obter, _ae_id(aid))
+        return json_response(200, {"ok": True, "sessao": await call(autoedicao.publico, d),
+                                   "testes": d.get("testes")})
+
+    @r.post("/api/autoedicao/{aid}/aplicar")
+    async def ae_aplicar(aid: str, request: Request):
+        await json_body(request)
+        return json_response(200, await call(autoedicao.aplicar, _ae_id(aid)))
+
+    @r.post("/api/autoedicao/{aid}/reverter")
+    async def ae_reverter(aid: str, request: Request):
+        await json_body(request)
+        return json_response(200, await call(autoedicao.reverter, _ae_id(aid)))
+
+    @r.post("/api/autoedicao/{aid}/descartar")
+    async def ae_descartar(aid: str, request: Request):
+        await json_body(request)
+        return json_response(200, await call(autoedicao.descartar, _ae_id(aid)))
 
     # ---- resto: 404 na API, estáticos no GET, 405 nos demais métodos
     @r.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],

@@ -1,0 +1,1 @@
+function e(e){return new Worker(`/nova/assets/editor.worker-665jy1n2.js`,{name:e?.name})}export{e as default};

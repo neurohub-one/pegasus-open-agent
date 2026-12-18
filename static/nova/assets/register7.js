@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/python.js","assets/editor.api.js","assets/index.js","assets/index.css","assets/editor.css"])))=>i.map(i=>d[i]);
+import{t as e}from"./_.contribution.js";import{t}from"./index.js";e({id:`python`,extensions:[`.py`,`.rpy`,`.pyw`,`.cpy`,`.gyp`,`.gypi`],aliases:[`Python`,`py`],firstLine:`^#!/.*\\bpython[0-9.-]*\\b`,loader:()=>t(()=>import(`./python.js`),__vite__mapDeps([0,1,2,3,4]))});

@@ -22,6 +22,8 @@ import { NoteView, type NoteTarget } from './components/NoteView';
 import { OcLiveView } from './components/OcLiveView';
 import { OcPanelView } from './components/OcPanelView';
 import { AgentesView } from './components/AgentesView';
+import { AutoedicaoView } from './components/AutoedicaoView';
+import { ComputerView } from './components/ComputerView';
 import { VoiceLiveView } from './components/VoiceLiveView';
 import { VoiceLive, type Phase } from './voicelive';
 import { ProjectView } from './components/ProjectView';
@@ -51,6 +53,8 @@ type View =
   | ({ kind: 'spec' } & SpecSource)
   | { kind: 'oc-panel'; runId: string | null }
   | { kind: 'agentes' }
+  | { kind: 'computador' }
+  | { kind: 'autoedicao' }
   | { kind: 'project'; id: string | null };
 
 export function App() {
@@ -405,8 +409,12 @@ export function App() {
             ? 'Novo SPEC'
             : view.kind === 'oc-panel'
               ? 'Painel dos agentes'
-              : view.kind === 'agentes'
-                ? 'Agentes'
+              : view.kind === 'computador'
+                ? 'Terminal e editor'
+                : view.kind === 'autoedicao'
+                  ? 'Autoedição'
+                  : view.kind === 'agentes'
+                    ? 'Agentes'
               : view.kind === 'project'
                 ? viewProject?.name || 'Novo projeto'
                 : 'Vault';
@@ -440,6 +448,10 @@ export function App() {
         ocPanelActive={view.kind === 'oc-panel'}
         onAgentes={() => setView({ kind: 'agentes' })}
         agentesActive={view.kind === 'agentes'}
+        onComputador={() => setView({ kind: 'computador' })}
+        computadorActive={view.kind === 'computador'}
+        onAutoedicao={() => setView({ kind: 'autoedicao' })}
+        autoedicaoActive={view.kind === 'autoedicao'}
         onPin={(id, pinned) => void chatAction(() => api.pinChat(id, pinned))}
         onRename={(id, t) => void chatAction(() => api.renameChat(id, t))}
         onDelete={(id) =>
@@ -611,6 +623,10 @@ export function App() {
                 onNewChat={(id) => newChat(false, id)}
                 onOpenNote={openNote}
               />
+            ) : view.kind === 'computador' ? (
+              <ComputerView />
+            ) : view.kind === 'autoedicao' ? (
+              <AutoedicaoView />
             ) : view.kind === 'agentes' ? (
               <AgentesView />
             ) : view.kind === 'oc-panel' ? (

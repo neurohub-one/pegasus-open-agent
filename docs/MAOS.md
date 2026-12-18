@@ -108,7 +108,36 @@ Pegasus nunca sobrescreve um agente que ele não criou.
 | `DELETE /api/agentes/especialistas/<id>` | Apaga um especialista (o arquivo no OpenCode fica) |
 | `POST /api/agentes/especialistas/<id>/exportar` | Grava o especialista na pasta de agentes do OpenCode |
 
-## O que ainda falta na Fase 4
+## Terminal e editor (Fase 4, parte 2)
 
-- Terminal (xterm.js + PowerShell real) e editor (Monaco) dentro do app.
-- Autoedição segura: o Pegasus muda uma cópia de si mesmo, roda os testes e só então oferece "aplicar e reiniciar".
+Tela "Terminal e editor" na barra lateral (aparece com as mãos ativas).
+
+- **Terminal:** PowerShell real (pywinpty no Windows; `bash` em Linux/macOS) via WebSocket em
+  `/api/terminal/ws?pasta=<apelido>`. Começa na pasta permitida escolhida, no máximo 3 abertos. O ambiente
+  não leva as chaves de API. **É o terminal do seu computador: o que você digita roda sem pedir aprovação.**
+  O servidor só aceita a conexão se `Host` e `Origin` forem `127.0.0.1`/`localhost` na porta do Pegasus, para
+  que uma página qualquer aberta no navegador não consiga abrir um shell.
+- **Editor (Monaco):** abre e salva arquivos das pastas permitidas (`GET/PUT /api/maos/arquivo`, listagem em
+  `GET /api/maos/pasta`). Ctrl+S salva. O salvamento confere o hash do que foi aberto: se o arquivo mudou
+  por fora, recusa em vez de sobrescrever. Os mesmos bloqueios de `.env`, chaves e `.ssh` valem. As
+  gravações ficam no registro.
+
+## Autoedição segura
+
+O Pegasus nunca edita o código em uso. Tela "Autoedição":
+
+1. **Nova mudança** cria uma cópia de trabalho (git worktree em `PEGASUS_DATA_DIR/autoedicao/copias/<id>`,
+   branch `autoedicao/<id>`), que aparece como pasta permitida `pegasus-<id>`. A IA tem a ferramenta
+   `autoedicao_iniciar`; editar a cópia segue o fluxo normal (diff e aprovação por gravação).
+2. **Rodar testes** executa `unittest` dentro da cópia, com dados e `.env` descartáveis e sem chaves.
+3. **Aplicar e reiniciar** só habilita com testes passando **no estado exato atual** da cópia (hash do
+   estado). Faz commit na cópia, `git merge --ff-only` na pasta em uso e reinicia o Pegasus. Exige a pasta em
+   uso sem mudanças pendentes.
+4. **Reverter** volta a pasta em uso ao commit de antes (só se nada mudou depois) e reinicia.
+   **Descartar** apaga a cópia.
+
+A IA não tem ferramenta para testar, aplicar ou reverter: isso é sempre um clique seu. Só os testes de Python
+rodam; mudanças em `ui/` não são recompiladas pela autoedição. Se o app não subir depois de aplicar, volte
+pelo git (`git reset --hard <commit anterior>`).
+
+Limite: 5 cópias ativas.

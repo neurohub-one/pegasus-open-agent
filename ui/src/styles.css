@@ -369,3 +369,20 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .ficha-dl dd { margin: 0; word-break: break-word; }
 .ficha-instr { margin: 4px 0 0; max-height: 200px; overflow: auto; white-space: pre-wrap; font: .8em/1.5 var(--mono); }
 .doc-editor.short { min-height: 140px; }
+
+/* Fase 4 (parte 2): terminal, editor e autoedição */
+.computer { display: grid; grid-template-columns: 220px 1fr; height: 100%; min-height: 0; }
+.computer-tree { overflow: auto; border-right: 1px solid var(--border); padding: 8px 4px; font-size: .85em; }
+.computer-tree summary { cursor: pointer; padding: 2px 6px; font-weight: 600; }
+.tree { list-style: none; margin: 0; padding: 0; }
+.tree-item { display: block; width: 100%; text-align: left; background: transparent; border: 0; color: var(--text-muted); padding: 2px 6px; cursor: pointer; font: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tree-item:hover, .tree-item.active { color: var(--text); background: var(--bg-surface); }
+.computer-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.computer-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.computer-editor { flex: 1 1 55%; min-height: 160px; }
+.computer-term { flex: 1 1 40%; min-height: 160px; display: flex; flex-direction: column; border-top: 1px solid var(--border); background: #0a0a0c; }
+.term-wrap { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.term-bar { display: flex; align-items: center; gap: 8px; padding: 4px 10px; }
+.term-host { flex: 1; min-height: 0; padding: 0 6px 6px; }
+.term-erro { padding: 0 10px; }
+.diff-pre { max-height: 360px; }
