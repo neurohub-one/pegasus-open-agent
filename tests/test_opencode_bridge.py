@@ -162,6 +162,20 @@ class TestBridge(unittest.TestCase):
         with self.assertRaises(ValueError):
             ob.prepare_spec(self.cfg, {"note_paths": []})
 
+    def test_2b_spec_usa_modelo_forte_quando_existe(self):
+        import providers
+        from unittest import mock
+        from providers.base import ChatResult
+        cfg = dict(self.cfg, anthropic_api_key="sk-ant-" + "z" * 30)
+        resp = ChatResult(text="# SPEC — Forte\n\n## Objetivo\nX", model="claude-sonnet-5-5", provider="claude")
+        with mock.patch.object(providers, "chat", return_value=resp) as chat, \
+                mock.patch.object(groq_client, "chat_completion", side_effect=AssertionError("Groq não deve ser usado")):
+            d = ob.prepare_spec(cfg, {"note_paths": [self.idea]})
+        self.assertEqual(d["suggested_title"], "Forte")
+        self.assertEqual(chat.call_args.kwargs["role"], "especialista")
+        self.assertEqual(chat.call_args.kwargs["chain"], ["claude"])
+        self.assertIn("Gerador de propostas para clínicas", chat.call_args.kwargs["messages"][0]["content"])
+
     def test_3_validation(self):
         with self.assertRaises(ValueError):
             ob.start_run(self.cfg, {"title": "x", "agent": "hacker", "spec_markdown": "# a"})
