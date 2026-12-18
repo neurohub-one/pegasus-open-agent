@@ -17,6 +17,8 @@ FOLDER_LABELS = {
 }
 # Gráficos e esquemas gerados nas respostas (Fase 3): fora das 4 pastas de ideias, mas legíveis pela API.
 ASSETS_FOLDER = "05-Assets"
+CONHECIMENTO_FOLDER = "06-Conhecimento"  # Fase 5: biblioteca (conhecimento.py)
+CONVERSAS_FOLDER = "07-Conversas"  # Fase 5: conversas importadas de outros chats (importador.py)
 MAX_NOTE_BYTES = 2 * 1024 * 1024
 
 _lock = threading.RLock()
@@ -87,7 +89,7 @@ def resolve_note_path(vault_path: str, rel_path: str) -> Path:
     if not target.is_relative_to(root) or target.suffix.lower() != ".md":
         raise ValueError("Caminho de nota inválido")
     parts = target.relative_to(root).parts
-    if len(parts) < 2 or parts[0] not in (*FOLDERS, ASSETS_FOLDER) or any(p.startswith(".") for p in parts):
+    if len(parts) < 2 or parts[0] not in (*FOLDERS, ASSETS_FOLDER, CONHECIMENTO_FOLDER, CONVERSAS_FOLDER) or any(p.startswith(".") for p in parts):
         raise ValueError("Caminho de nota inválido")
     return target
 

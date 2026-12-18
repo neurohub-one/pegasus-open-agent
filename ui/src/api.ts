@@ -398,6 +398,161 @@ export function cotaTexto(uso: number, limite: number): string {
   return limite ? `${n(uso)} de ${n(limite)}` : `${n(uso)} (sem limite)`;
 }
 
+// ---- Fase 5: biblioteca de conhecimento
+export interface DefinicaoAutor {
+  conceito: string;
+  definicao: string;
+  citacao: string;
+  pagina: string;
+  posicao: 'alinhada' | 'amplia' | 'diverge';
+  afastamento: string;
+}
+export interface CapituloFonte {
+  numero: number;
+  titulo: string;
+  descricao: string;
+  paginas: string;
+  conceitos: string[];
+  palavras_chave: string[];
+  frentes?: string[];
+  ideias: string[];
+  sinais: string[];
+  perguntas: string[];
+  limites: string[];
+  definicoes: DefinicaoAutor[];
+}
+export interface FonteDados {
+  titulo: string;
+  autor: string;
+  ano: string;
+  tipo: string;
+  base: string;
+  url?: string;
+  resumo?: string;
+  capitulos: CapituloFonte[];
+}
+export interface Rascunho {
+  id: string;
+  fonte: FonteDados;
+  erros: string[];
+  revisa: string;
+  origem: string;
+  atualizado_em: string;
+}
+export interface FonteResumo {
+  slug: string;
+  livro: string;
+  autor: string;
+  ano: string;
+  tipo: string;
+  base: string;
+  situacao: 'aprovada' | 'rebaixada' | 'retirada';
+  motivo_situacao: string;
+  peso: number;
+  capitulos: number;
+}
+export interface ConceitoResumo {
+  conceito: string;
+  tem_padrao: boolean;
+  fontes: string[];
+  peso_total: number;
+  base_cientifica: boolean;
+}
+export interface Acervo {
+  fontes: FonteResumo[];
+  rascunhos: { id: string; titulo: string; autor: string; tipo: string; capitulos: number; erros: number; atualizado_em: string }[];
+  conceitos: ConceitoResumo[];
+  lacunas: { sem_padrao: string[]; sem_fonte: string[]; so_opiniao: string[] };
+  conflitos: { conceito: string; diverge: string[]; alinha: string[] }[];
+}
+export interface DefinicaoVista extends DefinicaoAutor {
+  fonte: string;
+  livro: string;
+  autor: string;
+  base: string;
+  peso: number;
+  capitulo: number;
+  ficha: string;
+}
+export interface ConceitoVisto {
+  conceito: string;
+  lente: string;
+  padrao: string;
+  conflito: boolean;
+  autores: DefinicaoVista[];
+  proprias: DefinicaoVista[];
+  outros_angulos?: number;
+}
+export interface Impacto {
+  fonte: string;
+  fichas: string[];
+  conceitos: string[];
+  notas: string[];
+  conceitos_sem_fonte: string[];
+}
+export interface PreviaLeitura {
+  titulo: string;
+  autor: string;
+  ano: string;
+  com_paginas: boolean;
+  capitulos: { numero: number; titulo: string; paginas: string; caracteres: number }[];
+}
+export interface TarefaLeitura {
+  id: string;
+  situacao: 'rodando' | 'pronto' | 'erro';
+  feito: number;
+  total: number;
+  texto: string;
+  rascunho: string | null;
+  avisos: string[];
+  erro: string;
+}
+export interface OrigemLeitura {
+  titulo?: string;
+  autor?: string;
+  ano?: string;
+  tipo: string;
+  base: string;
+  arquivo?: string;
+  url?: string;
+  texto?: string;
+}
+
+export interface ConversaAchada {
+  origem: string;
+  id: string;
+  titulo: string;
+  criada_em: string;
+  mensagens: number;
+  ja_importada: boolean;
+}
+export interface AndamentoImportacao {
+  situacao: 'escolhendo' | 'rodando' | 'pronto' | 'erro';
+  feito: number;
+  total: number;
+  texto: string;
+  notas: string[];
+  avisos: string[];
+  erro: string;
+}
+
+async function enviarArquivo<T>(path: string, file: File): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(file.name) },
+      body: file,
+    });
+  } catch {
+    throw new ApiError('Servidor do Pegasus indisponível. Ele está rodando?', 0, 'offline');
+  }
+  const data = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+  if (!res.ok) throw new ApiError(data?.error || `Erro HTTP ${res.status}`, res.status, data?.code);
+  return data as T;
+}
+
 const q = (path: string) => `path=${encodeURIComponent(path)}`;
 
 export const api = {
@@ -459,6 +614,34 @@ export const api = {
   testProvider: (provider: ProviderName, api_key?: string) =>
     request<{ message: string }>('POST', '/api/config/test-provider', { provider, api_key: api_key || '' }),
   custos: () => request<Custos>('GET', '/api/custos'),
+
+  acervo: () => request<Acervo>('GET', '/api/conhecimento'),
+  conceito: (nome: string, lente = 'padrao') =>
+    request<ConceitoVisto>('GET', `/api/conhecimento/conceito?nome=${encodeURIComponent(nome)}&lente=${encodeURIComponent(lente)}`),
+  definirPadrao: (nome: string, definicao: string) => request<{ ok: boolean }>('PUT', '/api/conhecimento/conceito', { nome, definicao }),
+  usoAcervo: () =>
+    request<{ usadas: { ficha: string; vezes: number }[]; nunca_usadas: string[] }>('GET', '/api/conhecimento/uso'),
+  fonteAcervo: (slug: string) =>
+    request<{ fonte: FonteDados; impacto: Impacto }>('GET', `/api/conhecimento/fontes/${encodeURIComponent(slug)}`),
+  mudarSituacao: (slug: string, situacao: string, motivo: string) =>
+    request<Impacto & { situacao: string }>('POST', `/api/conhecimento/fontes/${encodeURIComponent(slug)}/situacao`, { situacao, motivo }),
+  revisarFonte: (slug: string) =>
+    request<{ rascunho: Rascunho }>('POST', `/api/conhecimento/fontes/${encodeURIComponent(slug)}/revisar`, {}).then((d) => d.rascunho),
+  rascunho: (id: string) => request<{ rascunho: Rascunho }>('GET', `/api/conhecimento/rascunhos/${id}`).then((d) => d.rascunho),
+  salvarRascunho: (id: string, fonte: FonteDados) =>
+    request<{ rascunho: Rascunho }>('PUT', `/api/conhecimento/rascunhos/${id}`, fonte).then((d) => d.rascunho),
+  aprovarRascunho: (id: string) => request<{ fonte: string; fichas: number }>('POST', `/api/conhecimento/rascunhos/${id}/aprovar`, {}),
+  descartarRascunho: (id: string) => request<{ ok: boolean }>('DELETE', `/api/conhecimento/rascunhos/${id}`),
+  enviarOriginal: (file: File) => enviarArquivo<{ arquivo: string; previa: PreviaLeitura }>('/api/conhecimento/originais', file),
+  tratar: (origem: OrigemLeitura) =>
+    request<{ tarefa: TarefaLeitura }>('POST', '/api/conhecimento/tratar', origem).then((d) => d.tarefa),
+  abrirExportacao: (file: File) =>
+    enviarArquivo<{ sessao: string; origem: string; conversas: ConversaAchada[] }>('/api/importar', file),
+  importarConversas: (sessao: string, ids: string[], resumir: boolean, ideias_na_inbox: boolean) =>
+    request<{ andamento: AndamentoImportacao }>('POST', `/api/importar/${sessao}`, { ids, resumir, ideias_na_inbox }).then((d) => d.andamento),
+  andamentoImportacao: (sessao: string) =>
+    request<{ andamento: AndamentoImportacao }>('GET', `/api/importar/${sessao}`).then((d) => d.andamento),
+  tarefaLeitura: (id: string) => request<{ tarefa: TarefaLeitura }>('GET', `/api/conhecimento/tratar/${id}`).then((d) => d.tarefa),
 
   agentes: () => request<Fichas>('GET', '/api/agentes'),
   salvarEspecialista: (body: { nome: string; base: string; papel?: string; modelo?: string; descricao?: string; instrucoes?: string }) =>

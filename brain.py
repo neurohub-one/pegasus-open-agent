@@ -13,6 +13,7 @@ import re
 import assets
 import chat_store
 import conferente
+import conhecimento
 import contexto
 import projetos
 import providers
@@ -51,6 +52,12 @@ Responda SEMPRE em português do Brasil, direto, prático e sem enrolação. Use
 - Fato é o que está escrito nas fontes; marque o resto como opinião sua, começando com "Minha leitura:" ou "Palpite:". Nunca apresente palpite como fato.
 - Sem base nas fontes, diga "não encontrei isso no seu Vault" em vez de inventar.
 - Contas e números (como o score) quem calcula é o sistema, não você.
+
+## Biblioteca (fontes curadas)
+- Quando houver <biblioteca>, ela traz fichas de livros e textos aprovados pelo usuário, também como `<fonte id="N..." tipo="ficha">`. Para "o que meus livros dizem sobre isso?", responda com base nelas e cite a etiqueta, dizendo o livro e a página (ex.: `Segundo Hábitos Atômicos, cap. 1, p. 16 [N3]`).
+- Comece pela definição padrão do conceito (o sentido do dia a dia) e só depois traga a visão de cada autor; se os autores discordam, mostre os dois lados.
+- Fonte de base científica pesa mais que opinião de autor; diga qual é qual. Fichas marcadas "reflexao-propria" são conclusões do próprio usuário: apresente separadas dos autores.
+- Nunca invente livro, capítulo, página ou citação. Se a biblioteca não cobre o tema, diga que não há fonte no acervo e sugira o que buscar.
 
 ## Pastas do Vault
 - `01-Inbox`: ideias soltas recém-capturadas.
@@ -867,6 +874,12 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
                 if on_event:
                     on_event({"type": "delta", "text": conferente.aviso(conf)})
     sources = ctx.citadas(clean) + fontes_web_citadas(clean, relatorios)
+    fichas_usadas = [f["path"] for f in sources if f.get("tipo") == "ficha"]
+    if fichas_usadas:
+        try:
+            conhecimento.registrar_uso(fichas_usadas)  # medir o uso do acervo
+        except Exception as e:
+            log.warning("Não foi possível registrar o uso das fichas: %s", type(e).__name__)
     meta = {"provider": first.provider, "reasoning": reasoning, "rota": rota["motivo"], "sources": sources,
             "semantica": ctx.semantica, "usage": usage, "conferente": conf}
     if relatorios:

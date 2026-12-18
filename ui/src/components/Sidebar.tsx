@@ -28,6 +28,8 @@ interface Props {
   ocPanelActive: boolean;
   onAgentes: () => void;
   agentesActive: boolean;
+  onBiblioteca: () => void;
+  bibliotecaActive: boolean;
   onComputador: () => void;
   computadorActive: boolean;
   onAutoedicao: () => void;
@@ -236,6 +238,14 @@ export function Sidebar(p: Props) {
                 <span>☰ Fichas dos agentes</span>
               </button>
             )}
+            <button
+              type="button"
+              className={'chat-item panel-link' + (p.bibliotecaActive ? ' active' : '')}
+              onClick={p.onBiblioteca}
+              title="Livros e textos curados: fichas, conceitos e regras do acervo"
+            >
+              <span>❒ Biblioteca</span>
+            </button>
             <button
               type="button"
               className={'chat-item panel-link' + (p.computadorActive ? ' active' : '')}

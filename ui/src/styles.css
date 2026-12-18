@@ -386,3 +386,17 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .term-host { flex: 1; min-height: 0; padding: 0 6px 6px; }
 .term-erro { padding: 0 10px; }
 .diff-pre { max-height: 360px; }
+
+/* Fase 5: Biblioteca */
+.biblioteca .bib-cap { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; margin: 6px 0; }
+.biblioteca .bib-cap summary { cursor: pointer; font-weight: 600; }
+.biblioteca .bib-def { border-left: 3px solid var(--border-hover); padding-left: 10px; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
+.biblioteca .bib-lista { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; }
+.biblioteca .bib-pagina { max-width: 110px; }
+.biblioteca .bib-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.biblioteca .bib-visao { margin: 8px 0; padding: 6px 12px; border-left: 3px solid var(--border-hover); }
+.biblioteca .bib-visao.propria { border-left-style: dashed; }
+.biblioteca .bib-visao p { margin: 4px 0; }
+.biblioteca .bib-lista-simples { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.biblioteca .bib-situacao { margin-top: 8px; }
+.imp-lista { list-style: none; padding: 0; margin: 4px 0; max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 2px; }

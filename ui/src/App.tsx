@@ -22,6 +22,7 @@ import { NoteView, type NoteTarget } from './components/NoteView';
 import { OcLiveView } from './components/OcLiveView';
 import { OcPanelView } from './components/OcPanelView';
 import { AgentesView } from './components/AgentesView';
+import { BibliotecaView } from './components/BibliotecaView';
 import { AutoedicaoView } from './components/AutoedicaoView';
 import { ComputerView } from './components/ComputerView';
 import { VoiceLiveView } from './components/VoiceLiveView';
@@ -53,6 +54,7 @@ type View =
   | ({ kind: 'spec' } & SpecSource)
   | { kind: 'oc-panel'; runId: string | null }
   | { kind: 'agentes' }
+  | { kind: 'biblioteca' }
   | { kind: 'computador' }
   | { kind: 'autoedicao' }
   | { kind: 'project'; id: string | null };
@@ -415,6 +417,8 @@ export function App() {
                   ? 'Autoedição'
                   : view.kind === 'agentes'
                     ? 'Agentes'
+                    : view.kind === 'biblioteca'
+                      ? 'Biblioteca'
               : view.kind === 'project'
                 ? viewProject?.name || 'Novo projeto'
                 : 'Vault';
@@ -448,6 +452,8 @@ export function App() {
         ocPanelActive={view.kind === 'oc-panel'}
         onAgentes={() => setView({ kind: 'agentes' })}
         agentesActive={view.kind === 'agentes'}
+        onBiblioteca={() => setView({ kind: 'biblioteca' })}
+        bibliotecaActive={view.kind === 'biblioteca'}
         onComputador={() => setView({ kind: 'computador' })}
         computadorActive={view.kind === 'computador'}
         onAutoedicao={() => setView({ kind: 'autoedicao' })}
@@ -629,6 +635,8 @@ export function App() {
               <AutoedicaoView />
             ) : view.kind === 'agentes' ? (
               <AgentesView />
+            ) : view.kind === 'biblioteca' ? (
+              <BibliotecaView onOpenNote={openNote} />
             ) : view.kind === 'oc-panel' ? (
               <OcPanelView
                 agents={ocAgents || []}
