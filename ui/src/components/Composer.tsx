@@ -30,6 +30,9 @@ interface Props {
   draft?: Draft | null;
   /** Avisa que o rascunho já foi usado (para não voltar ao remontar). */
   onDraftUsed?: () => void;
+  /** Conversa por voz mãos-livres (só fora dos projetos OpenCode). */
+  voiceLive?: boolean;
+  onVoiceLive?: () => void;
 }
 
 export function Composer(p: Props) {
@@ -271,13 +274,26 @@ export function Composer(p: Props) {
             type="button"
             className={'mic' + (voice === 'recording' ? ' on' : '')}
             onClick={() => void toggleMic()}
-            disabled={voice === 'transcribing'}
+            disabled={voice === 'transcribing' || !!p.voiceLive}
             aria-pressed={voice === 'recording'}
             aria-label={voice === 'recording' ? 'Parar e transcrever' : 'Falar'}
             title={voice === 'recording' ? 'Parar e transcrever' : voice === 'transcribing' ? 'Transcrevendo…' : 'Falar (Groq Whisper)'}
           >
             {voice === 'transcribing' ? '…' : '🎙'}
           </button>
+          {p.onVoiceLive && (
+            <button
+              type="button"
+              className={'mic' + (p.voiceLive ? ' live' : '')}
+              onClick={p.onVoiceLive}
+              disabled={voice !== 'idle'}
+              aria-pressed={!!p.voiceLive}
+              aria-label={p.voiceLive ? 'Encerrar conversa por voz' : 'Conversa por voz'}
+              title={p.voiceLive ? 'Encerrar conversa por voz' : 'Conversa por voz: fale, o Pegasus responde em voz alta e volta a ouvir'}
+            >
+              🗣
+            </button>
+          )}
           <button type="button" className="send" onClick={send} disabled={busy || !text.trim()}>
             {busy ? 'Respondendo…' : 'Enviar'}
           </button>
