@@ -267,7 +267,8 @@ class TestGemini(unittest.TestCase):
             return resp
 
         fake = SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
-        p(gemini, "_client", lambda key: fake)
+        timeouts = []
+        p(gemini, "_client", lambda key, timeout_ms=gemini.TIMEOUT_MS: (timeouts.append(timeout_ms), fake)[1])
         r = gemini.chat(cfg_with(gemini_api_key=GEMINI_KEY), system="s", messages=[{"role": "user", "content": "x"}],
                         tools=brain.TOOLS, reasoning="longo")
         self.assertEqual(r.text, "Vou anotar.")  # resumo do raciocínio fica de fora
@@ -279,6 +280,10 @@ class TestGemini(unittest.TestCase):
         # Na rodada seguinte, o conteúdo original (com a assinatura) volta igual.
         back = gemini._to_contents([r.assistant_message()], types)[0]
         self.assertEqual(back.parts[2].thought_signature, b"sig")
+        # Raciocínio longo espera mais; a conversa normal desiste em 30 s (e a cadeia tenta o próximo).
+        gemini.chat(cfg_with(gemini_api_key=GEMINI_KEY), system="s", messages=[{"role": "user", "content": "x"}])
+        self.assertEqual(timeouts, [gemini.TIMEOUT_MS, gemini.TIMEOUT_CURTO_MS])
+        self.assertLess(gemini.TIMEOUT_CURTO_MS, gemini.TIMEOUT_MS)
 
 
 class FakeGroq:
