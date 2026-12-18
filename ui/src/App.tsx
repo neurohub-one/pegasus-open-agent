@@ -21,6 +21,8 @@ import { MessageView } from './components/MessageView';
 import { NoteView, type NoteTarget } from './components/NoteView';
 import { OcLiveView } from './components/OcLiveView';
 import { OcPanelView } from './components/OcPanelView';
+import { VoiceLiveView } from './components/VoiceLiveView';
+import { VoiceLive, type Phase } from './voicelive';
 import { ProjectView } from './components/ProjectView';
 import { SettingsView } from './components/SettingsView';
 import { SidePanel } from './components/SidePanel';
@@ -71,6 +73,11 @@ export function App() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [offline, setOffline] = useState(false);
+  // Conversa por voz mãos-livres
+  const [vlPhase, setVlPhase] = useState<Phase>('idle');
+  const [vlLevel, setVlLevel] = useState(0);
+  const voiceLive = useRef<VoiceLive | null>(null);
+  const sendRef = useRef<(text: string, mode: Mode) => Promise<string | null>>(async () => null);
   // Painel lateral: nota aberta ao lado da conversa
   const [side, setSide] = useState<{ kind: 'note'; path: string } | { kind: 'memory' } | null>(null);
   const [sideWidth, setSideWidth] = useState(() => clampSide(savedSideWidth(), window.innerWidth - 264));
@@ -282,8 +289,11 @@ export function App() {
     setTheme(t);
   };
 
-  const send = async (text: string, mode: Mode) => {
-    if (ocMode) return sendOc(text);
+  const send = async (text: string, mode: Mode): Promise<string | null> => {
+    if (ocMode) {
+      await sendOc(text);
+      return null;
+    }
     setBusy(true);
     setError('');
     setSteps([]);
@@ -332,9 +342,11 @@ export function App() {
       void refreshChats();
       if (!activeId && draftProjectId) void refreshProjects();
       if (done.assistant_message.actions?.length) void refreshVault(search.trim() || undefined);
+      return done.assistant_message.content;
     } catch (e) {
       setMessages((m) => m.filter((x) => x.id !== DRAFT_ID || x.content));
       setError(e instanceof ApiError ? e.message : 'Falha inesperada na resposta.');
+      return null;
     } finally {
       setBusy(false);
       setSteps([]);
@@ -358,6 +370,28 @@ export function App() {
   const activeChat = chats.find((c) => c.id === activeId);
   const chatProject = projects.find((x) => x.id === (activeId ? activeChat?.project_id : draftProjectId)) || null;
   const viewProject = view.kind === 'project' && view.id ? projects.find((x) => x.id === view.id) || null : null;
+  sendRef.current = send;
+  const toggleVoiceLive = async () => {
+    if (voiceLive.current?.active) return voiceLive.current.end();
+    if (busy || ocWaiting) return setError('Espere a resposta atual terminar antes de começar a conversa por voz.');
+    const vl = new VoiceLive({
+      onPhase: setVlPhase,
+      onLevel: setVlLevel,
+      send: (text) => sendRef.current(text, 'rapido'),
+      onError: (message, _fatal, code) => {
+        setError(message);
+        if (code === 'groq_key_missing' || code === 'groq_unauthorized') setView({ kind: 'settings' });
+      },
+    });
+    voiceLive.current = vl;
+    setError('');
+    if (!(await vl.start())) voiceLive.current = null;
+  };
+  useEffect(() => () => voiceLive.current?.end(), []);
+  useEffect(() => {
+    if (view.kind !== 'chat') voiceLive.current?.end(); // a conversa por voz vive na tela da conversa
+  }, [view.kind]);
+
   const title =
     view.kind === 'chat'
       ? activeChat?.title || (ocMode ? 'Novo projeto OpenCode' : 'Nova conversa')
@@ -512,6 +546,9 @@ export function App() {
                 {error && <div className="error" role="alert">{error}</div>}
               </div>
             </div>
+            {vlPhase !== 'idle' && (
+              <VoiceLiveView phase={vlPhase} level={vlLevel} onSendNow={() => voiceLive.current?.sendNow()} onEnd={() => voiceLive.current?.end()} />
+            )}
             <Composer
               busy={busy || ocWaiting}
               autoSendVoice={autoSendVoice}
@@ -528,6 +565,8 @@ export function App() {
               onThinkMore={setThinkMore}
               draft={draft}
               onDraftUsed={() => setDraft(null)}
+              voiceLive={vlPhase !== 'idle'}
+              onVoiceLive={ocMode ? undefined : () => void toggleVoiceLive()}
             />
           </>
         ) : (
