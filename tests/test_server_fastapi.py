@@ -59,7 +59,8 @@ NEW_ROUTES = {("POST", "/api/chat/stream"), ("POST", "/api/config/test-provider"
               ("POST", "/api/conhecimento/fontes/{fonte}/situacao"), ("POST", "/api/conhecimento/fontes/{fonte}/revisar"),
               ("GET", "/api/conhecimento/rascunhos/{rid}"), ("POST", "/api/conhecimento/rascunhos"),
               ("PUT", "/api/conhecimento/rascunhos/{rid}"), ("POST", "/api/conhecimento/rascunhos/{rid}/aprovar"),
-              ("DELETE", "/api/conhecimento/rascunhos/{rid}")}
+              ("DELETE", "/api/conhecimento/rascunhos/{rid}"), ("POST", "/api/conhecimento/originais"),
+              ("POST", "/api/conhecimento/tratar"), ("GET", "/api/conhecimento/tratar/{tid}")}
 
 
 class TestFastApiServer(unittest.TestCase):

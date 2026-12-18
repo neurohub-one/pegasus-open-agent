@@ -19,6 +19,9 @@ dependencies = [
     # Fase 4: terminal dentro do app (WebSocket e PowerShell real; pywinpty só no Windows).
     "websockets>=15",
     "pywinpty>=2.0,<4; sys_platform == 'win32'",
+    # Fase 5: tratamento de leitura dos livros (PDF com páginas e ePub). O arquivo fica só no computador.
+    "pymupdf>=2.3,<3",
+    "ebooklib>=0.21,<0.22",
 ]
 
 [project.optional-dependencies]

@@ -58,3 +58,18 @@ Lentes (`/api/conhecimento/conceito?nome=...&lente=...`): `padrao` (só o padrã
 A cada mensagem, o montador de contexto consulta só os mapas (leves), escolhe até 3 capítulos e manda as
 fichas num bloco `<biblioteca>` separado do Vault, cada uma com livro, capítulo e páginas. O modelo cita a
 etiqueta `[N…]`, que vira a fonte da mensagem na tela.
+
+## Tratamento de leitura (adicionar conhecimento)
+
+Tela **Biblioteca** → "Adicionar conhecimento" (código: `leitura.py`; testes: `tests/test_fase5_leitura.py`).
+
+1. Envie um PDF, ePub, `.txt` ou `.md`, um link ou cole anotações. O arquivo vai só para
+   `PEGASUS_DATA_DIR/conhecimento/originais`.
+2. Confirme a ficha de origem: título, autor, ano, tipo e nível de base (científica, mista, opinião).
+3. O texto é dividido em capítulos (sumário do PDF, capítulos do ePub, títulos `#` do texto ou blocos de
+   20 páginas) e cada capítulo vai para o modelo forte (Claude ou Gemini, papel "especialista").
+4. O Python confere toda citação no texto e acha a página sozinho; citação que não aparece no texto é
+   removida, com aviso. ePub e texto não têm página fixa: a citação usa seção e parágrafo (`s. 3.12`, `§4`).
+5. O resultado é um rascunho. Revise na própria tela (capítulos, conceitos, definições, citações) e aprove.
+
+PDF escaneado (sem texto) ainda não é lido.

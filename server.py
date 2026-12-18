@@ -32,6 +32,7 @@ import brain
 import chat_store
 import config
 import conhecimento
+import leitura
 import groq_client
 import indice
 import projetos
@@ -828,6 +829,40 @@ def create_app() -> FastAPI:
     async def conhecimento_aprovar(rid: str, request: Request):
         await json_body(request)
         return json_response(200, {"ok": True, **await call(conhecimento.aprovar, config.load_config(), rid)})
+
+    @r.post("/api/conhecimento/originais")
+    async def conhecimento_original(request: Request):
+        """Recebe o arquivo (PDF, ePub, .txt, .md) como corpo cru, com o nome em X-Filename. Guarda só no
+        computador e devolve a ficha de origem sugerida e os capítulos achados."""
+        dados = await read_body(request, leitura.MAX_ORIGINAL)
+        from urllib.parse import unquote
+        oid = await call(leitura.guardar_original, unquote(request.headers.get("x-filename") or ""), dados)
+        try:
+            doc = await call(leitura.ler_original, oid)
+        except leitura.LeituraErro:
+            await call(lambda: leitura.caminho_original(oid).unlink(missing_ok=True))
+            raise
+        return json_response(201, {"ok": True, "arquivo": oid, "previa": leitura.previa(doc)})
+
+    @r.post("/api/conhecimento/tratar")
+    async def conhecimento_tratar(request: Request):
+        """Começa o tratamento de leitura: de um arquivo já enviado, de um link ou de um texto colado."""
+        body = await json_body(request)
+        if body.get("arquivo"):
+            doc = await call(leitura.ler_original, str(body["arquivo"]))
+        elif body.get("url"):
+            doc = await call(leitura.ler_link, str(body["url"]))
+        elif body.get("texto"):
+            doc = await call(leitura.ler_texto, str(body["texto"]), str(body.get("titulo") or ""))
+        else:
+            raise HttpError(400, "Envie um arquivo, um link ou um texto.")
+        origem = {k: body.get(k) for k in ("titulo", "autor", "ano", "tipo", "base", "url", "arquivo")}
+        tid = await call(leitura.iniciar, config.load_config(), doc, origem)
+        return json_response(202, {"ok": True, "tarefa": leitura.tarefa(tid)})
+
+    @r.get("/api/conhecimento/tratar/{tid}")
+    async def conhecimento_tarefa(tid: str):
+        return json_response(200, {"ok": True, "tarefa": leitura.tarefa(tid)})
 
     @r.delete("/api/conhecimento/rascunhos/{rid}")
     async def conhecimento_descartar(rid: str):
