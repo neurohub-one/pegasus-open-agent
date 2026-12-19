@@ -789,6 +789,40 @@ def create_app() -> FastAPI:
                    str(body.get("definicao") or ""))
         return json_response(200, {"ok": True})
 
+    @r.get("/api/conhecimento/grafo")
+    async def conhecimento_grafo():
+        return json_response(200, {"ok": True, **await call(conhecimento.grafo, config.load_config())})
+
+    @r.get("/api/conhecimento/revisar")
+    async def conhecimento_cartoes(request: Request):
+        q = _query(request)
+        try:
+            quantos = int(q.get("quantos") or 5)
+        except ValueError:
+            raise HttpError(400, "Quantidade inválida.")
+        return json_response(200, {"ok": True, "cartoes": await call(conhecimento.cartoes, config.load_config(),
+                                                                      q.get("fonte") or None, quantos)})
+
+    @r.post("/api/conhecimento/revisar")
+    async def conhecimento_revisado(request: Request):
+        body = await json_body(request)
+        return json_response(200, {"ok": True, **await call(conhecimento.registrar_revisao, config.load_config(),
+                                                            str(body.get("ficha") or ""), body.get("lembrei") is True)})
+
+    @r.post("/api/conhecimento/aplicar")
+    async def conhecimento_aplicar(request: Request):
+        body = await json_body(request)
+        return json_response(200, {"ok": True, **await call(conhecimento.aplicar, config.load_config(),
+                                                            str(body.get("nota") or ""), body.get("fonte") or None)})
+
+    @r.post("/api/conhecimento/aplicar/salvar")
+    async def conhecimento_aplicar_salvar(request: Request):
+        body = await json_body(request)
+        fontes_ = body.get("fontes") if isinstance(body.get("fontes"), list) else []
+        path = await call(conhecimento.salvar_aplicacao, config.load_config(), str(body.get("nota") or ""),
+                          str(body.get("texto") or ""), fontes_)
+        return json_response(200, {"ok": True, "path": path})
+
     @r.get("/api/conhecimento/uso")
     async def conhecimento_uso():
         return json_response(200, {"ok": True, **await call(conhecimento.uso, config.load_config())})

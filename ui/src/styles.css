@@ -400,3 +400,6 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .biblioteca .bib-lista-simples { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
 .biblioteca .bib-situacao { margin-top: 8px; }
 .imp-lista { list-style: none; padding: 0; margin: 4px 0; max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+.biblioteca .bib-mapa { width: 100%; height: 460px; }
+.biblioteca .bib-cartao { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; }
+.biblioteca .bib-aplicacao { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; }

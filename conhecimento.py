@@ -708,3 +708,226 @@ def resumo(cfg: dict) -> dict:
         "lacunas": lacunas(cfg),
         "conflitos": conflitos(cfg),
     }
+
+
+# ------------------------------------------------------------------ ver o mapa (gráfico de conexões)
+
+GRAFO_NOTAS_POR_CONCEITO = 5
+
+
+def _rotulo(conceito: str) -> str:
+    return conceito.replace("-", " ")
+
+
+def grafo(cfg: dict) -> dict:
+    """Como os conceitos se ligam entre fontes, notas e conversas. Tudo calculado pelo Python.
+
+    Nós: conceitos, fontes (ativas) e notas do Vault que falam do conceito. Ligações:
+    - `define`: fonte → conceito (com a posição do autor: alinhada, amplia, diverge);
+    - `junto`: conceito ↔ conceito que aparecem no mesmo capítulo (peso = quantas vezes);
+    - `cita`: nota → conceito (a nota menciona o conceito pelo nome).
+    """
+    nos, ligacoes = {}, []
+    juntos: dict[tuple, int] = {}
+    for m in fontes(cfg, incluir_retiradas=False):
+        fid = f"fonte:{m['slug']}"
+        nos[fid] = {"id": fid, "tipo": "reflexao" if propria(m) else "fonte", "rotulo": m.get("livro") or m["slug"],
+                    "peso": m["peso"], "situacao": m.get("situacao")}
+        posicoes: dict[str, str] = {}
+        for c in m.get("capitulos") or []:
+            cs = sorted(set(c.get("conceitos") or []))
+            for nome in cs:
+                posicoes.setdefault(nome, "")
+            for d in c.get("definicoes") or []:
+                if d.get("conceito") and (d.get("posicao") == "diverge" or not posicoes.get(d["conceito"])):
+                    posicoes[d["conceito"]] = d.get("posicao") or ""
+            for i, a in enumerate(cs):
+                for b in cs[i + 1:]:
+                    juntos[(a, b)] = juntos.get((a, b), 0) + 1
+        for nome, pos in posicoes.items():
+            ligacoes.append({"de": fid, "para": f"conceito:{nome}", "tipo": "define", "posicao": pos or "alinhada"})
+    conflitantes = {c["conceito"] for c in conflitos(cfg)}
+    for c in conceitos(cfg):
+        cid = f"conceito:{c['conceito']}"
+        nos[cid] = {"id": cid, "tipo": "conceito", "rotulo": _rotulo(c["conceito"]), "peso": c["peso_total"],
+                    "tem_padrao": c["tem_padrao"], "conflito": c["conceito"] in conflitantes}
+    for (a, b), n in juntos.items():
+        ligacoes.append({"de": f"conceito:{a}", "para": f"conceito:{b}", "tipo": "junto", "peso": n})
+    # Notas e conversas que mencionam o conceito pelo nome (palavra inteira, sem acento).
+    vp = cfg["obsidian_vault_path"]
+    try:
+        notas = vault.list_notes(vp, [*vault.FOLDERS, vault.CONVERSAS_FOLDER])
+    except OSError:
+        notas = []
+    textos = [(n, " " + re.sub(r"[^a-z0-9]+", " ", vault.normalize_text(n["title"] + " " + n["body"])) + " ")
+              for n in notas]
+    for c in [n for n in nos.values() if n["tipo"] == "conceito"]:
+        termo = " " + re.sub(r"[^a-z0-9]+", " ", vault.normalize_text(c["rotulo"])).strip() + " "
+        if len(termo.strip()) < 3:
+            continue
+        achadas = [n for n, t in textos if termo in t][:GRAFO_NOTAS_POR_CONCEITO]
+        for n in achadas:
+            nid = f"nota:{n['path']}"
+            nos.setdefault(nid, {"id": nid, "tipo": "nota", "rotulo": n["title"], "path": n["path"]})
+            ligacoes.append({"de": nid, "para": c["id"], "tipo": "cita"})
+    return {"nos": list(nos.values()), "ligacoes": ligacoes}
+
+
+# ------------------------------------------------------------------ revisar o que leu (repetição espaçada)
+
+SCHEMA_REVISAO = """
+CREATE TABLE IF NOT EXISTS revisao_acervo (
+    ficha TEXT PRIMARY KEY, proxima TEXT, intervalo INTEGER, acertos INTEGER, erros INTEGER, ultima TEXT
+);
+"""
+INTERVALO_MAX = 120
+
+
+def _db_revisao():
+    conn = _db()
+    conn.executescript(SCHEMA_REVISAO)
+    return conn
+
+
+def cartoes(cfg: dict, fonte: str | None = None, quantos: int = 5, hoje: str | None = None) -> list[dict]:
+    """Fichas para revisar hoje: primeiro as nunca revisadas e as vencidas, a mais atrasada antes.
+    Cada cartão traz a pergunta (das perguntas de autoavaliação ou da descrição) e o que lembrar
+    (conceitos principais, definições do autor), sem chamada de IA."""
+    hoje = hoje or _agora()
+    with _lock:
+        conn = _db_revisao()
+        try:
+            estado = {r["ficha"]: dict(r) for r in conn.execute("SELECT * FROM revisao_acervo").fetchall()}
+        finally:
+            conn.close()
+    candidatos = []
+    for m in fontes(cfg, incluir_retiradas=False):
+        if fonte and m["slug"] != fonte:
+            continue
+        try:
+            dados = ler_dados(cfg, m["slug"])
+        except (OSError, ValueError):
+            continue
+        por_num = {c["numero"]: c for c in dados.get("capitulos") or []}
+        for c in m.get("capitulos") or []:
+            e = estado.get(c["ficha"])
+            if e and e["proxima"] > hoje:
+                continue
+            cap = por_num.get(c["numero"]) or {}
+            if not (cap.get("ideias") or cap.get("definicoes") or cap.get("descricao")):
+                continue
+            perguntas = cap.get("perguntas") or []
+            pergunta = perguntas[(e["acertos"] + e["erros"]) % len(perguntas)] if (perguntas and e) else (
+                perguntas[0] if perguntas else f"O que o capítulo “{cap.get('titulo')}” diz? Tente lembrar antes de abrir.")
+            candidatos.append(((e["proxima"] if e else ""), {
+                "ficha": c["ficha"], "fonte": m["slug"], "livro": m.get("livro"), "capitulo": c["numero"],
+                "titulo": cap.get("titulo"), "paginas": cap.get("paginas") or "", "pergunta": pergunta,
+                "resumo": cap.get("descricao") or "", "ideias": cap.get("ideias") or [],
+                "definicoes": [{k: d.get(k) for k in ("conceito", "definicao", "citacao", "pagina")}
+                               for d in cap.get("definicoes") or []],
+                "revisoes": (e["acertos"] + e["erros"]) if e else 0}))
+    candidatos.sort(key=lambda x: x[0])  # "" (nunca revisada) vem antes de qualquer data
+    return [c for _, c in candidatos[:max(1, min(quantos, 30))]]
+
+
+def registrar_revisao(cfg: dict, ficha: str, lembrei: bool, hoje: str | None = None) -> dict:
+    """Lembrou: o intervalo dobra (1, 2, 4, 8… até 120 dias). Não lembrou: volta para amanhã."""
+    ler_ficha(cfg, ficha)  # só fichas do acervo
+    hoje_d = _dt.date.fromisoformat(hoje or _agora())
+    with _lock:
+        conn = _db_revisao()
+        try:
+            r = conn.execute("SELECT * FROM revisao_acervo WHERE ficha = ?", (ficha,)).fetchone()
+            intervalo, acertos, erros = (r["intervalo"], r["acertos"], r["erros"]) if r else (0, 0, 0)
+            if lembrei:
+                intervalo, acertos = min(max(intervalo * 2, 1), INTERVALO_MAX), acertos + 1
+            else:
+                intervalo, erros = 1, erros + 1
+            proxima = (hoje_d + _dt.timedelta(days=intervalo)).isoformat()
+            conn.execute("INSERT OR REPLACE INTO revisao_acervo (ficha, proxima, intervalo, acertos, erros, ultima) "
+                         "VALUES (?, ?, ?, ?, ?, ?)", (ficha, proxima, intervalo, acertos, erros, hoje_d.isoformat()))
+            conn.commit()
+        finally:
+            conn.close()
+    return {"ficha": ficha, "proxima": proxima, "intervalo": intervalo, "acertos": acertos, "erros": erros}
+
+
+def revisoes_pendentes(cfg: dict, hoje: str | None = None) -> int:
+    return len(cartoes(cfg, quantos=30, hoje=hoje))
+
+
+# ------------------------------------------------------------------ aplicar a uma ideia (ótica de um livro)
+
+APLICAR_SISTEMA = """Você passa uma ideia ou projeto do usuário pela ótica dos livros da biblioteca dele. Use SÓ as \
+fichas dadas em <fichas>. Estrutura da resposta, em Markdown, em português do Brasil:
+## O que os livros dizem que se aplica
+Pontos concretos da ideia que um conceito das fichas ilumina, cada um com a etiqueta da ficha, por exemplo [F1].
+## Riscos e sinais de alerta
+Sinais observáveis e limites das fichas que valem para esta ideia [F2].
+## Perguntas para você
+Até 3 perguntas de autoavaliação das fichas, adaptadas à ideia.
+Regras: cite livro e página como estão nas fichas; não invente conceito, citação ou página; se as fichas não \
+tocam a ideia, diga isso em uma frase. Não dê notas nem mexa no placar: isso é do sistema. Diga quando a fonte é \
+opinião do autor e quando é base científica."""
+_F_RE = re.compile(r"\[(F\d{1,2})\]")
+
+
+def aplicar(cfg: dict, nota: str, fonte: str | None = None, chamar=None) -> dict:
+    """Analisa uma nota (ideia, projeto, decisão) pela ótica de uma fonte, ou das mais ligadas ao assunto."""
+    vp = cfg["obsidian_vault_path"]
+    n = vault.read_note(vp, nota)
+    _, corpo = vault.split_frontmatter(n["content"])
+    pergunta = f"{n['title']}\n{corpo[:3000]}"
+    achados = buscar(cfg, pergunta, limite=4, fonte=fonte)
+    if not achados and fonte:  # o livro escolhido não bate por palavra: usa os primeiros capítulos dele
+        m = ler_mapa(cfg, fonte)
+        if m["peso"] <= 0:
+            raise AcervoErro("Essa fonte está retirada ou em rascunho.")
+        achados = [{"fonte": fonte, "livro": m.get("livro"), "autor": m.get("autor"), "base": m.get("base"),
+                    "capitulo": c["numero"], "paginas": c.get("paginas") or "", "ficha": c["ficha"],
+                    "propria": propria(m)} for c in (m.get("capitulos") or [])[:3]]
+    if not achados:
+        raise AcervoErro("Nenhuma ficha da biblioteca toca este assunto. Escolha um livro ou adicione uma fonte.")
+    blocos, fontes_ = [], []
+    for i, a in enumerate(achados, 1):
+        fid = f"F{i}"
+        texto = ler_ficha(cfg, a["ficha"])[:4000]
+        base = "reflexão própria" if a.get("propria") else f"base {a.get('base')}"
+        blocos.append(f'<ficha id="{fid}" livro="{a["livro"]}" capitulo="{a["capitulo"]}" '
+                      f'paginas="{a.get("paginas") or ""}" {base}>\n{texto}\n</ficha>')
+        fontes_.append({"id": fid, "ficha": a["ficha"], "livro": a["livro"], "capitulo": a["capitulo"],
+                        "paginas": a.get("paginas") or ""})
+    pedido = (f"<ideia caminho=\"{n['path']}\">\n# {n['title']}\n{corpo[:6000]}\n</ideia>\n\n"
+              f"<fichas>\n" + "\n\n".join(blocos) + "\n</fichas>")
+    texto = (chamar or _chamar_forte)(cfg, APLICAR_SISTEMA, pedido)
+    citadas = {m.group(1) for m in _F_RE.finditer(texto or "")}
+    usadas = [f for f in fontes_ if f["id"] in citadas]
+    registrar_uso([f["ficha"] for f in usadas])
+    return {"nota": n["path"], "titulo": n["title"], "texto": (texto or "").strip(), "fontes": usadas,
+            "consultadas": fontes_}
+
+
+def _chamar_forte(cfg: dict, sistema: str, pedido: str) -> str:
+    import providers  # import tardio: providers depende de config
+    chain = [x for x in providers.chat_chain(cfg) if x in providers.STRONG]
+    if not chain:
+        raise AcervoErro("Aplicar a uma ideia precisa de um modelo forte (Claude ou Gemini) configurado.")
+    return providers.chat(cfg, system=sistema, messages=[{"role": "user", "content": pedido}], temperature=0.3,
+                          reasoning="longo", role="orquestrador", chain=chain).text
+
+
+def salvar_aplicacao(cfg: dict, nota: str, texto: str, fontes_: list[dict]) -> str:
+    """Acrescenta a análise no fim da nota, com as fontes por extenso. Não mexe no frontmatter nem no placar."""
+    vp = cfg["obsidian_vault_path"]
+    n = vault.read_note(vp, nota)
+    texto = (texto or "").strip()
+    if not texto or len(texto) > 20000:
+        raise AcervoErro("Análise vazia ou longa demais.")
+    livros = sorted({f.get("livro") or "" for f in fontes_ or [] if isinstance(f, dict)} - {""})
+    for f in fontes_ or []:
+        if isinstance(f, dict) and f.get("id") and f.get("ficha", "").startswith(PASTA + "/"):
+            texto = texto.replace(f"[{f['id']}]", f"([[{f['ficha'][:-3]}|{f.get('livro')}, cap. {f.get('capitulo')}"
+                                  + (f", p. {f['paginas']}" if f.get("paginas") else "") + "]])")
+    titulo = "Pela ótica da biblioteca" + (f" ({', '.join(livros)})" if livros else "")
+    novo = n["content"].rstrip() + f"\n\n## {titulo} — {_agora()}\n\n{texto}\n"
+    return vault.update_note(vp, n["path"], novo)

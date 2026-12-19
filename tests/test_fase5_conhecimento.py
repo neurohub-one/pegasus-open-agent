@@ -243,6 +243,75 @@ class TestPerguntarAoAcervo(Base):
         self.assertEqual(ac.uso(self.cfg)["usadas"][0]["ficha"], f"{ac.PASTA}/{s1}/cap-01.md")
 
 
+class TestMapaRevisaoAplicar(Base):
+    def test_grafo(self):
+        s1 = self.aprovar(livro())
+        s2 = self.aprovar(opiniao())
+        vault.create_note(self.vp, "01-Inbox", "Rotina de manhã", "Quero criar o hábito de correr.")
+        g = ac.grafo(self.cfg)
+        ids = {n["id"]: n for n in g["nos"]}
+        self.assertEqual(ids["conceito:habito"]["conflito"], True)
+        self.assertIn(f"fonte:{s1}", ids)
+        tipos = {(l["de"], l["para"], l["tipo"]) for l in g["ligacoes"]}
+        self.assertIn((f"fonte:{s2}", "conceito:habito", "define"), tipos)
+        nota = next(n for n in g["nos"] if n["tipo"] == "nota")
+        self.assertIn((nota["id"], "conceito:habito", "cita"), tipos)
+        diverge = [l for l in g["ligacoes"] if l["tipo"] == "define" and l["de"] == f"fonte:{s2}"]
+        self.assertEqual(diverge[0]["posicao"], "diverge")
+        ac.mudar_situacao(self.cfg, s2, "retirada", "teste")
+        self.assertNotIn(f"fonte:{s2}", {n["id"] for n in ac.grafo(self.cfg)["nos"]})
+
+    def test_revisao_espacada(self):
+        import chat_store
+        conn = chat_store._connect()
+        conn.executescript(ac.SCHEMA_REVISAO)
+        conn.execute("DELETE FROM revisao_acervo")
+        conn.commit()
+        conn.close()
+        s = self.aprovar(livro())
+        cs = ac.cartoes(self.cfg, hoje="2026-01-01")
+        self.assertEqual(len(cs), 2)
+        c1 = next(c for c in cs if c["capitulo"] == 1)
+        self.assertEqual(c1["pergunta"], "Que hábito pequeno você mantém sem esforço?")
+        self.assertEqual(c1["paginas"], "11-30")
+        r = ac.registrar_revisao(self.cfg, c1["ficha"], True, hoje="2026-01-01")
+        self.assertEqual((r["intervalo"], r["proxima"]), (1, "2026-01-02"))
+        self.assertEqual(len(ac.cartoes(self.cfg, hoje="2026-01-01")), 1)  # a revisada saiu de hoje
+        r = ac.registrar_revisao(self.cfg, c1["ficha"], True, hoje="2026-01-02")
+        self.assertEqual((r["intervalo"], r["proxima"]), (2, "2026-01-04"))
+        r = ac.registrar_revisao(self.cfg, c1["ficha"], False, hoje="2026-01-04")
+        self.assertEqual((r["intervalo"], r["erros"]), (1, 1))
+        self.assertEqual(len(ac.cartoes(self.cfg, fonte=s, hoje="2026-01-05")), 2)
+        with self.assertRaises(ac.AcervoErro):
+            ac.registrar_revisao(self.cfg, "01-Inbox/x.md", True)
+
+    def test_aplicar_a_uma_ideia(self):
+        s = self.aprovar(livro())
+        rel = vault.create_note(self.vp, "01-Inbox", "App de rotina", "Um app para criar hábito de leitura.")
+        pedidos = []
+
+        def chamar(cfg, sistema, pedido):
+            pedidos.append(pedido)
+            return "## O que os livros dizem que se aplica\nSistemas importam mais que metas [F1]."
+        r = ac.aplicar(self.cfg, rel, chamar=chamar)
+        self.assertIn('<ficha id="F1"', pedidos[0])
+        self.assertIn("App de rotina", pedidos[0])
+        self.assertEqual(r["fontes"][0]["ficha"], f"{ac.PASTA}/{s}/cap-01.md")
+        self.assertEqual(ac.uso(self.cfg)["usadas"][0]["ficha"], f"{ac.PASTA}/{s}/cap-01.md")
+        antes = vault.read_note(self.vp, rel)["frontmatter"]
+        ac.salvar_aplicacao(self.cfg, rel, r["texto"], r["fontes"])
+        depois = vault.read_note(self.vp, rel)
+        self.assertEqual(depois["frontmatter"], antes)  # placar e frontmatter intactos
+        self.assertIn("## Pela ótica da biblioteca (Hábitos de Teste)", depois["content"])
+        self.assertIn(f"[[{ac.PASTA}/{s}/cap-01|Hábitos de Teste, cap. 1, p. 11-30]]", depois["content"])
+        # Livro escolhido que não bate por palavra: usa os primeiros capítulos dele.
+        rel2 = vault.create_note(self.vp, "01-Inbox", "Viagem", "Planejar a viagem de férias.")
+        r2 = ac.aplicar(self.cfg, rel2, fonte=s, chamar=lambda *a: "Nada se aplica.")
+        self.assertEqual(len(r2["consultadas"]), 2)
+        with self.assertRaises(ac.AcervoErro):
+            ac.aplicar(self.cfg, rel2, chamar=lambda *a: "x")
+
+
 class TestApi(Base):
     def test_fluxo_pela_api(self):
         import threading

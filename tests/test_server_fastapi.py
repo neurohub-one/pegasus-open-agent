@@ -61,6 +61,9 @@ NEW_ROUTES = {("POST", "/api/chat/stream"), ("POST", "/api/config/test-provider"
               ("PUT", "/api/conhecimento/rascunhos/{rid}"), ("POST", "/api/conhecimento/rascunhos/{rid}/aprovar"),
               ("DELETE", "/api/conhecimento/rascunhos/{rid}"), ("POST", "/api/conhecimento/originais"),
               ("POST", "/api/conhecimento/tratar"), ("GET", "/api/conhecimento/tratar/{tid}"),
+              ("GET", "/api/conhecimento/grafo"), ("GET", "/api/conhecimento/revisar"),
+              ("POST", "/api/conhecimento/revisar"), ("POST", "/api/conhecimento/aplicar"),
+              ("POST", "/api/conhecimento/aplicar/salvar"),
               ("POST", "/api/importar"), ("POST", "/api/importar/{sid}"), ("GET", "/api/importar/{sid}")}
 
 
