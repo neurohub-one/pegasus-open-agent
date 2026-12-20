@@ -723,6 +723,18 @@ def _temperatura(mode: str, modo) -> float:
     return 0.3 if mode == "avaliar" else 0.5
 
 
+def cfg_com_provedor(cfg: dict, provedor) -> dict:
+    """Modelo escolhido para esta mensagem no menu "+" da conversa. Vale só para ela e passa pelas mesmas
+    regras da escolha em Configurações (`chat_provedor`): a cadeia de reserva e a privacidade continuam."""
+    if provedor in (None, "", "auto"):
+        return cfg
+    if provedor not in providers.PROVIDERS:
+        raise ValueError("Modelo inválido.")
+    if not providers.PROVIDERS[provedor].is_configured(cfg):
+        raise ValueError(f"{provedor.capitalize()} não está configurado. Coloque a chave em Configurações.")
+    return {**cfg, "chat_provedor": provedor}
+
+
 def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     """Uma mensagem do chat. Com `on_event`, emite {"type": "delta", "text"} enquanto o modelo escreve,
     {"type": "actions", "actions"} quando grava no Vault, e devolve a resposta final (como /api/chat)."""
@@ -732,6 +744,7 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     if len(message) > 20000:
         raise ValueError("Mensagem longa demais (máx. 20.000 caracteres).")
     mode = payload.get("mode") if payload.get("mode") in MODES else "rapido"
+    cfg = cfg_com_provedor(cfg, payload.get("provedor"))
     modo = modos.obter(payload.get("modo_conversa") or None)  # Fase 6: ângulo de olhar (ModoErro = 400)
     if modo is not None:
         mode = "rapido"  # avaliar é do modo Avaliar; um modo de conversa não mexe no placar

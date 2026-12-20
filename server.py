@@ -64,9 +64,11 @@ log = logging.getLogger("pegasus")
 
 MAX_JSON_BYTES = 2 * 1024 * 1024
 MAX_AUDIO_BYTES = groq_client.MAX_AUDIO_BYTES + 1024
-STATIC_FILES = {"/": "index.html", "/index.html": "index.html", "/styles.css": "styles.css", "/app.js": "app.js",
-                # Nova interface (Fase 3, React + TypeScript): compilada de ui/ para static/nova/.
-                "/nova": "nova/index.html", "/nova/": "nova/index.html"}
+# A interface nova (Fase 3, React + TypeScript, compilada de ui/ para static/nova/) é a tela principal, no /.
+# /nova continua funcionando para quem já tem o endereço salvo; a tela antiga fica em /antiga.
+STATIC_FILES = {"/": "nova/index.html", "/nova": "nova/index.html", "/nova/": "nova/index.html",
+                "/antiga": "index.html", "/antiga/": "index.html", "/index.html": "index.html",
+                "/styles.css": "styles.css", "/app.js": "app.js"}
 MIME = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
         ".js": "application/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
         ".ico": "image/x-icon", ".json": "application/json; charset=utf-8", ".webmanifest": "application/manifest+json"}

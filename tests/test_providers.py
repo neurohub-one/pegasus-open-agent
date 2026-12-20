@@ -85,6 +85,19 @@ class TestCadeiaEPrivacidade(unittest.TestCase):
         # Preferência por provedor sem chave cai no automático.
         self.assertEqual(chain(cfg_with(gemini_api_key=GEMINI_KEY, chat_provedor="claude")), ["gemini"])
 
+    def test_modelo_escolhido_na_mensagem(self):
+        """Menu "+" da conversa: o modelo escolhido vale só para a mensagem e segue as regras da cadeia."""
+        base = cfg_with(groq_api_key=GROQ_KEY, gemini_api_key=GEMINI_KEY, anthropic_api_key=CLAUDE_KEY)
+        self.assertIs(brain.cfg_com_provedor(base, None), base)
+        self.assertIs(brain.cfg_com_provedor(base, "auto"), base)
+        self.assertEqual(providers.chat_chain(brain.cfg_com_provedor(base, "gemini")), ["gemini", "claude"])
+        self.assertEqual(providers.chat_chain(brain.cfg_com_provedor(base, "groq"))[0], "groq")
+        self.assertEqual(base["chat_provedor"], "auto")  # a configuração salva não muda
+        with self.assertRaises(ValueError):
+            brain.cfg_com_provedor(base, "openai")
+        with self.assertRaises(ValueError):  # sem chave: avisa, não cai em outro modelo sem dizer
+            brain.cfg_com_provedor(cfg_with(gemini_api_key=GEMINI_KEY), "claude")
+
     def test_reserva_entre_fortes_e_nunca_groq_sem_opcao(self):
         p = Patch(self)
         calls = []

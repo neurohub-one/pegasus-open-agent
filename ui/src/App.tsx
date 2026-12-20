@@ -91,6 +91,7 @@ export function App() {
   // Paridade com a tela antiga: @nota, pensar mais, atalhos e servidor fora do ar
   const [pinned, setPinned] = useState<NoteRef[]>([]);
   const [thinkMore, setThinkMore] = useState(false);
+  const [provedor, setProvedor] = useState(''); // menu "+": modelo das próximas mensagens ('' = automático)
   const [draft, setDraft] = useState<Draft | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [offline, setOffline] = useState(false);
@@ -335,6 +336,7 @@ export function App() {
           pinned_notes: pinned.map((n) => n.path),
           ...(thinkMore ? { raciocinio: 'longo' as const } : {}),
           ...(modoConversa ? { modo_conversa: modoConversa } : {}),
+          ...(provedor ? { provedor } : {}),
         },
         {
           onDelta: (t) => patchDraft((d) => ({ ...d, content: d.content + t })),
@@ -636,6 +638,10 @@ export function App() {
               modos={modosConversa}
               modoConversa={modoConversa}
               onModoConversa={setModoConversa}
+              provedores={health?.ai?.configured}
+              provedor={provedor}
+              onProvedor={setProvedor}
+              onAbrirModos={() => setView({ kind: 'modos' })}
             />
             {!ocMode && (
               <TerminalDock
