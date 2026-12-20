@@ -29,7 +29,7 @@ function writeStatus(key: string, status: Settled) {
 
 interface Props {
   messageId: string;
-  pending: Action & { path: string; old_content: string; new_content: string };
+  pending: Action & { path: string; old_content: string; new_content: string; memoria?: boolean };
   onOpenNote: (path: string) => void;
   onApplied: () => void;
 }
@@ -56,7 +56,7 @@ export function PendingCard({ messageId, pending, onOpenNote, onApplied }: Props
     try {
       let current: string | null = null;
       try {
-        current = (await api.readNote(pending.path)).content;
+        current = pending.memoria ? (await api.readMemory()).content : (await api.readNote(pending.path)).content;
       } catch (e) {
         if (!(e instanceof ApiError) || e.status !== 404) throw e;
       }
@@ -68,7 +68,8 @@ export function PendingCard({ messageId, pending, onOpenNote, onApplied }: Props
         setConflict(true);
         return;
       }
-      await api.updateNote(pending.path, pending.new_content);
+      if (pending.memoria) await api.saveMemory(pending.new_content);
+      else await api.updateNote(pending.path, pending.new_content);
       settle('applied');
       onApplied();
     } catch (e) {
@@ -82,10 +83,16 @@ export function PendingCard({ messageId, pending, onOpenNote, onApplied }: Props
     <div className={'pending' + (settled ? ` settled ${settled}` : '')}>
       <div className="pending-head">
         <div className="pending-title">
-          <span className="pending-kicker">Alteração proposta numa nota existente</span>
-          <button type="button" className="link" onClick={() => onOpenNote(pending.path)} title="Abrir a nota atual">
-            {pending.path}
-          </button>
+          <span className="pending-kicker">
+            {pending.memoria ? 'Linha proposta para a sua memória (você não pediu para lembrar disso)' : 'Alteração proposta numa nota existente'}
+          </span>
+          {pending.memoria ? (
+            <span>{pending.path}</span>
+          ) : (
+            <button type="button" className="link" onClick={() => onOpenNote(pending.path)} title="Abrir a nota atual">
+              {pending.path}
+            </button>
+          )}
         </div>
         <span className="pending-count">+{added} / −{removed}</span>
       </div>
@@ -108,7 +115,11 @@ export function PendingCard({ messageId, pending, onOpenNote, onApplied }: Props
       {error && <div className="err-text">{error}</div>}
       <div className="pending-actions">
         {settled ? (
-          <span className="muted">{settled === 'applied' ? 'Alteração aplicada no Vault.' : 'Alteração descartada.'}</span>
+          <span className="muted">
+            {settled === 'applied'
+              ? pending.memoria ? 'Gravado na memória.' : 'Alteração aplicada no Vault.'
+              : 'Alteração descartada.'}
+          </span>
         ) : conflict ? (
           <>
             <span className="err-text">A nota mudou desde a proposta. Aplicar vai substituir a versão atual inteira.</span>
@@ -127,7 +138,7 @@ export function PendingCard({ messageId, pending, onOpenNote, onApplied }: Props
               Descartar
             </button>
             <button type="button" className="btn primary" onClick={() => void apply()} disabled={busy}>
-              {busy ? 'Aplicando…' : 'Aplicar alteração'}
+              {busy ? 'Aplicando…' : pending.memoria ? 'Gravar na memória' : 'Aplicar alteração'}
             </button>
           </>
         )}

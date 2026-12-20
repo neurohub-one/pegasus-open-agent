@@ -30,6 +30,9 @@ def cfg_with(vp, **over):
     cfg.update({"obsidian_vault_path": vp, "busca_semantica": False, "groq_api_key": "", "anthropic_api_key": "",
                 "gemini_api_key": "", "chat_provedor": "auto", "groq_reserva_conversa": False,
                 "conferente": "auto", "limite_mensal_usd": "10"})
+    # A suíte inteira roda no mesmo processo e no mesmo banco: sem isso, a cota de 30 chamadas por minuto da
+    # Groq estoura no meio dos testes (a cota tem testes próprios em test_cota.py).
+    cfg.update({f"cota_{p}_{c}": "0" for p in ("groq", "gemini", "claude") for c in ("por_minuto", "por_dia", "tokens_dia")})
     cfg.update(over)
     return cfg
 
