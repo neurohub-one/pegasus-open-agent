@@ -47,7 +47,9 @@ Pontos para o Lucas decidir (não alteram o plano, só a regra):
    na tela e nada vai para o Groq.
 2. **Voz:** o áudio vai para o Groq Whisper (plano mantém). Proposta: aceitar e deixar a opção de Whisper
    local para quem preferir, quando a voz for refeita (Fase 8).
-3. **Vault no OneDrive:** as notas já ficam na nuvem da Microsoft por escolha (leitura no celular).
+3. **Celular (Fase 8):** o Pegasus chega ao celular só pela rede Tailscale (`tailscale serve`), com senha e
+   sem abrir porta para a internet. Configurações, mãos no computador e terminal ficam só no PC (docs/CELULAR.md).
+4. **Vault no OneDrive:** as notas já ficam na nuvem da Microsoft por escolha (leitura no celular).
    O perfil e o banco ficam fora dele.
 
 ## Quem recebe a conversa (Fase 1, `providers/__init__.py`)

@@ -29,6 +29,7 @@ from starlette.responses import Response, StreamingResponse
 import agentes
 import autoedicao
 import brain
+import celular
 import chat_store
 import config
 import importador
@@ -177,6 +178,14 @@ def _allowed_hosts(request: Request) -> set[str]:
 def check_origin(request: Request) -> None:
     allowed = _allowed_hosts(request)
     host = (request.headers.get("host") or "").strip().lower()
+    if celular.eh_de_fora(request.headers, host, allowed):
+        # Pedido que chegou pelo `tailscale serve` (celular). Regras em celular.py.
+        request.state.de_fora = True
+        celular.checar_pedido(config.load_config(), request.method, request.url.path, host,
+                              (request.headers.get("origin") or "").strip().lower(),
+                              request.cookies.get(celular.COOKIE))
+        return
+    request.state.de_fora = False
     if host not in allowed:
         raise HttpError(403, "Host não permitido.")
     if request.method in ("GET", "HEAD"):
@@ -250,6 +259,13 @@ class PegasusRoute(APIRoute):
                 response = await original(request)
             except HttpError as e:
                 response = error_response(e.status, e.message, **e.extra)
+            except celular.CelularErro as e:
+                response = error_response(e.status, e.message)
+            except celular.PrecisaEntrar:
+                if request.url.path.startswith("/api/"):
+                    response = error_response(401, "Entre com a senha do celular.", code="precisa_entrar")
+                else:
+                    response = Response(status_code=303, headers={"Location": celular.LOGIN_PATH})
             except ProviderError as e:
                 log.warning("IA (%s): %s (%s)", e.provider or "?", e.message, e.code)
                 response = error_response(e.status, e.message, code=e.code)
@@ -402,7 +418,8 @@ def _post_config(body: dict) -> Response:
                                      "opencode_default_agent", "opencode_workdir",
                                      "anthropic_api_key", "gemini_api_key", "chat_provedor",
                                      "groq_reserva_conversa", "limite_mensal_usd", "conferente",
-                                     "maos", "maos_pastas", "maos_tempo_limite", "perfil_ativo") if k in body}
+                                     "maos", "maos_pastas", "maos_tempo_limite", "perfil_ativo",
+                                     "celular_ativo", "celular_endereco") if k in body}
     cfg = config.save_config(updates)
     if body.get("startup_enabled") is not None:
         wanted = bool(body.get("startup_enabled"))
@@ -1357,6 +1374,58 @@ def create_app() -> FastAPI:
     async def ae_descartar(aid: str, request: Request):
         await json_body(request)
         return json_response(200, await call(autoedicao.descartar, _ae_id(aid)))
+
+    # ---- celular pelo Tailscale (Fase 8): entrar com senha; configurar só no PC
+    def _html(status: int, html: str, **headers) -> Response:
+        return Response(html.encode("utf-8"), status_code=status, media_type="text/html; charset=utf-8",
+                        headers=headers or None)
+
+    @r.get(celular.LOGIN_PATH)
+    async def celular_pagina(request: Request):
+        return _html(200, celular.pagina_entrar())
+
+    @r.post(celular.LOGIN_PATH)
+    async def celular_entrar(request: Request):
+        from urllib.parse import parse_qs
+        raw = await read_body(request, 4096)
+        senha = (parse_qs(raw.decode("utf-8", "replace")).get("senha") or [""])[0]
+        try:
+            certo = await call(celular.conferir_senha, senha)
+        except celular.CelularErro as e:
+            return _html(e.status, celular.pagina_entrar(e.message))
+        if not certo:
+            return _html(401, celular.pagina_entrar("Senha errada."))
+        token = await call(celular.criar_sessao)
+        return Response(status_code=303, headers={"Location": "/", "Set-Cookie": celular.cookie_sessao(token)})
+
+    @r.post("/api/celular/sair")
+    async def celular_sair(request: Request):
+        resp = json_response(200, {"ok": True})
+        resp.headers["Set-Cookie"] = celular.cookie_sair()
+        return resp
+
+    @r.get("/api/celular")
+    async def celular_status(request: Request):
+        out = celular.status(config.load_config())
+        out["de_fora"] = bool(getattr(request.state, "de_fora", False))
+        return json_response(200, out)
+
+    @r.post("/api/celular/senha")
+    async def celular_senha(request: Request):
+        body = await json_body(request)
+        try:
+            if body.get("apagar"):
+                await call(celular.apagar_senha)
+            else:
+                await call(celular.definir_senha, str(body.get("senha") or ""))
+        except celular.CelularErro as e:
+            raise HttpError(e.status, e.message)
+        return json_response(200, celular.status(config.load_config()))
+
+    @r.post("/api/celular/encerrar")
+    async def celular_encerrar(request: Request):
+        await call(celular.encerrar_sessoes)
+        return json_response(200, {"ok": True})
 
     # ---- resto: 404 na API, estáticos no GET, 405 nos demais métodos
     @r.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],

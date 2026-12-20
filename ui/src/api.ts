@@ -182,6 +182,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   if (!res.ok) {
     const d = data as { error?: string; code?: string } | null;
+    // Pelo celular, sessão vencida: volta para a tela de senha.
+    if (res.status === 401 && d?.code === 'precisa_entrar' && typeof window !== 'undefined') window.location.assign('/celular/entrar');
     throw new ApiError(d?.error || `Erro HTTP ${res.status}`, res.status, d?.code);
   }
   return data as T;
@@ -220,6 +222,16 @@ export interface Health {
 }
 
 export const PROVIDER_NAMES: Record<string, string> = { claude: 'Claude', gemini: 'Gemini', groq: 'Groq' };
+
+export interface CelularStatus {
+  ativo: boolean;
+  endereco: string;
+  senha_definida: boolean;
+  comando: string;
+  link: string;
+  sessao_dias: number;
+  de_fora: boolean;
+}
 
 export interface PublicConfig {
   groq_key_configured: boolean;
@@ -817,6 +829,11 @@ export const api = {
   diario: (dias = 30) => request<Diario>('GET', `/api/perfil?dias=${encodeURIComponent(String(dias))}`),
   apagarSinal: (id: number) => request<{ ok: boolean }>('DELETE', `/api/perfil/sinais/${encodeURIComponent(String(id))}`),
   apagarDiario: () => request<{ apagados: number }>('DELETE', '/api/perfil/sinais'),
+  celular: () => request<CelularStatus>('GET', '/api/celular'),
+  salvarCelular: (campos: { celular_ativo?: string; celular_endereco?: string }) => request<PublicConfig>('POST', '/api/config', campos),
+  senhaCelular: (senha: string) => request<CelularStatus>('POST', '/api/celular/senha', { senha }),
+  encerrarCelular: () => request<{ ok: boolean }>('POST', '/api/celular/encerrar', {}),
+  sairCelular: () => request<{ ok: boolean }>('POST', '/api/celular/sair', {}),
   evolucao: () => request<Evolucao>('GET', '/api/evolucao'),
   decidirSugestao: (id: number, aceitar: boolean) =>
     request<{ situacao: string }>('POST', `/api/evolucao/sugestoes/${encodeURIComponent(String(id))}/${aceitar ? 'aceitar' : 'recusar'}`, {}),
