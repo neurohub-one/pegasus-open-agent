@@ -1,0 +1,96 @@
+"""Curadoria da resposta (curadoria.py) e conferente com modelo forte quando quem respondeu foi um fraco."""
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+if "PEGASUS_DATA_DIR" not in os.environ:
+    _TMP = Path(tempfile.mkdtemp(prefix="pegasus_curadoria_"))
+    os.environ["PEGASUS_DATA_DIR"] = str(_TMP / "data")
+    os.environ["PEGASUS_ENV_PATH"] = str(_TMP / ".env")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import brain  # noqa: E402
+import chat_store  # noqa: E402
+import conferente  # noqa: E402
+import curadoria  # noqa: E402
+import vault  # noqa: E402
+from test_providers import CLAUDE_KEY, GROQ_KEY, VAULT, FakeGroq, cfg_with  # noqa: E402
+
+
+class TestRegras(unittest.TestCase):
+    def test_citacao_sem_fonte_sai_do_texto(self):
+        t, n = curadoria.limpar_citacoes("Isso está na nota [N1] e na [N9]. Fonte [S2] e [S7].", {"N1"}, {"S2"})
+        self.assertEqual(t, "Isso está na nota [N1] e na. Fonte [S2] e.")
+        self.assertEqual(n, 2)
+
+    def test_disse_que_gravou(self):
+        for sim in ("Anotei na sua Inbox.", "Pronto, salvei a ideia.", "Criei uma nota com isso.",
+                    "Já está salva no Vault.", "Atualizei sua memória."):
+            self.assertTrue(curadoria.disse_que_gravou(sim), sim)
+        for nao in ("Quer que eu anote?", "Você pode salvar isso depois.", "Posso registrar na Inbox.",
+                    "A nota fala de salvar dinheiro."):
+            self.assertFalse(curadoria.disse_que_gravou(nao), nao)
+
+    def test_disse_que_pesquisou(self):
+        self.assertTrue(curadoria.disse_que_pesquisou("Pesquisei na internet e achei três opções."))
+        self.assertTrue(curadoria.disse_que_pesquisou("Segundo a pesquisa, o preço caiu."))
+        self.assertFalse(curadoria.disse_que_pesquisou("Quer que eu pesquise na web?"))
+        self.assertFalse(curadoria.disse_que_pesquisou("Encontrei duas notas parecidas."))
+
+    def test_revisar_so_avisa_quando_nao_fez(self):
+        t, meta = curadoria.revisar("Anotei na Inbox.", validas_n=set(), validas_s=set(), gravou=True, pesquisou=False)
+        self.assertEqual((t, meta["avisos"]), ("Anotei na Inbox.", []))
+        t, meta = curadoria.revisar("Anotei na Inbox.", validas_n=set(), validas_s=set(), gravou=False, pesquisou=False)
+        self.assertIn("nada foi salvo", t)
+        self.assertEqual(meta["avisos"], ["acao_sem_gravacao"])
+
+
+class TestConferente(unittest.TestCase):
+    def setUp(self):
+        self.ctx = SimpleNamespace(pecas=[SimpleNamespace(tipo="nota", id="N1")])
+
+    def test_resposta_de_modelo_fraco_e_conferida_por_um_forte(self):
+        cfg = cfg_with(groq_api_key=GROQ_KEY, anthropic_api_key=CLAUDE_KEY, conferente="auto")
+        self.assertTrue(conferente.deve_conferir(cfg, "curto", "rapido", self.ctx, provider="groq"))
+        self.assertEqual(conferente.cadeia(cfg, "groq"), ["claude"])
+        self.assertFalse(conferente.deve_conferir(cfg, "curto", "rapido", self.ctx, provider="claude"))
+        self.assertEqual(conferente.cadeia(cfg, "claude"), ["claude"])
+
+    def test_so_groq_nao_tem_quem_confira(self):
+        cfg = cfg_with(groq_api_key=GROQ_KEY, conferente="auto")
+        self.assertFalse(conferente.deve_conferir(cfg, "curto", "rapido", self.ctx, provider="groq"))
+        self.assertEqual(conferente.cadeia(cfg, "groq"), ["groq"])
+
+    def test_desligado_vale(self):
+        cfg = cfg_with(groq_api_key=GROQ_KEY, anthropic_api_key=CLAUDE_KEY, conferente="desligado")
+        self.assertFalse(conferente.deve_conferir(cfg, "longo", "avaliar", self.ctx, provider="groq"))
+
+
+class TestNoChat(unittest.TestCase):
+    def setUp(self):
+        vault.ensure_vault(str(VAULT))
+        chat_store.init()
+
+    def test_modelo_que_diz_que_anotou_sem_anotar(self):
+        FakeGroq(self, [{"content": "Anotei na sua Inbox, como está na nota [N42]."}])
+        out = brain.handle_chat(cfg_with(groq_api_key=GROQ_KEY, pesquisa="desligado"),
+                                {"message": "anota: clube do livro"})
+        texto = out["assistant_message"]["content"]
+        self.assertNotIn("[N42]", texto)
+        self.assertIn("nada foi salvo no Vault", texto)
+        self.assertEqual(out["assistant_message"]["meta"]["curadoria"],
+                         {"citacoes_removidas": 1, "avisos": ["acao_sem_gravacao"]})
+
+    def test_resposta_honesta_fica_como_esta(self):
+        FakeGroq(self, [{"content": "Ainda não tenho nada sobre isso nas suas notas."}])
+        out = brain.handle_chat(cfg_with(groq_api_key=GROQ_KEY, pesquisa="desligado"), {"message": "o que eu sei de X?"})
+        self.assertEqual(out["assistant_message"]["content"], "Ainda não tenho nada sobre isso nas suas notas.")
+        self.assertNotIn("curadoria", out["assistant_message"].get("meta") or {})
+
+
+if __name__ == "__main__":
+    unittest.main()
