@@ -413,6 +413,39 @@ export interface ChatNaLixeira extends Chat {
   mensagens: number;
 }
 
+// ---- Fase 6: modos de conversa
+export type GrupoModo = 'entender' | 'ampliar' | 'questionar' | 'livre';
+export interface ReferenciaModo {
+  id: string;
+  titulo: string;
+  autor: string;
+  ano: string;
+  tipo: 'livro' | 'artigo' | 'estudo' | 'outro';
+  base: 'cientifica' | 'mista' | 'opiniao';
+  motivo: string;
+  url: string;
+  situacao: 'sugerida' | 'aprovada' | 'recusada';
+  origem: 'hyper' | 'manual';
+  fonte: string;
+  criada: string;
+}
+export interface ModoConversa {
+  id: string;
+  nome: string;
+  grupo: GrupoModo;
+  resumo: string;
+  proposito: string;
+  quando_usar: string;
+  perguntas: string[];
+  temas_referencia: string[];
+  formato: string;
+  limites: string[];
+  referencias: ReferenciaModo[];
+  aprovadas: number;
+  sugeridas: number;
+  fontes: string[];
+}
+
 // ---- Fase 5: biblioteca de conhecimento
 /** O que buscar para tapar uma lacuna (calculado pelo Python; `pesquisa` vai para o chat). */
 export interface SugestaoBusca {
@@ -691,6 +724,20 @@ export const api = {
     request<{ message: string }>('POST', '/api/config/test-provider', { provider, api_key: api_key || '' }),
   custos: () => request<Custos>('GET', '/api/custos'),
 
+  modos: () => request<{ modos: ModoConversa[] }>('GET', '/api/modos').then((d) => d.modos),
+  novaReferencia: (modo: string, ref: Partial<ReferenciaModo> & { aprovar?: boolean }) =>
+    request<{ referencia: ReferenciaModo }>('POST', `/api/modos/${encodeURIComponent(modo)}/referencias`, ref).then((d) => d.referencia),
+  pesquisarReferencias: (modo: string, rapido = false) =>
+    request<{ novas: ReferenciaModo[]; descartadas: number }>('POST', `/api/modos/${encodeURIComponent(modo)}/referencias/pesquisar`, {
+      modo: rapido ? 'rapido' : 'profundo',
+    }),
+  mudarReferencia: (modo: string, id: string, mudanca: { situacao?: ReferenciaModo['situacao']; fonte?: string }) =>
+    request<{ referencia: ReferenciaModo }>('PATCH', `/api/modos/${encodeURIComponent(modo)}/referencias/${encodeURIComponent(id)}`, mudanca).then(
+      (d) => d.referencia,
+    ),
+  apagarReferencia: (modo: string, id: string) =>
+    request<{ ok: boolean }>('DELETE', `/api/modos/${encodeURIComponent(modo)}/referencias/${encodeURIComponent(id)}`),
+
   acervo: () => request<Acervo>('GET', '/api/conhecimento'),
   conceito: (nome: string, lente = 'padrao') =>
     request<ConceitoVisto>('GET', `/api/conhecimento/conceito?nome=${encodeURIComponent(nome)}&lente=${encodeURIComponent(lente)}`),
@@ -836,6 +883,7 @@ export async function streamChat(
     project_id?: string | null;
     pinned_notes?: string[];
     raciocinio?: 'longo';
+    modo_conversa?: string;
   },
   h: StreamHandlers = {},
 ): Promise<ChatDone> {

@@ -33,6 +33,7 @@ import chat_store
 import config
 import importador
 import conhecimento
+import modos
 import leitura
 import groq_client
 import indice
@@ -806,6 +807,40 @@ def create_app() -> FastAPI:
     async def agentes_exportar(aid: str, request: Request):
         await json_body(request)
         return json_response(200, await call(agentes.exportar_para_opencode, config.load_config(), _esp_id(aid)))
+
+    # ---- Fase 6: modos de conversa (molde, referências oficiais e fontes da biblioteca)
+    @r.get("/api/modos")
+    async def modos_lista():
+        return json_response(200, {"ok": True, "modos": await call(modos.resumo, config.load_config())})
+
+    @r.post("/api/modos/{mid}/referencias")
+    async def modos_ref_nova(mid: str, request: Request):
+        body = await json_body(request)
+        novas = await call(modos.adicionar_referencias, mid, [body], "manual")
+        if not novas:
+            raise HttpError(409, "Essa referência já está na lista do modo.")
+        return json_response(200, {"ok": True, "referencia": novas[0]})
+
+    @r.post("/api/modos/{mid}/referencias/pesquisar")
+    async def modos_ref_pesquisar(mid: str, request: Request):
+        body = await json_body(request)
+        modo_pesquisa = body.get("modo") if body.get("modo") in ("rapido", "profundo") else "profundo"
+        return json_response(200, {"ok": True, **await call(modos.pesquisar_referencias, config.load_config(),
+                                                            mid, modo_pesquisa)})
+
+    @r.patch("/api/modos/{mid}/referencias/{rid}")
+    async def modos_ref_mudar(mid: str, rid: str, request: Request):
+        body = await json_body(request)
+        situacao = body.get("situacao") if "situacao" in body else None
+        fonte = str(body.get("fonte") or "") if "fonte" in body else None
+        return json_response(200, {"ok": True, "referencia": await call(
+            modos.atualizar_referencia, mid, rid, situacao, fonte, config.load_config())})
+
+    @r.delete("/api/modos/{mid}/referencias/{rid}")
+    async def modos_ref_apagar(mid: str, rid: str):
+        if not await call(modos.remover_referencia, mid, rid):
+            raise HttpError(404, "Referência não encontrada.")
+        return json_response(200, {"ok": True})
 
     # ---- Fase 5: biblioteca de conhecimento (acervo curado)
     @r.get("/api/conhecimento")

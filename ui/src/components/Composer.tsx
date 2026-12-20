@@ -33,6 +33,10 @@ interface Props {
   /** Conversa por voz mãos-livres (só fora dos projetos OpenCode). */
   voiceLive?: boolean;
   onVoiceLive?: () => void;
+  /** Fase 6: modos de conversa (ângulo de olhar). Vazio = secretária normal. */
+  modos?: { id: string; nome: string; resumo: string }[];
+  modoConversa?: string;
+  onModoConversa?: (id: string) => void;
 }
 
 export function Composer(p: Props) {
@@ -248,10 +252,37 @@ export function Composer(p: Props) {
               <button type="button" aria-pressed={mode === 'rapido'} onClick={() => setMode('rapido')}>
                 Rápido
               </button>
-              <button type="button" aria-pressed={mode === 'avaliar'} onClick={() => setMode('avaliar')}>
+              <button
+                type="button"
+                aria-pressed={mode === 'avaliar' && !p.modoConversa}
+                onClick={() => {
+                  setMode('avaliar');
+                  p.onModoConversa?.('');
+                }}
+                title="Avaliar mexe no placar; os modos de conversa não"
+              >
                 Avaliar
               </button>
             </div>
+          )}
+          {!agents && p.modos && p.modos.length > 0 && p.onModoConversa && (
+            <select
+              className={'agent-select modo-select' + (p.modoConversa ? ' on' : '')}
+              aria-label="Modo de conversa"
+              value={p.modoConversa || ''}
+              title={p.modos.find((m) => m.id === p.modoConversa)?.resumo || 'Mudar o ângulo de olhar, não os fatos'}
+              onChange={(e) => {
+                p.onModoConversa?.(e.target.value);
+                if (e.target.value) setMode('rapido');
+              }}
+            >
+              <option value="">Olhar: normal</option>
+              {p.modos.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.nome}
+                </option>
+              ))}
+            </select>
           )}
           {!agents && (
             <button

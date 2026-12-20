@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, type Action, type Aprovacao, type Message, type Source } from '../api';
 import { ESTADO_FINAL, isAprovacao, textoContinuar } from '../maos';
+import { nomeModo } from '../modos';
 import { specSourcePaths } from '../ocpanel';
 import { isNotePath } from '../side';
 import { speak, stopSpeaking, ttsSupported } from '../speech';
@@ -155,6 +156,7 @@ export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged,
               {msg.meta.provider}
               {msg.model ? ` · ${msg.model}` : ''}
               {msg.meta.reasoning ? ` · raciocínio ${msg.meta.reasoning}` : ''}
+              {typeof msg.meta.modo_conversa === 'string' ? ` · modo ${nomeModo(msg.meta.modo_conversa)}` : ''}
             </span>
           )}
           <button type="button" className="link" onClick={() => void quickSave()} disabled={saving}>
