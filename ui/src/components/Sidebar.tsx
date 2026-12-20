@@ -23,6 +23,8 @@ interface Props {
   onGuardar: (id: string, ideiasNaInbox: boolean) => void;
   onLixeira: () => void;
   lixeiraActive: boolean;
+  onEspelho: () => void;
+  espelhoActive: boolean;
   onMove: (id: string, projectId: string | null) => void;
   onNew: () => void;
   ocAvailable: boolean;
@@ -320,6 +322,14 @@ export function Sidebar(p: Props) {
               title="Conversas apagadas: voltam em até 30 dias"
             >
               <span>⌫ Lixeira</span>
+            </button>
+            <button
+              type="button"
+              className={'chat-item panel-link' + (p.espelhoActive ? ' active' : '')}
+              onClick={p.onEspelho}
+              title="Diário de sinais: horário, tema e energia, só neste computador"
+            >
+              <span>◐ Espelho</span>
             </button>
           </section>
         </div>

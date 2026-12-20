@@ -16,6 +16,7 @@ import conferente
 import conhecimento
 import contexto
 import modos
+import perfil
 import projetos
 import providers
 import roteador
@@ -930,6 +931,12 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
             on_event({"type": "actions", "actions": salvos})
     user_msg = chat_store.add_message(chat["id"], "user", message, mode)
     assistant = chat_store.add_message(chat["id"], "assistant", clean, mode, executed, first.model, meta=meta)
+    if perfil.ativo(cfg):  # Fase 7: só sinais, num banco local à parte; nunca derruba a conversa
+        try:
+            perfil.registrar(cfg, message, modo=modo.id if modo else mode, chat_id=chat["id"],
+                             projeto_id=chat.get("project_id") or "", executadas=executed)
+        except Exception as e:
+            log.warning("Diário do espelho indisponível: %s", type(e).__name__)
     return {
         "ok": True,
         "chat_id": chat["id"],

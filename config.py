@@ -101,6 +101,8 @@ DEFAULTS = {
     "terminal_ocioso_min": "60",  # minutos sem nenhuma janela conectada até o shell fechar sozinho
     "terminal_buffer_kb": "256",  # histórico que volta ao reconectar
     "claude_code_caminho": "",  # vazio = procurar o `claude` no PATH
+    # Fase 7: diário de sinais do espelho (perfil.py). Local, fora do OneDrive; desligado até a pessoa ligar.
+    "perfil_ativo": "false",
 }
 KEYS = list(DEFAULTS.keys())
 
@@ -301,6 +303,7 @@ def load_config() -> dict:
             cfg[k] = padrao
     cfg["groq_reserva_conversa"] = _as_bool(raw["groq_reserva_conversa"])
     cfg["busca_semantica"] = _as_bool(raw["busca_semantica"])
+    cfg["perfil_ativo"] = _as_bool(raw["perfil_ativo"])
     cfg["pegasus_host"] = LOOPBACK  # bind exclusivo em loopback, independente do .env
     try:
         cfg["pegasus_port"] = int(str(raw["pegasus_port"]).strip())
@@ -374,7 +377,7 @@ def save_config(updates: dict) -> dict:
                 if num < 0 or num > 1_000_000_000:
                     raise ValueError("Limite de cota fora do intervalo.")
                 value = str(num)
-            elif key in ("groq_reserva_conversa", "busca_semantica"):
+            elif key in ("groq_reserva_conversa", "busca_semantica", "perfil_ativo"):
                 value = "true" if _as_bool(value) else "false"
             elif key == "groq_chat_model":
                 value = str(value).strip()
@@ -519,6 +522,7 @@ def public_config(cfg=None) -> dict:
         "opencode_default_agent": cfg["opencode_default_agent"],
         "opencode_workdir": cfg["opencode_workdir"],
         "auto_send_voice": cfg["auto_send_voice"],
+        "perfil_ativo": cfg["perfil_ativo"],
         "maos": cfg["maos"],
         "maos_pastas": cfg["maos_pastas"],
         "maos_tempo_limite": cfg["maos_tempo_limite"],

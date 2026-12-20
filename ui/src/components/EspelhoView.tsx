@@ -1,0 +1,126 @@
+import { useEffect, useState } from 'react';
+import { api, type Diario, type Energia } from '../api';
+import { barras, ENERGIA_ROTULO, passos, quando } from '../espelho';
+
+const PERIODOS = [7, 30, 90];
+
+/** Fase 7: diário de sinais do espelho. Só sinais (horário, tema, energia), num arquivo local, fora do Vault. */
+export function EspelhoView({ onConfiguracoes }: { onConfiguracoes: () => void }) {
+  const [dias, setDias] = useState(30);
+  const [d, setD] = useState<Diario | null>(null);
+  const [erro, setErro] = useState('');
+  const [confirmar, setConfirmar] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const load = () => {
+    api.diario(dias).then(setD).catch((e: Error) => setErro(e.message));
+  };
+  useEffect(load, [dias]);
+
+  const acao = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setErro('');
+    try {
+      await fn();
+    } catch (e) {
+      setErro((e as Error).message);
+    } finally {
+      setBusy(false);
+      setConfirmar(false);
+      load();
+    }
+  };
+
+  const r = d?.resumo;
+  return (
+    <div className="doc espelho">
+      <div className="doc-head">
+        <div className="doc-titles">
+          <h2>Espelho</h2>
+          <span className="doc-path">
+            Diário de sinais: horário, tema e a energia que as palavras mostram. Fica só neste computador, fora do Vault,
+            e não muda notas, decisões nem o placar.
+          </span>
+        </div>
+        <div className="doc-actions">
+          <label className="muted small" htmlFor="espelho-dias">Período</label>
+          <select id="espelho-dias" value={dias} onChange={(e) => setDias(Number(e.target.value))}>
+            {PERIODOS.map((n) => <option key={n} value={n}>{n} dias</option>)}
+          </select>
+        </div>
+      </div>
+      {erro && <div className="error" role="alert">{erro}</div>}
+      {d && !d.ativo && (
+        <div className="info" role="status">
+          O diário está desligado, então nada novo é anotado.{' '}
+          <button type="button" className="btn small" onClick={onConfiguracoes}>Ligar em Configurações</button>
+        </div>
+      )}
+      {!d ? (
+        <p className="muted">Carregando…</p>
+      ) : !r || r.mensagens === 0 ? (
+        <p className="muted">Nenhum sinal anotado neste período.</p>
+      ) : (
+        <>
+          <section className="card espelho-resumo">
+            <p>
+              <strong>{r.mensagens}</strong> mensagem(ns) em <strong>{r.dias_ativos}</strong> dia(s).
+              {' '}Ideias começadas: <strong>{r.comecou}</strong>. Ideias que andaram: <strong>{r.avancou}</strong>.
+            </p>
+            <div className="espelho-grade">
+              {[
+                ['Energia', barras(r.energia).map((b) => ({ ...b, nome: ENERGIA_ROTULO[b.nome as Energia] ?? b.nome }))],
+                ['Horário', barras(r.faixas)],
+                ['Dia da semana', barras(r.dias_semana)],
+              ].map(([titulo, itens]) => (
+                <div key={titulo as string}>
+                  <h3>{titulo as string}</h3>
+                  {(itens as ReturnType<typeof barras>).map((b) => (
+                    <div key={b.nome} className="espelho-barra">
+                      <span>{b.nome}</span>
+                      <span className="meter"><span className="meter-bar" style={{ width: `${b.pct}%` }} /></span>
+                      <small>{b.vezes}</small>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+            {r.temas.length > 0 && (
+              <p className="muted">Temas que mais voltam: {r.temas.map((t) => `${t.tema} (${t.vezes})`).join(', ')}</p>
+            )}
+          </section>
+          <ul className="lixeira-lista">
+            {d.sinais.map((s) => (
+              <li key={s.id} className="card">
+                <div>
+                  <strong>{quando(s)}</strong>
+                  <span className="muted small">
+                    {' '}· {ENERGIA_ROTULO[s.energia]}
+                    {s.temas.length ? ` · ${s.temas.join(', ')}` : ''}
+                    {passos(s) ? ` · ${passos(s)}` : ''}
+                  </span>
+                </div>
+                <div className="doc-actions">
+                  <button type="button" className="btn small ghost" disabled={busy} onClick={() => void acao(() => api.apagarSinal(s.id))}>
+                    Apagar
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="doc-actions">
+            {confirmar ? (
+              <button type="button" className="btn small danger" disabled={busy} onClick={() => void acao(() => api.apagarDiario())}>
+                Confirmar: apagar o diário inteiro
+              </button>
+            ) : (
+              <button type="button" className="btn small ghost" onClick={() => setConfirmar(true)}>
+                Apagar o diário inteiro
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

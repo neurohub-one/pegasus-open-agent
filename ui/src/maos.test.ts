@@ -33,7 +33,7 @@ describe('pastas permitidas nas Configurações', () => {
     const cfg = { chat_provedor: 'auto', groq_chat_model: 'm', conferente: 'auto', limite_mensal_usd: 10, auto_send_voice: false,
       startup_enabled: false, maos_pastas: 'C:\\a', maos_tempo_limite: 120 } as PublicConfig;
     const form = { anthropic_api_key: '', gemini_api_key: '', groq_api_key: '', chat_provedor: 'auto', groq_chat_model: 'm',
-      conferente: 'auto', limite_mensal_usd: '10', auto_send_voice: false, startup_enabled: false, maos_pastas: 'C:\\a\n', maos_tempo_limite: '120' };
+      conferente: 'auto', limite_mensal_usd: '10', auto_send_voice: false, perfil_ativo: false, startup_enabled: false, maos_pastas: 'C:\\a\n', maos_tempo_limite: '120' };
     expect(configDiff(cfg, form)).toEqual({});
     expect(configDiff(cfg, { ...form, maos_pastas: 'C:\\a\nC:\\b', maos_tempo_limite: '300' })).toEqual({ maos_pastas: 'C:\\a;C:\\b', maos_tempo_limite: '300' });
     expect(configDiff(cfg, { ...form, maos_pastas: '' })).toEqual({ maos_pastas: '' });

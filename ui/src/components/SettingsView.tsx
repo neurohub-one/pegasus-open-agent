@@ -19,6 +19,7 @@ function formFrom(cfg: PublicConfig): Required<ConfigUpdate> {
     conferente: cfg.conferente,
     limite_mensal_usd: String(cfg.limite_mensal_usd),
     auto_send_voice: cfg.auto_send_voice,
+    perfil_ativo: cfg.perfil_ativo ?? false,
     startup_enabled: cfg.startup_enabled,
     maos_pastas: (cfg.maos_pastas || '').split(';').filter(Boolean).join('\n'),
     maos_tempo_limite: String(cfg.maos_tempo_limite ?? 120),
@@ -141,6 +142,11 @@ export function SettingsView() {
         <div className="field-row">
           <label htmlFor="voz-auto">Enviar ao terminar de falar</label>
           <input id="voz-auto" type="checkbox" checked={form.auto_send_voice} onChange={(e) => set('auto_send_voice', e.target.checked)} />
+        </div>
+        <div className="field-row">
+          <label htmlFor="perfil-ativo">Diário do espelho</label>
+          <input id="perfil-ativo" type="checkbox" checked={form.perfil_ativo} onChange={(e) => set('perfil_ativo', e.target.checked)} />
+          <span className="muted">Anota só sinais (horário, tema, energia) num arquivo local, fora do Vault.</span>
         </div>
         <div className="field-row">
           <label htmlFor="startup">Abrir com o Windows</label>

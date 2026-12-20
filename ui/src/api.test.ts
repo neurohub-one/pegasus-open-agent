@@ -27,11 +27,11 @@ describe('parseSse', () => {
 describe('configDiff', () => {
   const cfg = {
     chat_provedor: 'auto', groq_chat_model: 'm1', conferente: 'auto', limite_mensal_usd: 10,
-    auto_send_voice: false, startup_enabled: false,
+    auto_send_voice: false, startup_enabled: false, perfil_ativo: false,
   } as PublicConfig;
   const base = {
     anthropic_api_key: '', gemini_api_key: '', groq_api_key: '', chat_provedor: 'auto', groq_chat_model: 'm1',
-    conferente: 'auto', limite_mensal_usd: '10', auto_send_voice: false, startup_enabled: false,
+    conferente: 'auto', limite_mensal_usd: '10', auto_send_voice: false, perfil_ativo: false, startup_enabled: false,
     maos_pastas: '', maos_tempo_limite: '',
   };
   it('não manda nada quando nada mudou', () => {
@@ -41,5 +41,9 @@ describe('configDiff', () => {
     expect(
       configDiff(cfg, { ...base, gemini_api_key: ' nova-chave-123 ', groq_api_key: 'gsk_••••abcd', chat_provedor: 'claude', limite_mensal_usd: '25' }),
     ).toEqual({ gemini_api_key: 'nova-chave-123', chat_provedor: 'claude', limite_mensal_usd: '25' });
+  });
+  it('manda o diário do espelho só quando muda', () => {
+    expect(configDiff(cfg, { ...base, perfil_ativo: true })).toEqual({ perfil_ativo: true });
+    expect(configDiff({ ...cfg, perfil_ativo: undefined }, base)).toEqual({});
   });
 });

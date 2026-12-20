@@ -19,7 +19,7 @@ Regra de ouro: na dúvida, o dado sobe de nível (fica mais protegido), nunca de
 ### Nunca sai do computador
 - **Chaves de API e `.env`:** cada chave só vai para o próprio provedor, como autenticação. Nunca em prompt, log, nota, commit, PR ou backup fora do computador (veja [DADOS_E_BACKUP.md](DADOS_E_BACKUP.md)).
 - **Banco de conversas (`pegasus.db`) e backups:** ficam em `PEGASUS_DATA_DIR`, fora do OneDrive. Trechos de conversa podem ir ao modelo forte como contexto; o arquivo inteiro, não.
-- **Perfil e diário do termômetro (Fase 7):** ficam só no computador, fora do OneDrive. **Única exceção:** a leitura semanal pelo modelo forte para atualizar o retrato. Nunca vão para modelos gratuitos, buscadores, notas, decisões, SPECs ou documentação, e nunca mudam o placar da matriz.
+- **Perfil e diário do termômetro (Fase 7, [PERFIL.md](PERFIL.md)):** ficam só no computador, fora do OneDrive (o diário em `PEGASUS_DATA_DIR/perfil.db`, só sinais, nunca o texto das mensagens). **Única exceção:** a leitura semanal pelo modelo forte para atualizar o retrato. Nunca vão para modelos gratuitos, buscadores, notas, decisões, SPECs ou documentação, e nunca mudam o placar da matriz.
 - **Caminhos pessoais** (`C:\Users\...`, pasta do Vault): não entram em prompt de modelo gratuito nem em nada que vá para o repositório.
 - **Repositório público:** nada de dado pessoal, chave, caminho pessoal ou conteúdo do `.env` em commit ou PR (veja [BRANCHES.md](../BRANCHES.md)).
 

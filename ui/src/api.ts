@@ -238,6 +238,8 @@ export interface PublicConfig {
   conferente_modos: string[];
   vault_path: string;
   auto_send_voice: boolean;
+  /** Fase 7: diário de sinais do espelho (local), desligado até a pessoa ligar. */
+  perfil_ativo?: boolean;
   startup_enabled: boolean;
   data_dir: string;
   data_dir_cloud_synced: boolean;
@@ -258,6 +260,7 @@ export interface ConfigUpdate {
   conferente?: string;
   limite_mensal_usd?: string;
   auto_send_voice?: boolean;
+  perfil_ativo?: boolean;
   startup_enabled?: boolean;
   maos_pastas?: string;
   maos_tempo_limite?: string;
@@ -420,6 +423,41 @@ export interface CotaProvedor {
 export function cotaTexto(uso: number, limite: number): string {
   const n = (x: number) => x.toLocaleString('pt-BR');
   return limite ? `${n(uso)} de ${n(limite)}` : `${n(uso)} (sem limite)`;
+}
+
+// ---- Fase 7: diário de sinais do espelho (local; nada daqui vai para a IA nem para o Vault)
+export type Energia = 'animado' | 'cansado' | 'travado' | 'ansioso' | 'neutro';
+
+export interface Sinal {
+  id: number;
+  em: number;
+  data: string;
+  hora: number;
+  dia_semana: number;
+  modo: string | null;
+  temas: string[];
+  energia: Energia;
+  palavras: number;
+  comecou: number;
+  avancou: number;
+}
+
+export interface ResumoDiario {
+  dias: number;
+  mensagens: number;
+  dias_ativos: number;
+  energia: Record<Energia, number>;
+  faixas: Record<string, number>;
+  dias_semana: Record<string, number>;
+  temas: { tema: string; vezes: number }[];
+  comecou: number;
+  avancou: number;
+}
+
+export interface Diario {
+  ativo: boolean;
+  resumo: ResumoDiario;
+  sinais: Sinal[];
 }
 
 // ---- Guardar e apagar conversas (lixeira de 30 dias)
@@ -734,6 +772,9 @@ export const api = {
   guardarChat: (id: string, opcoes: { resumir?: boolean; ideias_na_inbox?: boolean } = {}) =>
     request<ConversaGuardada>('POST', `/api/chats/${encodeURIComponent(id)}/guardar`, opcoes),
   lixeira: () => request<{ chats: ChatNaLixeira[]; dias: number }>('GET', '/api/lixeira'),
+  diario: (dias = 30) => request<Diario>('GET', `/api/perfil?dias=${encodeURIComponent(String(dias))}`),
+  apagarSinal: (id: number) => request<{ ok: boolean }>('DELETE', `/api/perfil/sinais/${encodeURIComponent(String(id))}`),
+  apagarDiario: () => request<{ apagados: number }>('DELETE', '/api/perfil/sinais'),
   restaurarChat: (id: string) =>
     request<{ chat: Chat }>('POST', `/api/lixeira/${encodeURIComponent(id)}/restaurar`, {}).then((d) => d.chat),
   apagarDeVez: (id: string) => request<{ ok: boolean }>('DELETE', `/api/lixeira/${encodeURIComponent(id)}`),
@@ -922,6 +963,7 @@ export function configDiff(cfg: PublicConfig, form: Required<ConfigUpdate>): Con
   if (form.conferente !== cfg.conferente) out.conferente = form.conferente;
   if (form.limite_mensal_usd.trim() !== String(cfg.limite_mensal_usd)) out.limite_mensal_usd = form.limite_mensal_usd.trim();
   if (form.auto_send_voice !== cfg.auto_send_voice) out.auto_send_voice = form.auto_send_voice;
+  if (form.perfil_ativo !== (cfg.perfil_ativo ?? false)) out.perfil_ativo = form.perfil_ativo;
   if (form.startup_enabled !== cfg.startup_enabled) out.startup_enabled = form.startup_enabled;
   const pastas = normalizarPastas(form.maos_pastas ?? '');
   if (form.maos_pastas !== undefined && pastas !== normalizarPastas(cfg.maos_pastas || '')) out.maos_pastas = pastas;
