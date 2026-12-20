@@ -209,11 +209,61 @@ class TestBusca(unittest.TestCase):
                "pesquisa_buscas_por_minuto": 5, "pesquisa_cache_horas": 1}
         with mock.patch.object(busca, "_http_get", side_effect=ConnectionRefusedError()):
             busca._instancias.clear()
-            self.assertFalse(busca.ativa(cfg))
+            # SearXNG fora: entra a busca reserva (ddgs), a não ser que ela esteja desligada ou ausente.
+            self.assertTrue(busca.ativa(cfg))
+            self.assertEqual(busca.estado(cfg)["fonte"], "reserva")
+            self.assertIsInstance(busca.escolher(cfg), busca.BuscadorReserva)
+            self.assertFalse(busca.ativa({**cfg, "pesquisa_reserva": "desligado"}))
+            busca._instancias.clear()
+            with mock.patch.object(busca.BuscadorReserva, "instalada", return_value=False):
+                e = busca.estado(cfg)
+                self.assertFalse(e["ativa"])
+                self.assertIn("uv sync", e["motivo"])
+                with self.assertRaises(busca.BuscaErro):
+                    busca.escolher(cfg)
         busca._instancias.clear()
         with mock.patch.object(busca, "_http_get", return_value=(200, b"OK")):
             self.assertTrue(busca.ativa(cfg))
+            self.assertEqual(busca.estado(cfg)["fonte"], "searxng")
+            self.assertIsInstance(busca.escolher(cfg), busca.Buscador)
         busca._instancias.clear()
+
+    def test_reserva_normaliza_e_guarda_no_cache(self):
+        chamadas = []
+
+        def texto(consulta, n):
+            chamadas.append((consulta, n))
+            return [{"title": "A", "href": "https://a.example/x", "body": "trecho a"},
+                    {"title": "A de novo", "href": "https://a.example/x#topo", "body": "repetido"},
+                    {"title": "Sem link", "href": "javascript:alert(1)", "body": "x"},
+                    {"title": "B", "href": "https://b.example/", "body": "trecho b"}]
+        r = busca.BuscadorReserva(por_minuto=5, cache_horas=1, texto=texto, relogio=self.rel, dormir=self.rel.dormir)
+        res = r.buscar("  reserva   sem docker  ", n=5)
+        self.assertEqual([x["url"] for x in res], ["https://a.example/x", "https://b.example/"])
+        self.assertEqual(res[0]["buscador"], "ddgs")
+        self.assertEqual(chamadas, [("reserva sem docker", 8)])
+        self.assertEqual(r.buscar("reserva sem docker"), res)  # cache: não chama de novo
+        self.assertEqual(len(chamadas), 1)
+        self.assertEqual(r.buscas_feitas, 1)
+
+    def test_sem_nenhuma_fonte_a_skill_avisa(self):
+        from research import hyper
+        cfg = {"pesquisa": "auto", "searxng_url": "http://127.0.0.1:1", "searxng_buscadores": "bing",
+               "pesquisa_buscas_por_minuto": 5, "pesquisa_cache_horas": 1, "pesquisa_reserva": "desligado"}
+        busca._instancias.clear()
+        with mock.patch.object(busca, "_http_get", side_effect=ConnectionRefusedError()):
+            with self.assertRaises(hyper.PesquisaErro) as e:
+                hyper.HyperResearch(cfg, chain=["groq"], role="rapido")
+        self.assertIn("SearXNG", e.exception.message)
+        busca._instancias.clear()
+
+    def test_reserva_falha_vira_aviso(self):
+        def bloqueado(consulta, n):
+            raise RuntimeError("202 Ratelimit")
+        r = busca.BuscadorReserva(texto=bloqueado, relogio=self.rel, dormir=self.rel.dormir)
+        with self.assertRaises(busca.BuscaErro) as e:
+            r.buscar("algo que ninguém pesquisou 123")
+        self.assertEqual(e.exception.code, "reserva_falhou")
 
 
 HTML = """<html><head><title> Guia de Teste </title><style>.x{}</style><script>var a=1;</script></head>

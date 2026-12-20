@@ -36,7 +36,9 @@ EXPECTED_ROUTES = {
 
 
 # Rotas novas da Fase 1.
-NEW_ROUTES = {("POST", "/api/maos/pastas"), ("DELETE", "/api/maos/pastas/{nome}"),
+NEW_ROUTES = {("GET", "/api/diagnostico"),
+              ("GET", "/api/pesquisa"),
+              ("POST", "/api/maos/pastas"), ("DELETE", "/api/maos/pastas/{nome}"),
               ("GET", "/api/pendentes"), ("POST", "/api/pendentes/processar"),
               ("POST", "/api/celular/sair"),
               ("GET", "/api/celular"), ("POST", "/api/celular/senha"), ("POST", "/api/celular/encerrar"),

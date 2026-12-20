@@ -35,6 +35,7 @@ import config
 import importador
 import conhecimento
 import conselho
+import diagnostico
 import midia
 import modos
 import oticas
@@ -424,7 +425,7 @@ def _post_config(body: dict) -> Response:
                                      "groq_reserva_conversa", "limite_mensal_usd", "conferente",
                                      "maos", "maos_pastas", "maos_tempo_limite", "perfil_ativo",
                                      "voz_motor", "voz_kokoro", "voz_velocidade",
-                                     "pendentes_pasta",
+                                     "pendentes_pasta", "pesquisa", "pesquisa_reserva",
                                      "celular_ativo", "celular_endereco",
                                      "midia_modelo_imagem", "midia_modelo_video", "midia_comfy_url",
                                      "midia_fluxo_imagem", "midia_fluxo_video") if k in body}
@@ -804,6 +805,20 @@ def create_app() -> FastAPI:
         filename = os.path.basename(request.headers.get("x-filename") or "") or "gravacao.webm"
         result = await call(groq_client.transcribe_audio, cfg, audio, ctype, filename)
         return json_response(200, {"ok": True, **result})
+
+    # ---- status do Pegasus: o que funciona, o que falta e o que está quebrado (sem gastar crédito)
+    @r.get("/api/diagnostico")
+    async def diagnostico_geral(request: Request):
+        erro = _BRIDGE_ERROR if opencode_bridge is None else None
+        return json_response(200, await call(diagnostico.geral, config.load_config(), erro or None))
+
+    # ---- pesquisa na web: qual fonte está valendo (SearXNG ou reserva) e o que falta
+    @r.get("/api/pesquisa")
+    async def pesquisa_estado(request: Request):
+        from research import busca as _busca
+        cfg = config.load_config()
+        return json_response(200, {**await call(_busca.estado, cfg), "pesquisa": cfg["pesquisa"],
+                                   "pesquisa_reserva": cfg["pesquisa_reserva"]})
 
     # ---- pasta de pendentes (Fase 8): ideias e áudios do celular viram notas no 01-Inbox
     @r.get("/api/pendentes")

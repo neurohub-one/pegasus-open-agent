@@ -350,7 +350,9 @@ class TestFerramentasNativas(unittest.TestCase):
                                                              "body": "## Resumo\nIdeia.", "tags": ["leitura"]})]},
             {"content": "Anotei na sua Inbox."},
         ])
-        out = brain.handle_chat(cfg_with(groq_api_key=GROQ_KEY), {"message": "anota: clube do livro"})
+        # Só as ferramentas das notas: a pesquisa na web (que entra sozinha com a busca reserva) fica de fora aqui.
+        out = brain.handle_chat(cfg_with(groq_api_key=GROQ_KEY, pesquisa="desligado"),
+                                {"message": "anota: clube do livro"})
         msg = out["assistant_message"]
         self.assertEqual(msg["content"], "Anotei na sua Inbox.")
         act = msg["actions"][0]

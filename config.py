@@ -25,6 +25,7 @@ CHAT_PROVIDERS = ["auto", "claude", "gemini", "groq"]
 CONFERENTE_MODOS = ["auto", "sempre", "desligado"]
 PESQUISA_MODOS = ["auto", "desligado"]
 LEITORES = ["auto", "crawl4ai", "simples"]
+PESQUISA_RESERVAS = ["ddgs", "desligado"]
 MAOS_MODOS = ["auto", "desligado"]
 # Chaves de API: nunca aparecem em resposta, log, nota ou commit (só mascaradas).
 SECRET_KEYS = ("groq_api_key", "anthropic_api_key", "gemini_api_key", "notion_api_token")
@@ -76,6 +77,8 @@ DEFAULTS = {
     "pesquisa_cache_horas": "24",
     "pesquisa_paginas_por_consulta": "3",
     "pesquisa_leitor": "auto",
+    # Sem o SearXNG, a pesquisa usa a busca reserva (ddgs, sem Docker e sem chave). "desligado" = só SearXNG.
+    "pesquisa_reserva": "ddgs",
     "embeddings_modelo": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
     "pegasus_host": LOOPBACK,
     "pegasus_port": "4790",
@@ -307,6 +310,8 @@ def load_config() -> dict:
         cfg["conferente"] = "auto"
     if cfg["pesquisa"] not in PESQUISA_MODOS:
         cfg["pesquisa"] = "auto"
+    if cfg["pesquisa_reserva"] not in PESQUISA_RESERVAS:
+        cfg["pesquisa_reserva"] = "ddgs"
     if cfg["pesquisa_leitor"] not in LEITORES:
         cfg["pesquisa_leitor"] = "auto"
     for k, padrao, minimo, maximo in (("pesquisa_buscas_por_minuto", 15, 1, 120),
@@ -376,6 +381,10 @@ def save_config(updates: dict) -> dict:
                 value = str(value).strip()
                 if value not in CHAT_PROVIDERS:
                     raise ValueError("Provedor de IA inválido.")
+            elif key == "pesquisa_reserva":
+                value = str(value).strip()
+                if value not in PESQUISA_RESERVAS:
+                    raise ValueError("Opção de busca reserva inválida.")
             elif key in ("pesquisa", "pesquisa_leitor"):
                 value = str(value).strip()
                 if value not in (PESQUISA_MODOS if key == "pesquisa" else LEITORES):
@@ -602,6 +611,7 @@ def public_config(cfg=None) -> dict:
         "conferente_modos": list(CONFERENTE_MODOS),
         "pesquisa": cfg["pesquisa"],
         "searxng_url": cfg["searxng_url"],
+        "pesquisa_reserva": cfg["pesquisa_reserva"],
         "vault_path": cfg["obsidian_vault_path"],
         "opencode_default_agent": cfg["opencode_default_agent"],
         "opencode_workdir": cfg["opencode_workdir"],

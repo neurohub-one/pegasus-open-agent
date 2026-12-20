@@ -1,5 +1,9 @@
 """Pesquisa — cliente do SearXNG (busca na web), com limite por minuto, cache e revezamento de buscadores.
 
+Sem o SearXNG rodando, entra a **reserva** (`PESQUISA_RESERVA=ddgs`, padrão): a biblioteca `ddgs`, que busca
+direto no DuckDuckGo, Bing, Brave e outros, sem Docker e sem chave. É menos estável que o SearXNG (os
+buscadores às vezes bloqueiam), mas deixa a pesquisa funcionando de primeira.
+
 O SearXNG roda no Docker, só no 127.0.0.1 (docs/PESQUISA.md). Cada consulta usa 2 buscadores da lista
 `SEARXNG_BUSCADORES`, em rodízio. Buscador que o SearXNG reporta como bloqueado (captcha, limite, acesso
 negado, fora do ar) descansa 10 minutos na "geladeira", e os outros seguem.
@@ -170,6 +174,71 @@ def _normalizar(itens) -> list[dict]:
     return out
 
 
+class BuscadorReserva:
+    """Reserva sem Docker: a biblioteca `ddgs`. Mesmo jeito de usar do Buscador (buscar, disponivel)."""
+
+    fonte = "reserva"
+
+    def __init__(self, por_minuto: int = 15, cache_horas: float = 24, texto=None, relogio=time.monotonic,
+                 dormir=time.sleep):
+        self.cache_horas = cache_horas
+        self.limitador = Limitador(por_minuto, relogio=relogio, dormir=dormir)
+        self._texto = texto
+        self.buscas_feitas = 0
+
+    @staticmethod
+    def instalada() -> bool:
+        try:
+            import ddgs  # noqa: F401
+        except ImportError:
+            return False
+        return True
+
+    def disponivel(self) -> bool:
+        return self._texto is not None or self.instalada()
+
+    def na_geladeira(self) -> list[str]:
+        return []
+
+    def _ddgs(self, consulta: str, n: int) -> list[dict]:
+        if self._texto is not None:
+            return self._texto(consulta, n)
+        try:
+            from ddgs import DDGS
+        except ImportError as e:
+            raise BuscaErro("A busca reserva (ddgs) não está instalada. Rode `uv sync` na pasta do Pegasus.",
+                            "reserva_ausente") from e
+        return DDGS(timeout=TIMEOUT).text(consulta, region="br-pt", safesearch="moderate", max_results=n) or []
+
+    def buscar(self, consulta: str, n: int = 8) -> list[dict]:
+        consulta = " ".join(str(consulta or "").split())[:300]
+        if not consulta:
+            return []
+        guardado = cache.ler("busca", consulta.lower(), self.cache_horas)
+        if guardado is not None:
+            return guardado[:n]
+        try:
+            self.limitador.adquirir(espera_max=ESPERA_MAX_S)
+        except LimiteExcedido as e:
+            raise BuscaErro(str(e), "busca_limite")
+        self.buscas_feitas += 1
+        try:
+            brutos = self._ddgs(consulta, max(n, 8))
+        except BuscaErro:
+            raise
+        except Exception as e:  # bloqueio, rede, mudança no site: a pesquisa avisa e o chat segue
+            log.info("Busca reserva falhou: %s", type(e).__name__)
+            raise BuscaErro("A busca na web não respondeu agora (os buscadores podem ter bloqueado). "
+                            "Tente de novo em instantes; com o SearXNG ligado fica mais estável.",
+                            "reserva_falhou") from e
+        resultados = _normalizar([{"url": r.get("href") or r.get("url"), "title": r.get("title"),
+                                   "content": r.get("body") or r.get("snippet"), "engine": "ddgs"}
+                                  for r in brutos if isinstance(r, dict)])
+        if resultados:
+            cache.gravar("busca", consulta.lower(), resultados)
+        return resultados[:n]
+
+
 _instancias: dict[tuple, Buscador] = {}
 _inst_lock = threading.Lock()
 
@@ -189,8 +258,45 @@ def obter(cfg: dict) -> Buscador:
         return b
 
 
+_reserva: dict[tuple, BuscadorReserva] = {}
+
+
+def reserva(cfg: dict) -> BuscadorReserva:
+    chave = (cfg.get("pesquisa_buscas_por_minuto"), cfg.get("pesquisa_cache_horas"))
+    with _inst_lock:
+        r = _reserva.get(chave)
+        if r is None:
+            r = BuscadorReserva(por_minuto=int(cfg.get("pesquisa_buscas_por_minuto") or 15),
+                                cache_horas=float(cfg.get("pesquisa_cache_horas") or 0))
+            _reserva.clear()
+            _reserva[chave] = r
+        return r
+
+
+def estado(cfg: dict) -> dict:
+    """Qual fonte a pesquisa usa agora e, se nenhuma, o que falta. Nunca mostra chave nem endereço externo."""
+    if cfg.get("pesquisa", "auto") == "desligado":
+        return {"ativa": False, "fonte": None, "motivo": "Pesquisa desligada em Configurações (PESQUISA=desligado)."}
+    if cfg.get("searxng_url") and obter(cfg).disponivel():
+        return {"ativa": True, "fonte": "searxng", "motivo": "SearXNG respondendo neste PC."}
+    sx = "SearXNG não está rodando (docs/PESQUISA.md)"
+    if cfg.get("pesquisa_reserva", "ddgs") == "desligado":
+        return {"ativa": False, "fonte": None, "motivo": sx + " e a busca reserva está desligada (PESQUISA_RESERVA)."}
+    if not BuscadorReserva.instalada():
+        return {"ativa": False, "fonte": None, "motivo": sx + " e a busca reserva não está instalada: rode `uv sync`."}
+    return {"ativa": True, "fonte": "reserva", "motivo": sx + "; usando a busca reserva (ddgs), sem Docker."}
+
+
+def escolher(cfg: dict):
+    """O buscador que a pesquisa usa agora: SearXNG quando responde, senão a reserva."""
+    e = estado(cfg)
+    if e["fonte"] == "searxng":
+        return obter(cfg)
+    if e["fonte"] == "reserva":
+        return reserva(cfg)
+    raise BuscaErro("Pesquisa na web indisponível: " + e["motivo"], "busca_indisponivel")
+
+
 def ativa(cfg: dict) -> bool:
-    """A ferramenta de pesquisa entra no chat? Só com PESQUISA=auto e o SearXNG respondendo."""
-    if cfg.get("pesquisa", "auto") == "desligado" or not cfg.get("searxng_url"):
-        return False
-    return obter(cfg).disponivel()
+    """A ferramenta de pesquisa entra no chat? Com PESQUISA=auto e o SearXNG ou a reserva disponível."""
+    return estado(cfg)["ativa"]
