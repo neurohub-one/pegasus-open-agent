@@ -10,6 +10,10 @@ da conversa, em notas, decisões, SPECs ou no placar. A única saída prevista �
 modelo forte (parte 2): `gerar_retrato` manda só as contas do diário (nunca há texto de mensagem nele) e
 só para o Claude ou o Gemini, com o nível de privacidade "perfil".
 
+Parte 3: o **espelho na conversa** é um comentário curto, separado da resposta e identificado ("Pelo seu
+padrão"), montado pelo Python a partir das contas do diário. O perfil nunca entra no pedido ao modelo, então
+não tem como mudar a resposta, as notas ou o placar (regra anti-viés).
+
 Parte 2: o **termômetro** compara os últimos 7 dias com o normal da pessoa (média das semanas anteriores) nas
 7 frentes do plano, com contas feitas pelo Python; o **retrato** é um texto curto escrito uma vez por semana.
 
@@ -117,6 +121,7 @@ def _connect() -> sqlite3.Connection:
         modelo TEXT,
         mensagens INTEGER NOT NULL DEFAULT 0,
         termometro TEXT NOT NULL DEFAULT '{}')""")
+    conn.execute("CREATE TABLE IF NOT EXISTS espelhos (chat_id TEXT NOT NULL, em INTEGER NOT NULL)")
     return conn
 
 
@@ -238,6 +243,7 @@ def apagar_tudo() -> int:
     with _db() as conn:
         n = conn.execute("DELETE FROM sinais").rowcount
         conn.execute("DELETE FROM retratos")  # o retrato vem do diário: some junto
+        conn.execute("DELETE FROM espelhos")
     with _db() as conn:
         conn.execute("VACUUM")  # o que foi apagado não fica no arquivo
     return n
@@ -445,3 +451,72 @@ def iniciar_ciclo(carregar_cfg=config.load_config, intervalo: float = CHECAR_RET
     t = threading.Thread(target=laco, name="pegasus-retrato", daemon=True)
     t.start()
     return t
+
+
+# ------------------------------------------------------------------ parte 3: espelho na conversa (anti-viés)
+
+ESPELHO_RE = re.compile(
+    r"\b(?:quero (?:comecar|fazer|criar|tirar)|vou (?:comecar|fazer)|como (?:faco|comeco|posso)|plano|planejar|"
+    r"proximo passo|por onde|devo|vale a pena|qual (?:escolho|escolher)|decidir|retomar|voltar a|organizar)\b")
+ESPELHO_JANELA_DIAS = 28
+ESPELHO_TEMA_MIN = 4      # vezes que o tema apareceu no período para contar como recorrente
+ESPELHO_HORARIO_MIN = 5   # ideias que andaram no período para falar de horário
+ESPELHO_INTERVALO_S = 24 * 3600  # no máximo um comentário por conversa a cada 24 h
+
+
+def _ja_mostrou(chat_id: str, agora: float) -> bool:
+    if not chat_id or not db_path().exists():
+        return False
+    with _db() as conn:
+        r = conn.execute("SELECT MAX(em) FROM espelhos WHERE chat_id = ?", (chat_id,)).fetchone()
+    return bool(r and r[0] and agora * 1000 - r[0] < ESPELHO_INTERVALO_S * 1000)
+
+
+def comentario(cfg: dict, mensagem: str, *, mode: str = "rapido", modo_conversa: str = "", chat_id: str = "",
+               agora: float | None = None) -> dict | None:
+    """Comentário do espelho para esta mensagem, ou None.
+
+    Regra anti-viés: nada aqui entra no pedido ao modelo nem nas notas. Não aparece no modo Avaliar (placar)
+    nem com um modo de conversa ativo, só em mensagens de planejar, começar ou decidir, no máximo uma vez por
+    conversa a cada 24 h, e só diz o que os números do diário mostram."""
+    if not ativo(cfg) or mode != "rapido" or modo_conversa:
+        return None
+    t = vault.normalize_text(mensagem or "")
+    if not ESPELHO_RE.search(t):
+        return None
+    agora = time.time() if agora is None else agora
+    if _ja_mostrou(chat_id, agora):
+        return None
+    sinais = listar(ESPELHO_JANELA_DIAS, limite=5000, agora=agora)
+    if not sinais:
+        return None
+    texto, tipo = None, None
+    # 1) tema que volta sem nenhuma ideia andar
+    for tema in temas(mensagem):
+        com = [s for s in sinais if tema in s["temas"]]
+        if len(com) >= ESPELHO_TEMA_MIN and not any(s["avancou"] for s in com):
+            semanas = max(1, round(ESPELHO_JANELA_DIAS / 7))
+            texto = (f"Você falou de {tema} em {len(com)} mensagens nas últimas {semanas} semanas, e nenhuma ideia "
+                     "sobre isso andou ainda. O que está travando?")
+            tipo = "tema_parado"
+            break
+    # 2) horário em que as ideias costumam andar
+    if texto is None:
+        andou = Counter()
+        for s in sinais:
+            if s["avancou"]:
+                andou[_faixa(s["hora"])] += s["avancou"]
+        total = sum(andou.values())
+        if total >= ESPELHO_HORARIO_MIN:
+            faixa, n = andou.most_common(1)[0]
+            agora_faixa = _faixa(datetime.fromtimestamp(agora).hour)
+            if n / total >= 0.6 and faixa != agora_faixa:
+                texto = (f"{round(100 * n / total)}% das suas ideias que andaram nas últimas semanas andaram de "
+                         f"{faixa}. Se este passo for pesado, ele pode render mais nesse horário.")
+                tipo = "horario"
+    if texto is None:
+        return None
+    if chat_id:
+        with _db() as conn:
+            conn.execute("INSERT INTO espelhos (chat_id, em) VALUES (?, ?)", (chat_id, int(agora * 1000)))
+    return {"rotulo": "Pelo seu padrão", "texto": texto, "tipo": tipo}
