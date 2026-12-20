@@ -10,6 +10,7 @@ import {
   type Chat,
   type Message,
   type Mode,
+  type ModoConversa,
   type OcAgent,
   type OcLive,
   type Project,
@@ -22,6 +23,7 @@ import { NoteView, type NoteTarget } from './components/NoteView';
 import { OcLiveView } from './components/OcLiveView';
 import { OcPanelView } from './components/OcPanelView';
 import { AgentesView } from './components/AgentesView';
+import { ModosView } from './components/ModosView';
 import { BibliotecaView } from './components/BibliotecaView';
 import { LixeiraView } from './components/LixeiraView';
 import { AutoedicaoView } from './components/AutoedicaoView';
@@ -55,6 +57,7 @@ type View =
   | ({ kind: 'spec' } & SpecSource)
   | { kind: 'oc-panel'; runId: string | null }
   | { kind: 'agentes' }
+  | { kind: 'modos' }
   | { kind: 'biblioteca' }
   | { kind: 'computador' }
   | { kind: 'lixeira' }
@@ -73,6 +76,11 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(savedTheme());
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [view, setView] = useState<View>({ kind: 'chat' });
+  const [modosConversa, setModosConversa] = useState<ModoConversa[]>([]);
+  const [modoConversa, setModoConversa] = useState('');
+  useEffect(() => {
+    api.modos().then(setModosConversa).catch(() => setModosConversa([]));
+  }, [view.kind]);
   const [folders, setFolders] = useState<VaultFolder[]>([]);
   const [search, setSearch] = useState('');
   const [projects, setProjects] = useState<Project[]>([]);
@@ -323,6 +331,7 @@ export function App() {
           project_id: activeId ? undefined : draftProjectId,
           pinned_notes: pinned.map((n) => n.path),
           ...(thinkMore ? { raciocinio: 'longo' as const } : {}),
+          ...(modoConversa ? { modo_conversa: modoConversa } : {}),
         },
         {
           onDelta: (t) => patchDraft((d) => ({ ...d, content: d.content + t })),
@@ -419,6 +428,8 @@ export function App() {
                   ? 'Autoedição'
                   : view.kind === 'agentes'
                     ? 'Agentes'
+                    : view.kind === 'modos'
+                      ? 'Modos de conversa'
                     : view.kind === 'biblioteca'
                       ? 'Biblioteca'
                       : view.kind === 'lixeira'
@@ -456,6 +467,8 @@ export function App() {
         ocPanelActive={view.kind === 'oc-panel'}
         onAgentes={() => setView({ kind: 'agentes' })}
         agentesActive={view.kind === 'agentes'}
+        onModos={() => setView({ kind: 'modos' })}
+        modosActive={view.kind === 'modos'}
         onBiblioteca={() => setView({ kind: 'biblioteca' })}
         bibliotecaActive={view.kind === 'biblioteca'}
         onComputador={() => setView({ kind: 'computador' })}
@@ -606,6 +619,9 @@ export function App() {
               onDraftUsed={() => setDraft(null)}
               voiceLive={vlPhase !== 'idle'}
               onVoiceLive={ocMode ? undefined : () => void toggleVoiceLive()}
+              modos={modosConversa}
+              modoConversa={modoConversa}
+              onModoConversa={setModoConversa}
             />
           </>
         ) : (
@@ -649,6 +665,13 @@ export function App() {
               <AutoedicaoView />
             ) : view.kind === 'agentes' ? (
               <AgentesView />
+            ) : view.kind === 'modos' ? (
+              <ModosView
+                onUsar={(id) => {
+                  setModoConversa(id);
+                  setView({ kind: 'chat' });
+                }}
+              />
             ) : view.kind === 'lixeira' ? (
               <LixeiraView onRestaurada={() => void refreshChats()} />
             ) : view.kind === 'biblioteca' ? (

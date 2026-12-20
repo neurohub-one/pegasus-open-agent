@@ -15,6 +15,7 @@ import chat_store
 import conferente
 import conhecimento
 import contexto
+import modos
 import projetos
 import providers
 import roteador
@@ -407,10 +408,14 @@ def validar_entrada(nome: str, entrada) -> str | None:
 
 
 def build_prompt(history: list, message: str, mode: str, context_text: str, pesquisa: bool = False,
-                 visual: bool = False):
+                 visual: bool = False, modo=None):
     """Retorna (system, mensagens) no formato neutro dos provedores. `visual`: a tela que pediu desenha
-    gráficos e esquemas (só a interface nova; a antiga mostraria os blocos como código)."""
-    system = SYSTEM_PROMPT + (AVALIAR_INSTRUCTIONS if mode == "avaliar" else RAPIDO_INSTRUCTIONS)
+    gráficos e esquemas (só a interface nova; a antiga mostraria os blocos como código). `modo`
+    (Fase 6): modos.Modo ativo; o molde dele entra no lugar das instruções do modo Rápido."""
+    if modo is not None:
+        system = SYSTEM_PROMPT + modos.instrucoes(modo)
+    else:
+        system = SYSTEM_PROMPT + (AVALIAR_INSTRUCTIONS if mode == "avaliar" else RAPIDO_INSTRUCTIONS)
     if visual:
         system += VISUAL_INSTRUCTIONS
     if pesquisa:
@@ -712,6 +717,12 @@ def maos_ativas_para(cfg: dict) -> bool:
         return False
 
 
+def _temperatura(mode: str, modo) -> float:
+    if modo is not None:
+        return 0.8 if modo.grupo == "ampliar" else 0.5
+    return 0.3 if mode == "avaliar" else 0.5
+
+
 def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     """Uma mensagem do chat. Com `on_event`, emite {"type": "delta", "text"} enquanto o modelo escreve,
     {"type": "actions", "actions"} quando grava no Vault, e devolve a resposta final (como /api/chat)."""
@@ -721,6 +732,9 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     if len(message) > 20000:
         raise ValueError("Mensagem longa demais (máx. 20.000 caracteres).")
     mode = payload.get("mode") if payload.get("mode") in MODES else "rapido"
+    modo = modos.obter(payload.get("modo_conversa") or None)  # Fase 6: ângulo de olhar (ModoErro = 400)
+    if modo is not None:
+        mode = "rapido"  # avaliar é do modo Avaliar; um modo de conversa não mexe no placar
     rota = roteador.decidir(message, mode, payload.get("raciocinio") if payload.get("raciocinio") in REASONING else None)
     reasoning = rota["raciocinio"]
     pinned = payload.get("pinned_notes") if isinstance(payload.get("pinned_notes"), list) else []
@@ -736,14 +750,15 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     if project_id and not projeto and not chat:
         raise LookupError("Projeto não encontrado.")
 
-    ctx = contexto.montar(cfg, message, mode, pinned, projeto=projeto)
+    ctx = contexto.montar(cfg, message, mode, pinned, projeto=projeto,
+                          fontes_preferidas=modos.fontes_do_modo(modo.id) if modo else ())
     pesquisa_ativa = pesquisa_ativa_para(cfg)
     tools = TOOLS + [PESQUISA_TOOL] if pesquisa_ativa else TOOLS
     maos_ativas = maos_ativas_para(cfg)
     # Resultado dos pedidos aprovados desde a última mensagem: vai para o modelo junto da mensagem.
     resultados_maos, resultados_ids = maos_ferramentas.resultados_para_prompt(chat["id"]) if chat else ("", [])
     system, convo = build_prompt(history, message, mode, ctx.texto, pesquisa=pesquisa_ativa,
-                                 visual=payload.get("visual") is True)
+                                 visual=payload.get("visual") is True, modo=modo)
     if resultados_maos:
         convo[-1]["content"] = resultados_maos + "\n\n" + message
     if maos_ativas:
@@ -764,7 +779,7 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     for round_no in range(max_rounds):
         try:
             result = providers.chat(cfg, system=system, messages=convo, tools=tools,
-                                    temperature=0.3 if mode == "avaliar" else 0.5, reasoning=reasoning,
+                                    temperature=_temperatura(mode, modo), reasoning=reasoning,
                                     on_text=stream.feed if stream else None, chain=chain, nivel=ctx.nivel)
         except ProviderError as err:
             if first is None:
@@ -782,6 +797,8 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
         for c in result.tool_calls:
             if c["name"] in nomes_ok:
                 erro = validar_entrada(c["name"], c.get("input"))
+                if not erro and modo is not None and c["name"] in ("create_note", "update_note"):
+                    erro = modos.bloqueio_placar(c.get("input"))
                 if erro:
                     invalid.append((c, erro))
                 elif c["name"] == PESQUISA_NOME:
@@ -823,7 +840,8 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
                           "content": content, "is_error": is_error})
         for call, erro in invalid:
             convo.append({"role": "tool", "tool_call_id": call["id"], "name": call["name"],
-                          "content": f"Entrada inválida: {erro}. Corrija e chame de novo.", "is_error": True})
+                          "content": erro if erro.startswith("Recusado") else
+                          f"Entrada inválida: {erro}. Corrija e chame de novo.", "is_error": True})
         for call in unknown:
             convo.append({"role": "tool", "tool_call_id": call["id"], "name": call["name"],
                           "content": f"Ferramenta desconhecida: {call['name']}", "is_error": True})
@@ -836,6 +854,8 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     clean, legacy_actions, parse_error = extract_actions(text)
     if parse_error:
         log.warning("Resposta do modelo com pegasus_action inválido: %s", parse_error)
+    if legacy_actions and modo is not None:
+        legacy_actions = [a for a in legacy_actions if not modos.bloqueio_placar(a)]
     if legacy_actions:  # reserva: modelo que ainda escreveu o bloco antigo
         legacy_results = execute_actions(vault_path, legacy_actions, pinned)
         executed.extend(legacy_results)
@@ -882,6 +902,8 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
             log.warning("Não foi possível registrar o uso das fichas: %s", type(e).__name__)
     meta = {"provider": first.provider, "reasoning": reasoning, "rota": rota["motivo"], "sources": sources,
             "semantica": ctx.semantica, "usage": usage, "conferente": conf}
+    if modo is not None:
+        meta["modo_conversa"] = modo.id
     if relatorios:
         meta["pesquisa"] = [r.meta() for r in relatorios]
     salvos = assets.salvar(vault_path, clean, chat["id"], chat["title"])  # gráficos e esquemas no Obsidian

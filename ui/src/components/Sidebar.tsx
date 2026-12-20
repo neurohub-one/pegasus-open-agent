@@ -31,6 +31,8 @@ interface Props {
   ocPanelActive: boolean;
   onAgentes: () => void;
   agentesActive: boolean;
+  onModos: () => void;
+  modosActive: boolean;
   onBiblioteca: () => void;
   bibliotecaActive: boolean;
   onComputador: () => void;
@@ -261,6 +263,14 @@ export function Sidebar(p: Props) {
                 <span>☰ Fichas dos agentes</span>
               </button>
             )}
+            <button
+              type="button"
+              className={'chat-item panel-link' + (p.modosActive ? ' active' : '')}
+              onClick={p.onModos}
+              title="Modos de conversa: o molde de cada um e as referências oficiais"
+            >
+              <span>◈ Modos de conversa</span>
+            </button>
             <button
               type="button"
               className={'chat-item panel-link' + (p.bibliotecaActive ? ' active' : '')}

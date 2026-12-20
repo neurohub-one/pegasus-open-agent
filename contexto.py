@@ -126,9 +126,11 @@ def _bloco_projeto(projeto: dict, ctx: Contexto) -> list:
     return parts
 
 
-def montar(cfg: dict, message: str, mode: str, pinned_notes=None, projeto=None) -> Contexto:
+def montar(cfg: dict, message: str, mode: str, pinned_notes=None, projeto=None,
+           fontes_preferidas=()) -> Contexto:
     """`projeto` (opcional): dict de projetos.get_project(..., with_content=True). Suas notas fixas
-    entram antes das fixadas na mensagem."""
+    entram antes das fixadas na mensagem. `fontes_preferidas` (Fase 6): fontes da biblioteca ligadas
+    ao modo de conversa ativo; as fichas delas vêm antes das outras."""
     vp = cfg["obsidian_vault_path"]
     vault.ensure_vault(vp)
     index = vault.build_context_index(vp, max_chars=7000)
@@ -185,16 +187,35 @@ def montar(cfg: dict, message: str, mode: str, pinned_notes=None, projeto=None) 
             break
 
     parts.append("</vault>")
-    parts += _bloco_biblioteca(cfg, message, ctx)
+    parts += _bloco_biblioteca(cfg, message, ctx, fontes_preferidas)
     ctx.texto = "\n".join(parts)
     return ctx
 
 
-def _bloco_biblioteca(cfg: dict, message: str, ctx: Contexto) -> list:
+def _buscar_fichas(cfg: dict, message: str, fontes_preferidas=()) -> list:
+    """Fichas das fontes do modo ativo primeiro (Fase 6), depois as mais relevantes do acervo todo."""
+    achados, vistas = [], set()
+    for slug in list(dict.fromkeys(fontes_preferidas or ()))[:6]:
+        for a in conhecimento.buscar(cfg, message, limite=BIBLIOTECA_FICHAS, fonte=slug):
+            if a["ficha"] not in vistas:
+                vistas.add(a["ficha"])
+                achados.append(a)
+    achados.sort(key=lambda a: -a["relevancia"])
+    achados = achados[:BIBLIOTECA_FICHAS]
+    for a in conhecimento.buscar(cfg, message, limite=BIBLIOTECA_FICHAS):
+        if len(achados) >= BIBLIOTECA_FICHAS:
+            break
+        if a["ficha"] not in vistas:
+            vistas.add(a["ficha"])
+            achados.append(a)
+    return achados
+
+
+def _bloco_biblioteca(cfg: dict, message: str, ctx: Contexto, fontes_preferidas=()) -> list:
     """Fase 5: o mapa de cada fonte aponta os capítulos certos e só essas fichas entram, numa camada
     própria (não se mistura com o Vault). Cada ficha vem com livro, capítulo e páginas para a citação."""
     try:
-        achados = conhecimento.buscar(cfg, message, limite=BIBLIOTECA_FICHAS)
+        achados = _buscar_fichas(cfg, message, fontes_preferidas)
     except Exception as e:  # biblioteca nunca derruba a conversa
         log.warning("Biblioteca indisponível: %s", type(e).__name__)
         return []

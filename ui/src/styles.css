@@ -409,3 +409,18 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .lixeira .lixeira-lista .card { display: flex; flex-direction: column; gap: 6px; }
 .biblioteca .bib-sugestoes { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 6px; }
 .biblioteca .bib-sugestoes li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* Fase 6: modos de conversa */
+.modo-select.on { border-color: var(--accent); color: var(--accent); }
+.modo-card { margin-bottom: 12px; }
+.modo-card .ficha-head { display: flex; align-items: center; gap: 8px; }
+.modo-card h4 { margin: 12px 0 6px; }
+.ref-lista { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.ref-item { display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.ref-item p { margin: 4px 0 0; }
+.ref-sugerida { border-style: dashed; }
+.ref-recusada { opacity: 0.55; }
+.ref-acoes { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.ref-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.ref-form input { min-width: 120px; flex: 1; }
+.pre-line { white-space: pre-line; }
