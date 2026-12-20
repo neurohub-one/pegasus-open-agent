@@ -564,3 +564,8 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .status-falta .status-linha svg { color: var(--warning, #d90); }
 .status-quebrado .status-linha svg { color: var(--danger); }
 .status-desligado .status-linha svg { color: var(--text-faint); }
+
+/* minha voz */
+.minha-voz { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--border); }
+.minha-voz h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; }
+.minha-voz-lista { margin: 6px 0; padding-left: 16px; }

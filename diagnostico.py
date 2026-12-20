@@ -135,6 +135,20 @@ def _voz(cfg: dict) -> list[dict]:
         out.append(_item("leitura", "Voz", "Ler respostas em voz alta", FALTA if cfg.get("voz_motor") != "navegador"
                          else DESLIGADO, "Usando a voz do navegador.",
                          "Para a voz natural, baixe o Kokoro em Configurações › Voz (cerca de 350 MB).", ["VOZ_MOTOR"]))
+    import voz_propria
+    pr = voz_propria.prontidao()
+    srv = voz_propria.servidor(cfg)
+    if cfg.get("voz_motor") != "propria" and pr["gravacoes"] == 0:
+        out.append(_item("minha_voz", "Voz", "Minha voz (XTTS)", DESLIGADO, "Sem gravações da sua voz.",
+                         "Veja como gravar em docs/VOZ.md (Minha voz).", ["VOZ_MOTOR", "VOZ_PROPRIA_URL"]))
+    elif pr["gravacoes_boas"] and srv["rodando"]:
+        out.append(_item("minha_voz", "Voz", "Minha voz (XTTS)", OK, pr["texto"], chaves=["VOZ_MOTOR"]))
+    else:
+        falta = [] if pr["gravacoes_boas"] else ["grave e envie as amostras em Configurações › Voz"]
+        if not srv["rodando"]:
+            falta.append("ligue o servidor da voz (comando em Configurações › Voz › Minha voz)")
+        out.append(_item("minha_voz", "Voz", "Minha voz (XTTS)", FALTA, pr["texto"],
+                         "Falta: " + "; ".join(falta) + ".", ["VOZ_MOTOR", "VOZ_PROPRIA_URL"]))
     return out
 
 

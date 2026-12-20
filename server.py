@@ -49,6 +49,7 @@ import projetos
 import providers
 import vault
 import voz
+import voz_propria
 from maos import aprovacoes as maos_aprovacoes
 from maos import ferramentas as maos_ferramentas  # noqa: F401  (registra quem executa cada pedido)
 from maos import arquivos as maos_arquivos
@@ -423,7 +424,7 @@ def _post_config(body: dict) -> Response:
                                      "anthropic_api_key", "gemini_api_key", "chat_provedor",
                                      "groq_reserva_conversa", "limite_mensal_usd", "conferente",
                                      "maos", "maos_pastas", "maos_tempo_limite", "perfil_ativo",
-                                     "voz_motor", "voz_kokoro", "voz_velocidade",
+                                     "voz_motor", "voz_kokoro", "voz_velocidade", "voz_propria_url",
                                      "pendentes_pasta", "pesquisa", "pesquisa_reserva",
                                      "celular_ativo", "celular_endereco",
                                      "midia_modelo_imagem", "midia_modelo_video", "midia_comfy_url",
@@ -668,6 +669,28 @@ def create_app() -> FastAPI:
         except voz.VozErro as e:
             raise HttpError(e.status, e.message)
         return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+    # ---- voz própria (XTTS v2 num servidor à parte, só neste PC): gravações e status
+    def _vp(fn, *a):
+        try:
+            return fn(*a)
+        except voz_propria.VozPropriaErro as e:
+            raise HttpError(e.status, e.message)
+
+    @r.get("/api/voz/minha")
+    async def voz_minha_status():
+        return json_response(200, {"ok": True, **await call(voz_propria.status, config.load_config())})
+
+    @r.post("/api/voz/minha")
+    async def voz_minha_enviar(request: Request):
+        from urllib.parse import unquote
+        dados = await read_body(request, voz_propria.MAX_ARQUIVO)
+        nome = unquote(request.headers.get("x-filename") or "")
+        return json_response(200, {"ok": True, "amostra": await call(_vp, voz_propria.guardar, nome, dados)})
+
+    @r.delete("/api/voz/minha/{nome}")
+    async def voz_minha_apagar(nome: str):
+        return json_response(200, {"ok": await call(_vp, voz_propria.apagar, nome)})
 
     @r.post("/api/voz/baixar")
     async def voz_baixar():
