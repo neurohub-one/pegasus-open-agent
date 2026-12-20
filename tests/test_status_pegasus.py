@@ -74,6 +74,13 @@ class TestRota(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         config.ensure_env()
+        # Vault temporário: sem isso o teste usaria o caminho de exemplo do .env.example e criaria
+        # uma pasta com esse nome dentro do repositório.
+        cls.vault_tmp = tempfile.mkdtemp(prefix="pegasus_status_rota_")
+        cls.patch_cfg = mock.patch.object(
+            config, "load_config",
+            side_effect=lambda _orig=config.load_config: {**_orig(), "obsidian_vault_path": cls.vault_tmp})
+        cls.patch_cfg.start()
         cls.httpd = server.create_server(port=0)
         cls.port = cls.httpd.server_address[1]
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
@@ -82,6 +89,7 @@ class TestRota(unittest.TestCase):
     def tearDownClass(cls):
         cls.httpd.shutdown()
         cls.httpd.server_close()
+        cls.patch_cfg.stop()
 
     def test_rota(self):
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/api/diagnostico", timeout=20) as r:
