@@ -52,6 +52,7 @@ import voz
 from maos import aprovacoes as maos_aprovacoes
 from maos import ferramentas as maos_ferramentas  # noqa: F401  (registra quem executa cada pedido)
 from maos import arquivos as maos_arquivos
+from maos import liberar as maos_liberar
 from maos import permissoes as maos_permissoes
 from maos import pty_terminal
 from maos import claude_code as maos_claude
@@ -997,6 +998,25 @@ def create_app() -> FastAPI:
     async def maos_recusar(aid: str, request: Request):
         await json_body(request)
         return await call(_apr, maos_aprovacoes.recusar, _apr_id(aid))
+
+    @r.post("/api/maos/pastas")
+    async def maos_liberar_pasta(request: Request):
+        """Libera uma pasta colando o caminho (Explorer, file:///, com aspas). Ler fica livre dentro dela;
+        escrever e rodar comando continuam pedindo aprovação."""
+        body = await json_body(request)
+        try:
+            out = await call(maos_liberar.liberar, str(body.get("caminho") or ""))
+        except maos_liberar.LiberarErro as e:
+            raise HttpError(400, str(e))
+        return json_response(200, {"ok": True, **out})
+
+    @r.delete("/api/maos/pastas/{nome}")
+    async def maos_remover_pasta(nome: str, request: Request):
+        try:
+            await call(maos_liberar.remover, nome)
+        except maos_liberar.LiberarErro as e:
+            raise HttpError(404, str(e))
+        return json_response(200, {"ok": True})
 
     @r.get("/api/maos/registro")
     async def maos_registro_rota(request: Request):

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type ItemPasta } from '../api';
+import { LiberarPasta } from './LiberarPasta';
 
 /** Escolhe uma pasta dentro das pastas permitidas, pela mesma listagem do editor (sem campo de texto livre). */
 export function PastaPicker(p: { atual: string; herdada?: string; onEscolher: (pasta: string) => Promise<void> | void; rotulo?: string }) {
@@ -74,6 +75,7 @@ export function PastaPicker(p: { atual: string; herdada?: string; onEscolher: (p
             {lista.length === 0 && <li className="muted small">Nenhuma subpasta.</li>}
           </ul>
           {error && <div className="err-text small">{error}</div>}
+          {!local && <LiberarPasta rotulo="Liberar outra pasta e usar aqui" onLiberada={(nome) => escolher(nome)} />}
           <div className="doc-actions">
             {local && (
               <button type="button" className="btn small" disabled={busy} onClick={() => void escolher(local)}>
