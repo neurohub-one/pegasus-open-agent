@@ -11,6 +11,8 @@ export interface Chat {
   oc_status?: string | null;
   opencode_agent?: string | null;
   project_id?: string | null;
+  /** Fase 6: pasta vinculada (apelido/sub); vazio = herda do projeto ou usa a primeira permitida. */
+  pasta?: string;
 }
 
 export interface ProjectFile {
@@ -28,6 +30,7 @@ export interface Project {
   notes: string[];
   files: ProjectFile[];
   chat_count: number;
+  pasta?: string;
   created_at: number;
   updated_at: number;
 }
@@ -334,6 +337,13 @@ export interface Fichas {
   pegasus: FichaAgente[];
   opencode: FichaAgente[];
   especialistas: Especialista[];
+}
+
+export interface PastaEfetiva {
+  pasta: string;
+  origem: 'conversa' | 'projeto' | 'padrao';
+  vinculada: boolean;
+  erro: string;
 }
 
 export interface ItemPasta {
@@ -716,6 +726,9 @@ export const api = {
   pinChat: (id: string, pinned: boolean) =>
     request<{ chat: Chat }>('POST', `/api/chats/${encodeURIComponent(id)}/pin`, { pinned }),
 
+  vincularPasta: (id: string, pasta: string) =>
+    request<{ chat: Chat }>('PATCH', `/api/chats/${encodeURIComponent(id)}`, { pasta }).then((d) => d.chat),
+  pastaTerminal: (chave: string) => request<PastaEfetiva>('GET', `/api/terminal/pasta?chave=${encodeURIComponent(chave)}`),
   renameChat: (id: string, title: string) =>
     request<{ chat: Chat }>('PATCH', `/api/chats/${encodeURIComponent(id)}`, { title }),
   quickSave: (content: string) =>
@@ -749,7 +762,7 @@ export const api = {
   listProjects: () => request<{ projects: Project[] }>('GET', '/api/projects').then((d) => d.projects),
   createProject: (body: { name: string; instructions?: string; notes?: string[] }) =>
     request<{ project: Project }>('POST', '/api/projects', body).then((d) => d.project),
-  updateProject: (id: string, body: { name?: string; instructions?: string; notes?: string[] }) =>
+  updateProject: (id: string, body: { name?: string; instructions?: string; notes?: string[]; pasta?: string }) =>
     request<{ project: Project }>('PATCH', `/api/projects/${encodeURIComponent(id)}`, body).then((d) => d.project),
   deleteProject: (id: string) => request<{ ok: boolean }>('DELETE', `/api/projects/${encodeURIComponent(id)}`),
   addProjectFile: (id: string, name: string, content: string) =>

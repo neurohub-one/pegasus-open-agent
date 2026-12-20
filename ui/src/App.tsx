@@ -24,6 +24,8 @@ import { OcLiveView } from './components/OcLiveView';
 import { OcPanelView } from './components/OcPanelView';
 import { AgentesView } from './components/AgentesView';
 import { ModosView } from './components/ModosView';
+import { PastaPicker } from './components/PastaPicker';
+import { TerminalDock } from './components/TerminalDock';
 import { BibliotecaView } from './components/BibliotecaView';
 import { LixeiraView } from './components/LixeiraView';
 import { AutoedicaoView } from './components/AutoedicaoView';
@@ -78,6 +80,7 @@ export function App() {
   const [view, setView] = useState<View>({ kind: 'chat' });
   const [modosConversa, setModosConversa] = useState<ModoConversa[]>([]);
   const [modoConversa, setModoConversa] = useState('');
+  const [pastaVersao, setPastaVersao] = useState(0);
   useEffect(() => {
     api.modos().then(setModosConversa).catch(() => setModosConversa([]));
   }, [view.kind]);
@@ -518,6 +521,17 @@ export function App() {
               </button>
             )}
           </h1>
+          {view.kind === 'chat' && activeId && !ocMode && (
+            <PastaPicker
+              atual={activeChat?.pasta || ''}
+              herdada={chatProject?.pasta || ''}
+              onEscolher={async (pasta) => {
+                await api.vincularPasta(activeId, pasta);
+                await refreshChats();
+                setPastaVersao((n) => n + 1);
+              }}
+            />
+          )}
           {health && (
             <button
               type="button"
@@ -623,6 +637,7 @@ export function App() {
               modoConversa={modoConversa}
               onModoConversa={setModoConversa}
             />
+            {!ocMode && <TerminalDock chave={activeId ? `chat:${activeId}` : null} versao={pastaVersao} />}
           </>
         ) : (
           <div className="messages">
@@ -647,6 +662,7 @@ export function App() {
                 chats={chats.filter((c) => view.id && c.project_id === view.id)}
                 folders={folders}
                 onSaved={(p) => {
+                  setPastaVersao((n) => n + 1);
                   setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)]);
                   setView({ kind: 'project', id: p.id });
                 }}
@@ -719,6 +735,7 @@ export function App() {
             )}
           </div>
         )}
+        {view.kind === 'project' && view.id && <TerminalDock chave={`projeto:${view.id}`} versao={pastaVersao} />}
       </main>
       {side && view.kind === 'chat' && (
         <SidePanel

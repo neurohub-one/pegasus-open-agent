@@ -78,6 +78,7 @@ def _dict(conn, row, with_content=False) -> dict:
         "notes": notes if isinstance(notes, list) else [],
         "files": _files(conn, row["id"], with_content),
         "chat_count": chats,
+        "pasta": (row["pasta"] if "pasta" in row.keys() else "") or "",
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
@@ -135,6 +136,8 @@ def update_project(vault_path: str, project_id: str, body: dict) -> dict:
         fields["instructions"] = _instructions(body["instructions"])
     if "notes" in body:
         fields["notes_json"] = json.dumps(_notes(vault_path, body["notes"]))
+    if "pasta" in body:  # já validada pela rota (maos.vinculo), que tem a configuração das pastas
+        fields["pasta"] = str(body["pasta"] or "")
     if not fields:
         raise ValueError("Nada para atualizar: envie 'name', 'instructions' e/ou 'notes'.")
     fields["updated_at"] = chat_store.now_ms()

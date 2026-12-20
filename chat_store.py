@@ -106,6 +106,10 @@ CHAT_MIGRATIONS = (
     ("opencode_run_id", "TEXT"),
     ("project_id", "TEXT"),  # Fase 3: projetos de verdade (projetos.py)
     ("deleted_at", "INTEGER"),  # lixeira: conversa apagada, guardada por LIXEIRA_DIAS antes de sumir de vez
+    ("pasta", "TEXT"),  # Fase 6: pasta vinculada (apelido/sub), onde abre o terminal da conversa
+)
+PROJECT_MIGRATIONS = (
+    ("pasta", "TEXT"),  # Fase 6: pasta do projeto; as conversas dele herdam
 )
 RUN_MIGRATIONS = (
     ("summary_path", "TEXT"),
@@ -123,7 +127,8 @@ MESSAGE_MIGRATIONS = (
 )
 CHAT_KINDS = ("chat", "opencode")
 LIXEIRA_DIAS = 30
-CHAT_UPDATABLE = ("title", "kind", "pinned", "opencode_session_id", "opencode_agent", "opencode_run_id", "project_id")
+CHAT_UPDATABLE = ("title", "kind", "pinned", "opencode_session_id", "opencode_agent", "opencode_run_id", "project_id",
+                  "pasta")
 
 
 def _migrate(conn, table: str, columns) -> None:
@@ -141,6 +146,7 @@ def init() -> None:
             _migrate(conn, "opencode_runs", RUN_MIGRATIONS)
             _migrate(conn, "chats", CHAT_MIGRATIONS)
             _migrate(conn, "messages", MESSAGE_MIGRATIONS)
+            _migrate(conn, "projects", PROJECT_MIGRATIONS)
             conn.commit()
         finally:
             conn.close()
@@ -163,6 +169,7 @@ def _chat_dict(row) -> dict:
         "opencode_agent": col("opencode_agent"),
         "opencode_run_id": col("opencode_run_id"),
         "project_id": col("project_id"),
+        "pasta": col("pasta") or "",
         **({"deleted_at": col("deleted_at")} if col("deleted_at") else {}),
         **({"oc_status": col("oc_status")} if "oc_status" in keys else {}),
     }

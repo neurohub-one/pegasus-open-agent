@@ -1,8 +1,11 @@
 // Endereço e mensagens do terminal (WebSocket em /api/terminal/ws).
 
-export function urlTerminal(pasta?: string, loc: Pick<Location, 'protocol' | 'host'> = window.location): string {
+/** `alvo`: apelido da pasta (terminal avulso) ou, com `chave`, o terminal da conversa (`chat:<id>`) ou do
+ * projeto (`projeto:<id>`), que o servidor abre na pasta vinculada. */
+export function urlTerminal(pasta?: string, loc: Pick<Location, 'protocol' | 'host'> = window.location, chave?: string): string {
   const proto = loc.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${loc.host}/api/terminal/ws` + (pasta ? `?pasta=${encodeURIComponent(pasta)}` : '');
+  const q = chave ? `?chave=${encodeURIComponent(chave)}` : pasta ? `?pasta=${encodeURIComponent(pasta)}` : '';
+  return `${proto}//${loc.host}/api/terminal/ws` + q;
 }
 
 export const entrada = (data: string) => JSON.stringify({ type: 'input', data });
@@ -20,4 +23,42 @@ export function interpretar(texto: string): { tipo: 'saida'; texto: string } | {
     }
   }
   return { tipo: 'saida', texto };
+}
+
+// ---- Fase 6: painel encaixado embaixo da conversa (estado salvo por navegador)
+
+export const DOCK_KEY = 'pegasus.terminalDock';
+export const DOCK_MIN = 120;
+export const DOCK_MAX_FRACAO = 0.7;
+
+export interface DockEstado {
+  aberto: boolean;
+  altura: number;
+}
+
+export function lerDock(storage: Pick<Storage, 'getItem'> = localStorage): DockEstado {
+  try {
+    const d = JSON.parse(storage.getItem(DOCK_KEY) || '{}') as Partial<DockEstado>;
+    return { aberto: d.aberto === true, altura: typeof d.altura === 'number' ? Math.max(DOCK_MIN, d.altura) : 260 };
+  } catch {
+    return { aberto: false, altura: 260 };
+  }
+}
+
+export function salvarDock(d: DockEstado, storage: Pick<Storage, 'setItem'> = localStorage): void {
+  try {
+    storage.setItem(DOCK_KEY, JSON.stringify(d));
+  } catch {
+    // navegador sem armazenamento: só não lembra
+  }
+}
+
+/** Altura dentro dos limites (mínimo fixo, máximo uma fração da janela). */
+export function limitarAltura(h: number, janela: number): number {
+  return Math.round(Math.min(Math.max(h, DOCK_MIN), Math.max(DOCK_MIN, janela * DOCK_MAX_FRACAO)));
+}
+
+/** Atalho Ctrl+' (como no VS Code). */
+export function eAtalhoDock(e: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'key' | 'code'>): boolean {
+  return (e.ctrlKey || e.metaKey) && (e.key === "'" || e.code === 'Quote' || e.code === 'Backquote');
 }

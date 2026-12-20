@@ -1,7 +1,8 @@
 # Terminal por conversa e por projeto (especificação, Fase 6)
 
-> Status: **especificação, ainda não implementada.** Entra na Fase 6, com Opus (mexe em segurança), depois que a
-> Fase 5 for fechada. Funcionalidade geral: vai para a `main` por PR e vale para as duas branches pessoais.
+> Status: **em implementação na Fase 6.** Decidido pelo Lucas: painel **embaixo** da conversa e encerramento
+> depois de **60 minutos sem janela aberta** (`TERMINAL_OCIOSO_MIN`). PR 1 (pasta vinculada e painel encaixado)
+> pronto; PRs 2 e 3 em seguida. Funcionalidade geral: vai para a `main` por PR e vale para as duas branches pessoais.
 
 ## 1. Objetivo
 
