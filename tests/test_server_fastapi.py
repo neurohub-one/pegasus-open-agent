@@ -81,7 +81,10 @@ NEW_ROUTES = {("POST", "/api/chat/stream"), ("POST", "/api/config/test-provider"
               ("GET", "/api/terminal/claude"), ("POST", "/api/terminal/trecho"),
               # Fase 7: diário de sinais do espelho
               ("GET", "/api/perfil"), ("DELETE", "/api/perfil/sinais"), ("DELETE", "/api/perfil/sinais/{sid}"),
-              ("POST", "/api/perfil/retrato")}
+              ("POST", "/api/perfil/retrato"),
+              ("GET", "/api/evolucao"), ("POST", "/api/evolucao/sugestoes/{sid}/{acao}"),
+              ("DELETE", "/api/evolucao/preferencias/{pid}"), ("POST", "/api/evolucao/lembretes/{lid}/feito"),
+              ("DELETE", "/api/evolucao/lembretes/{lid}")}
 
 
 class TestFastApiServer(unittest.TestCase):

@@ -28,6 +28,7 @@ import { PastaPicker } from './components/PastaPicker';
 import { TerminalDock } from './components/TerminalDock';
 import { BibliotecaView } from './components/BibliotecaView';
 import { EspelhoView } from './components/EspelhoView';
+import { LembretesAviso } from './components/LembretesAviso';
 import { LixeiraView } from './components/LixeiraView';
 import { AutoedicaoView } from './components/AutoedicaoView';
 import { ComputerView } from './components/ComputerView';
@@ -512,6 +513,7 @@ export function App() {
         onTheme={(t) => void changeTheme(t)}
       />
       <main className="main">
+        <LembretesAviso onAbrirEspelho={() => setView({ kind: 'espelho' })} />
         <header className="topbar">
           <button
             type="button"

@@ -15,6 +15,7 @@ import chat_store
 import conferente
 import conhecimento
 import contexto
+import evolucao
 import modos
 import perfil
 import projetos
@@ -779,6 +780,11 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
                                  visual=payload.get("visual") is True, modo=modo)
     if resultados_maos:
         convo[-1]["content"] = resultados_maos + "\n\n" + message
+    if mode != "avaliar" and perfil.ativo(cfg):  # Fase 7: formato que a pessoa aprovou (nunca no placar)
+        try:
+            system += evolucao.instrucoes(cfg)
+        except Exception as e:
+            log.warning("Preferências aprovadas indisponíveis: %s", type(e).__name__)
     if maos_ativas:
         tools = tools + maos_ferramentas.TOOLS
         system += maos_ferramentas.instrucoes(cfg)
