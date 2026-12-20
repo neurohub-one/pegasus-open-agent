@@ -107,6 +107,8 @@ DEFAULTS = {
     "voz_motor": "auto",
     "voz_kokoro": "pf_dora",
     "voz_velocidade": "1.0",
+    # Fase 8: pasta de pendentes (pendentes.py). Vazio = desligado. O celular salva ideias e áudios ali.
+    "pendentes_pasta": "",
 }
 KEYS = list(DEFAULTS.keys())
 VOZ_MOTORES = ("auto", "kokoro", "navegador")
@@ -430,6 +432,22 @@ def save_config(updates: dict) -> dict:
                 merged[key] = value
                 changed = True
                 continue
+            elif key == "pendentes_pasta":
+                value = str(value or "").strip().strip('"')
+                if value:
+                    if len(value) > 1000 or "\n" in value or "\r" in value:
+                        raise ValueError("Caminho da pasta de pendentes inválido.")
+                    if not (Path(value).expanduser().is_absolute() or re.match(r"^[A-Za-z]:[\\/]", value)):
+                        raise ValueError("Use o caminho completo da pasta de pendentes (ex.: C:\\Users\\...\\OneDrive\\Pegasus-Pendentes).")
+                    cofre = str(merged.get("obsidian_vault_path") or DEFAULTS["obsidian_vault_path"])
+                    a = os.path.normcase(os.path.normpath(str(Path(value).expanduser())))
+                    b = os.path.normcase(os.path.normpath(str(Path(cofre).expanduser())))
+                    if a == b or a.startswith(b + os.sep):
+                        raise ValueError("A pasta de pendentes não pode ficar dentro do cofre do Obsidian.")
+                # Vazio é válido aqui: desliga a pasta de pendentes.
+                merged[key] = value
+                changed = True
+                continue
             elif key == "maos_tempo_limite":
                 try:
                     num = int(str(value).strip())
@@ -556,6 +574,7 @@ def public_config(cfg=None) -> dict:
         "voz_motor": cfg["voz_motor"],
         "voz_kokoro": cfg["voz_kokoro"],
         "voz_velocidade": cfg["voz_velocidade"],
+        "pendentes_pasta": cfg["pendentes_pasta"],
         "maos": cfg["maos"],
         "maos_pastas": cfg["maos_pastas"],
         "maos_tempo_limite": cfg["maos_tempo_limite"],
