@@ -2,7 +2,7 @@
 
 > Status: **em implementação na Fase 6.** Decidido pelo Lucas: painel **embaixo** da conversa e encerramento
 > depois de **60 minutos sem janela aberta** (`TERMINAL_OCIOSO_MIN`). PR 1 (pasta vinculada e painel encaixado)
-> e PR 2 (sessões que sobrevivem) prontos; PR 3 (Claude Code) em seguida. Funcionalidade geral: vai para a `main` por PR e vale para as duas branches pessoais.
+> PR 2 (sessões que sobrevivem) e PR 3 (Claude Code e proteções) prontos. Funcionalidade geral: vai para a `main` por PR e vale para as duas branches pessoais.
 
 ## 1. Objetivo
 

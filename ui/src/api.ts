@@ -339,6 +339,13 @@ export interface Fichas {
   especialistas: Especialista[];
 }
 
+export interface ClaudeCodeStatus {
+  instalado: boolean;
+  selo: 'assinatura' | 'sem_login' | 'api' | 'desconhecido' | 'nao_instalado';
+  texto: string;
+  doc?: string;
+}
+
 export interface TerminalAberto {
   chave: string;
   pasta: string;
@@ -737,6 +744,8 @@ export const api = {
     request<{ chat: Chat }>('PATCH', `/api/chats/${encodeURIComponent(id)}`, { pasta }).then((d) => d.chat),
   terminais: () => request<{ sessoes: TerminalAberto[] }>('GET', '/api/terminal/sessoes').then((d) => d.sessoes),
   encerrarTerminal: (chave: string) => request<{ ok: boolean }>('DELETE', `/api/terminal/sessoes/${encodeURIComponent(chave)}`),
+  claudeCode: () => request<ClaudeCodeStatus>('GET', '/api/terminal/claude'),
+  trechoTerminal: (texto: string) => request<{ texto: string }>('POST', '/api/terminal/trecho', { texto }).then((d) => d.texto),
   pastaTerminal: (chave: string) => request<PastaEfetiva>('GET', `/api/terminal/pasta?chave=${encodeURIComponent(chave)}`),
   renameChat: (id: string, title: string) =>
     request<{ chat: Chat }>('PATCH', `/api/chats/${encodeURIComponent(id)}`, { title }),

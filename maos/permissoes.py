@@ -36,6 +36,14 @@ def _apelido(path: Path) -> str:
     return (nome or "pasta")[:60]
 
 
+def _e_perfil_claude(path: Path) -> bool:
+    try:
+        perfil = (Path.home() / ".claude").resolve()
+    except (OSError, RuntimeError):
+        return False
+    return path == perfil or path.is_relative_to(perfil)
+
+
 def raizes(cfg: dict) -> list[Raiz]:
     """Pastas permitidas (MAOS_PASTAS). Ignora as que não existem e a raiz de um disco inteiro."""
     if str(cfg.get("maos") or "auto") == "desligado":
@@ -48,8 +56,9 @@ def raizes(cfg: dict) -> list[Raiz]:
             path = _expandir(parte).resolve()
         except (OSError, RuntimeError):
             continue
-        # A raiz de um disco (C:\ ou /) daria acesso a tudo: nunca vale como pasta permitida.
-        if not path.is_dir() or path.parent == path or str(path).lower() in vistos:
+        # A raiz de um disco (C:\ ou /) daria acesso a tudo: nunca vale como pasta permitida. Nem a pasta do
+        # perfil do Claude Code (~/.claude), onde fica o login da assinatura (Fase 6, S4).
+        if not path.is_dir() or path.parent == path or str(path).lower() in vistos or _e_perfil_claude(path):
             continue
         vistos.add(str(path).lower())
         base = _apelido(path)
@@ -79,13 +88,16 @@ def ativo(cfg: dict) -> bool:
 # Nunca lidos nem escritos pela IA, mesmo dentro de uma pasta permitida: credenciais e chaves.
 _SEGREDO_NOMES = re.compile(
     r"^(\.env(?!\.example$)(\..*)?|.*\.pem|.*\.key|.*\.pfx|.*\.p12|.*\.kdbx|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|"
-    r"known_hosts|authorized_keys|\.netrc|\.pgpass|\.npmrc|\.pypirc|credentials(\.json)?|"
+    r"known_hosts|authorized_keys|\.netrc|\.pgpass|\.npmrc|\.pypirc|\.?credentials(\.json)?|"
     r"secrets?(\.json|\.ya?ml|\.toml)?|.*\.keystore|.*\.jks|token(s)?\.json|pegasus\.db(-wal|-shm)?)$",
     re.I,
 )
 _SEGREDO_PASTAS = {".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker"}
-# Escrita: além dos segredos, nada dentro das entranhas do Git (dá para quebrar o repositório).
-_PASTAS_SO_LEITURA = {".git"}
+# Escrita: além dos segredos, nada dentro das entranhas do Git (dá para quebrar o repositório) nem nas
+# configurações do Claude Code (Fase 6, S5): mudariam as permissões ou as instruções do Claude Code que a pessoa
+# roda no terminal. Leitura continua livre.
+_PASTAS_SO_LEITURA = {".git", ".claude"}
+_ARQUIVOS_SO_LEITURA = {"claude.md", "claude.local.md"}
 # Ignoradas na listagem recursiva e na busca (pesadas e sem interesse).
 PASTAS_PESADAS = {".git", "node_modules", ".venv", "venv", "__pycache__", ".mypy_cache", ".pytest_cache",
                   "dist", "build", "target", ".next", ".turbo", ".cache"}
@@ -141,8 +153,12 @@ def resolver(cfg: dict, rel: str, *, para_escrita: bool = False, raizes_cache=No
     if para_escrita:
         if real == raiz.caminho:
             raise PermissaoNegada("Não dá para substituir a própria pasta permitida.")
-        if any(p.lower() in _PASTAS_SO_LEITURA for p in _partes(real, raiz.caminho)):
+        partes = _partes(real, raiz.caminho)
+        if any(p.lower() == ".git" for p in partes):
             raise PermissaoNegada("A pasta .git só pode ser lida. Use comandos git (com aprovação).")
+        if any(p.lower() in _PASTAS_SO_LEITURA for p in partes) or (partes and partes[-1].lower() in _ARQUIVOS_SO_LEITURA):
+            raise PermissaoNegada("Configurações e instruções do Claude Code (.claude/ e CLAUDE.md) só podem ser "
+                                  "lidas pela IA. Quem muda é você.")
     return raiz, real
 
 

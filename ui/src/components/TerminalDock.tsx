@@ -1,15 +1,32 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type PastaEfetiva } from '../api';
+import { api, type ClaudeCodeStatus, type PastaEfetiva } from '../api';
 import { eAtalhoDock, lerDock, limitarAltura, salvarDock, type DockEstado } from '../terminalws';
 import { TerminalPanel, type EstadoTerminal } from './TerminalPanel';
 
 /** Fase 6: terminal da conversa ou do projeto, encaixado embaixo (como no VS Code), na pasta vinculada. */
-export function TerminalDock(p: { chave: string | null; versao?: number }) {
+const SELO_CLASSE: Record<string, string> = { assinatura: 'ok', sem_login: 'warn', api: 'erro', desconhecido: 'warn', nao_instalado: 'warn' };
+
+/** `onEnviarConversa`: põe o trecho selecionado no campo de mensagem, para revisar antes de mandar (N5). */
+export function TerminalDock(p: { chave: string | null; versao?: number; onEnviarConversa?: (texto: string) => void }) {
   const [dock, setDock] = useState<DockEstado>(() => lerDock());
   const [info, setInfo] = useState<PastaEfetiva | null>(null);
   const [estado, setEstado] = useState<{ estado: EstadoTerminal; erro: string; escritor: boolean }>({ estado: 'conectando', erro: '', escritor: true });
   const [reabrir, setReabrir] = useState(0);
   const [assumirSinal, setAssumirSinal] = useState(0);
+  const [claudeSinal, setClaudeSinal] = useState<{ continuar: boolean; n: number } | null>(null);
+  const [claude, setClaude] = useState<ClaudeCodeStatus | null>(null);
+  const [selecao, setSelecao] = useState('');
+
+  useEffect(() => {
+    if (!dock.aberto || !p.chave) return;
+    api.claudeCode().then(setClaude).catch(() => setClaude(null));
+  }, [dock.aberto, p.chave, claudeSinal?.n]);
+
+  const abrirClaude = (continuar: boolean) => setClaudeSinal((c) => ({ continuar, n: (c?.n || 0) + 1 }));
+  const enviarTrecho = async () => {
+    if (!selecao.trim() || !p.onEnviarConversa) return;
+    p.onEnviarConversa(await api.trechoTerminal(selecao));
+  };
 
   const encerrar = async (depois?: () => void) => {
     try {
@@ -104,7 +121,38 @@ export function TerminalDock(p: { chave: string | null; versao?: number }) {
           )}
           {dock.aberto && podeAbrir ? ` · ${rotuloEstado}` : ''}
         </span>
+        {dock.aberto && podeAbrir && claude && (
+          <span className={'selo-claude ' + SELO_CLASSE[claude.selo]} title={claude.texto}>
+            Claude Code: {claude.selo === 'assinatura' ? 'assinatura' : claude.selo === 'sem_login' ? 'sem login' : claude.selo === 'api' ? 'chave de API' : claude.selo === 'nao_instalado' ? 'não instalado' : '?'}
+          </span>
+        )}
         <div className="spacer" />
+        {dock.aberto && podeAbrir && estado.estado === 'aberto' && estado.escritor && claude?.instalado && (
+          <>
+            <button type="button" className="btn small" onClick={() => abrirClaude(false)} title="Escreve `claude` neste terminal (usa a sua assinatura)">
+              Claude Code
+            </button>
+            <button type="button" className="btn ghost small" onClick={() => abrirClaude(true)} title="Escreve `claude --continue`: retoma a última sessão desta pasta">
+              Continuar Claude Code
+            </button>
+          </>
+        )}
+        {dock.aberto && podeAbrir && claude && !claude.instalado && (
+          <a className="btn ghost small" href={claude.doc} target="_blank" rel="noreferrer noopener" title={claude.texto}>
+            Como instalar o Claude Code
+          </a>
+        )}
+        {dock.aberto && podeAbrir && p.onEnviarConversa && (
+          <button
+            type="button"
+            className="btn ghost small"
+            disabled={!selecao.trim()}
+            onClick={() => void enviarTrecho()}
+            title="Põe o trecho selecionado no campo de mensagem, sem chaves, para você revisar antes de mandar"
+          >
+            Enviar para a conversa
+          </button>
+        )}
         {dock.aberto && podeAbrir && estado.estado === 'aberto' && !estado.escritor && (
           <button type="button" className="btn small" onClick={() => setAssumirSinal((n) => n + 1)} title="Esta janela passa a escrever no terminal">
             Assumir
@@ -129,6 +177,7 @@ export function TerminalDock(p: { chave: string | null; versao?: number }) {
         )}
       </div>
       {dock.aberto && info?.erro && <div className="err-text small term-erro">{info.erro}</div>}
+      {dock.aberto && podeAbrir && claude && claude.selo === 'api' && <div className="err-text small term-erro">{claude.texto}</div>}
       {dock.aberto && podeAbrir && (
         <TerminalPanel
           key={p.chave}
@@ -137,6 +186,8 @@ export function TerminalDock(p: { chave: string | null; versao?: number }) {
           semBarra
           reabrir={reabrir}
           assumirSinal={assumirSinal}
+          claudeSinal={claudeSinal}
+          onSelecao={setSelecao}
           onEstado={(e, erro, escritor) => setEstado({ estado: e, erro, escritor })}
         />
       )}
