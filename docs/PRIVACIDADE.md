@@ -47,6 +47,8 @@ Pontos para o Lucas decidir (não alteram o plano, só a regra):
    na tela e nada vai para o Groq.
 2. **Voz:** o áudio vai para o Groq Whisper (plano mantém). Proposta: aceitar e deixar a opção de Whisper
    local para quem preferir, quando a voz for refeita (Fase 8).
+   **Fase 8, pasta de pendentes:** os áudios gravados no celular seguem a mesma regra do ditado: vão para o
+   Groq Whisper só com a chave Groq configurada. Sem a chave, ficam parados na pasta (docs/PENDENTES.md).
 3. **Vault no OneDrive:** as notas já ficam na nuvem da Microsoft por escolha (leitura no celular).
    O perfil e o banco ficam fora dele.
 

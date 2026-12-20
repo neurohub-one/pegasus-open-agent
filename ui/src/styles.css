@@ -498,6 +498,50 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .lembretes-aviso .lembrete { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .lembretes-aviso .lembrete span { flex: 1; min-width: 12em; }
 
+/* ---- menu suspenso (Radix) e ícones da barra lateral */
+.menu {
+  z-index: 50; min-width: 200px; padding: 4px; background: var(--bg-elevated);
+  border: 1px solid var(--border-hover); border-radius: var(--radius); box-shadow: var(--glow);
+}
+.menu-item {
+  position: relative; display: flex; align-items: center; gap: 8px; padding: 7px 10px 7px 28px; border-radius: calc(var(--radius) - 4px);
+  color: var(--text-muted); font-size: .88em; cursor: pointer; outline: none; user-select: none;
+}
+.menu-item > svg:first-child { margin-left: -18px; }
+.menu-item[data-highlighted], .menu-item[data-state='open'] { background: var(--bg-hover); color: var(--text); }
+.menu-item.danger { color: var(--danger); }
+.menu-chevron { margin-left: auto; }
+.menu-check { position: absolute; left: 8px; display: inline-flex; }
+.menu-sep { height: 1px; margin: 4px 0; background: var(--border); }
+.panel-link, .new-chat, .folder-btn, .mini-btn { display: flex; align-items: center; gap: 8px; }
+.new-chat { justify-content: center; }
+.mini-btn { display: inline-flex; gap: 4px; }
+.sb-search-wrap { position: relative; margin: 4px 12px 8px; }
+.sb-search-wrap > svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--text-faint); pointer-events: none; }
+.sb-search-wrap .sb-search { width: 100%; margin: 0; padding-left: 28px; box-sizing: border-box; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; }
+
+/* menu + do compositor (Radix): destaque por teclado e itens desativados */
+.plus-item[data-highlighted] { background: var(--bg-hover); outline: none; }
+.plus-item[data-disabled] { opacity: .5; cursor: default; pointer-events: none; }
+.plus-pop { z-index: 50; }
+.plus-pop { position: static; bottom: auto; left: auto; max-height: min(60vh, var(--radix-dropdown-menu-content-available-height)); }
+.plus-btn[data-state='open'] { color: var(--text); border-color: var(--border-hover); }
+
+/* interruptor (Radix Switch) e títulos de cartão com ícone */
+.toggle {
+  position: relative; width: 38px; height: 22px; padding: 0; flex: none; cursor: pointer;
+  background: var(--bg-elevated); border: 1px solid var(--border-hover); border-radius: 999px;
+  transition: background .15s var(--ease), border-color .15s var(--ease);
+}
+.toggle[data-state='checked'] { background: var(--accent); border-color: var(--accent); }
+.toggle-thumb {
+  display: block; width: 16px; height: 16px; margin-left: 2px; background: var(--text); border-radius: 50%;
+  transition: transform .15s var(--ease);
+}
+.toggle[data-state='checked'] .toggle-thumb { transform: translateX(16px); background: var(--accent-contrast); }
+.card h3 { display: flex; align-items: center; gap: 8px; }
+
 /* Fase 8: imagem e vídeo */
 .midia-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
 .midia-item { margin: 0; }

@@ -38,6 +38,7 @@ import midia
 import modos
 import oticas
 import evolucao
+import pendentes
 import perfil
 import leitura
 import groq_client
@@ -406,6 +407,7 @@ def _post_config(body: dict) -> Response:
                                      "groq_reserva_conversa", "limite_mensal_usd", "conferente",
                                      "maos", "maos_pastas", "maos_tempo_limite", "perfil_ativo",
                                      "voz_motor", "voz_kokoro", "voz_velocidade",
+                                     "pendentes_pasta",
                                      "midia_modelo_imagem", "midia_modelo_video", "midia_comfy_url",
                                      "midia_fluxo_imagem", "midia_fluxo_video") if k in body}
     cfg = config.save_config(updates)
@@ -784,6 +786,22 @@ def create_app() -> FastAPI:
         filename = os.path.basename(request.headers.get("x-filename") or "") or "gravacao.webm"
         result = await call(groq_client.transcribe_audio, cfg, audio, ctype, filename)
         return json_response(200, {"ok": True, **result})
+
+    # ---- pasta de pendentes (Fase 8): ideias e áudios do celular viram notas no 01-Inbox
+    @r.get("/api/pendentes")
+    async def pendentes_status(request: Request):
+        return json_response(200, await call(pendentes.status))
+
+    @r.post("/api/pendentes/processar")
+    async def pendentes_processar(request: Request):
+        cfg = config.load_config()
+        if not pendentes.pasta(cfg):
+            raise HttpError(400, "Escolha a pasta de pendentes em Configurações primeiro.")
+        try:
+            out = await call(pendentes.processar, cfg)
+        except pendentes.PendentesErro as e:
+            raise HttpError(e.status, e.message)
+        return json_response(200, {**out, "status": await call(pendentes.status, cfg)})
 
     # ---- Vault
     def _vp() -> str:
@@ -1506,6 +1524,7 @@ def startup() -> None:
         log.warning("Vault indisponível em %s", cfg["obsidian_vault_path"])
     else:
         indice.sync_in_background(cfg)  # monta/atualiza o índice das notas sem atrasar a abertura
+    pendentes.iniciar_ciclo()  # Fase 8: pasta de pendentes do celular (só faz algo com a pasta configurada)
     perfil.iniciar_ciclo()  # Fase 7: retrato semanal do espelho, só com o diário ligado e modelo forte
     if opencode_bridge is None:
         log.info("opencode_bridge ausente (%s): endpoints /api/opencode/* respondem 501.", _BRIDGE_ERROR)

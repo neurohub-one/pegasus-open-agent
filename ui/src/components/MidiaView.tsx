@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Image as ImageIcon, Settings2, Wand2 } from 'lucide-react';
 import { api, type MidiaStatus, type MidiaTarefa } from '../api';
 import { avisoPlaca, faltaParaGerar, type MidiaModo, type MidiaTipo } from '../midia';
 
@@ -135,7 +136,7 @@ export function MidiaView() {
             disabled={!prompt.trim() || !!falta || gerando}
             onClick={() => (modo === 'pago' ? setConfirmando(true) : void gerar())}
           >
-            {gerando ? 'Gerando…' : 'Gerar'}
+            <Wand2 size={14} aria-hidden /> {gerando ? 'Gerando…' : 'Gerar'}
           </button>
         )}
         {tarefa?.estado === 'erro' && <div className="error" role="alert">{tarefa.erro}</div>}
@@ -143,7 +144,7 @@ export function MidiaView() {
       </section>
 
       <section className="card">
-        <h3>Gerados</h3>
+        <h3><ImageIcon size={16} aria-hidden /> Gerados</h3>
         {s.itens.length === 0 && <p className="muted">Nada gerado ainda.</p>}
         <div className="midia-grade">
           {s.itens.map((i) => (
@@ -166,7 +167,7 @@ export function MidiaView() {
       </section>
 
       <section className="card">
-        <h3>Configurar</h3>
+        <h3><Settings2 size={16} aria-hidden /> Configurar</h3>
         {aviso && <p className="muted" role="status">{aviso}</p>}
         <div className="field-row">
           <label htmlFor="midia-modelo-imagem">Modelo de imagem do Gemini</label>
