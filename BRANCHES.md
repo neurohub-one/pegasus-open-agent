@@ -50,6 +50,22 @@ outra branch: o repositório é público e o que entra num commit fica público 
 - **Se uma chave vazar** (mesmo que por um minuto): revogue e gere outra no painel do provedor
   imediatamente. Apagar o commit não basta, porque a chave já pode ter sido copiada.
 
+## A `main` é sempre a base
+
+A `main` é a referência do projeto. Toda branch pessoal parte dela e se ajusta a ela, nunca o contrário.
+
+1. **Antes de começar** qualquer personalização, traga a `main` para a sua branch (`git merge origin/main`).
+   Assim você personaliza em cima da versão mais nova, e não de uma versão velha.
+2. **A personalização se adapta à `main`.** Se a `main` mudou um arquivo que você personalizou, o certo é
+   reescrever a sua mudança em cima do código novo, mantendo a funcionalidade que você queria. Não desfaça
+   o que veio da `main` para manter o seu código antigo.
+3. **Na hora de juntar** (merge da `main` na sua branch), o assistente ou a ferramenta que estiver ajudando
+   deve: mostrar quais arquivos conflitam, explicar o que a `main` mudou e o que a sua personalização fazia,
+   e **sugerir** como reescrever a personalização para que as duas coisas funcionem. Só aplica depois do seu ok.
+4. **Ninguém mexe na branch do outro.** Cada pessoa faz o merge da `main` na própria branch, no próprio chat.
+5. Se uma personalização servir para os dois, ela vira PR novo a partir da `main` (só aquela parte), nunca
+   merge da branch pessoal.
+
 ## Regras para o assistente (Claude)
 
 Antes de qualquer alteração no código, o assistente deve:
@@ -62,3 +78,6 @@ Antes de qualquer alteração no código, o assistente deve:
 5. Nunca levar personalizações para a `main`.
 6. Responder sempre em português.
 7. Nunca colocar chaves, conteúdo do `.env`, caminhos pessoais ou dados de perfil em código, commit ou PR.
+8. Ao juntar a `main` numa branch pessoal, seguir "A `main` é sempre a base": mostrar os conflitos,
+   sugerir como adaptar a personalização ao código novo da `main` e só aplicar depois do ok do dono da branch.
+9. Nunca alterar, fazer merge ou push na branch pessoal de outra pessoa.
