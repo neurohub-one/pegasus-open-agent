@@ -210,6 +210,14 @@ class TestPaciencia(Base):
         self.assertFalse(any("Revise à mão" in a for a in r["avisos"]))
         self.assertEqual(r["fonte"]["capitulos"][0]["descricao"], "Como hábitos pequenos se acumulam.")
 
+    def test_pausa_longa_respeita_o_teto(self):
+        self.cota = 3600.0
+        erros = [ErroProvedor("cota_esgotada", False) for _ in range(5)]
+        r = leitura.tratar(self.cfg, self.doc(), {"tipo": "anotacoes", "base": "opiniao", "autor": "Eu"},
+                           chamar=self.falha_antes(erros))
+        self.assertEqual(self.esperas, [leitura.ESPERA_COTA_MAX])
+        self.assertTrue(any("Revise à mão" in a for a in r["avisos"]))
+
     def test_instavel_demais_vira_aviso(self):
         erros = [ErroProvedor("gemini_http_504", True) for _ in range(len(leitura.ESPERAS_INSTAVEL) + 1)]
         r = leitura.tratar(self.cfg, self.doc(), {"tipo": "anotacoes", "base": "opiniao", "autor": "Eu"},
