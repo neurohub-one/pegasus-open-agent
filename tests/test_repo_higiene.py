@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 if "PEGASUS_DATA_DIR" not in os.environ:
@@ -69,6 +70,18 @@ class TestVaultCaminhoCompleto(unittest.TestCase):
     def test_caminho_completo_funciona(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertTrue(vault.ensure_vault(str(Path(tmp) / "cofre")))
+
+
+class TestEnvNovoSemExemplo(unittest.TestCase):
+    def test_env_novo_nao_copia_caminho_de_exemplo(self):
+        import config
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Path(tmp) / ".env"
+            with unittest.mock.patch.object(config, "ENV_PATH", env):
+                config.ensure_env()
+                texto = env.read_text(encoding="utf-8")
+                self.assertNotIn("SEU_USUARIO", texto)
+                self.assertEqual(config.load_config()["obsidian_vault_path"], config.DEFAULTS["obsidian_vault_path"])
 
 
 if __name__ == "__main__":
