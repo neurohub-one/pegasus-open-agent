@@ -208,8 +208,9 @@ export function NoteView({ target, folders, onChanged, onClosed, onSpec, onSide,
           )}
           {target.kind === 'note' && !editing && (
             confirmDelete ? (
-              <button type="button" className="btn danger" onClick={() => void remove()} disabled={saving}>
-                Confirmar exclusão
+              <button type="button" className="btn danger" onClick={() => void remove()} disabled={saving}
+                title="A nota vai para a Lixeira e pode voltar em até 30 dias">
+                Mandar para a lixeira
               </button>
             ) : (
               <button type="button" className="btn ghost" onClick={() => setConfirmDelete(true)}>

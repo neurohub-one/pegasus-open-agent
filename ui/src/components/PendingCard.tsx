@@ -68,7 +68,16 @@ export function PendingCard({ messageId, pending, onOpenNote, onApplied }: Props
         setConflict(true);
         return;
       }
-      await api.updateNote(pending.path, pending.new_content);
+      try {
+        // O servidor confere de novo: se a nota mudou entre a leitura acima e agora, recusa.
+        await api.updateNote(pending.path, pending.new_content, force ? undefined : pending.old_content);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409 && !force) {
+          setConflict(true);
+          return;
+        }
+        throw e;
+      }
       settle('applied');
       onApplied();
     } catch (e) {

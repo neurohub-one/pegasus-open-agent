@@ -423,7 +423,16 @@ def create_note(vault_path: str, folder: str, title: str, content: str, slug_suf
     return rel_of(vault_path, target)
 
 
-def update_note(vault_path: str, rel_path: str, content: str) -> str:
+class NotaMudou(Exception):
+    """A nota (ou a memória) mudou desde que a alteração foi proposta: gravar agora apagaria a mudança."""
+
+
+def _normalizar_fim(texto: str) -> str:
+    return str(texto or "").replace("\r\n", "\n").rstrip("\n")
+
+
+def update_note(vault_path: str, rel_path: str, content: str, base: str | None = None) -> str:
+    """Grava a nota inteira. Com `base` (o conteúdo que a pessoa viu no diff), recusa se a nota mudou desde então."""
     target = resolve_note_path(vault_path, rel_path)
     if not target.is_file():
         raise FileNotFoundError("Nota não encontrada")
@@ -431,18 +440,119 @@ def update_note(vault_path: str, rel_path: str, content: str) -> str:
     if len(content.encode("utf-8")) > MAX_NOTE_BYTES:
         raise ValueError("Nota grande demais (máx. 2 MB).")
     with _lock:
+        if base is not None and _normalizar_fim(target.read_text(encoding="utf-8", errors="replace")) != _normalizar_fim(base):
+            raise NotaMudou("A nota mudou desde a proposta. Abra a nota e confira antes de aplicar.")
         _atomic_write(target, content if content.endswith("\n") else content + "\n")
         _cache.pop(str(target), None)
     return rel_of(vault_path, target)
 
 
+# ------------------------------------------------------------------ lixeira de notas
+
+LIXEIRA_NOTAS = ".lixeira"  # dentro do Vault; o Obsidian esconde pastas que começam com ponto
+LIXEIRA_NOTAS_DIAS = 30
+_ITEM_RE = re.compile(r"^(\d{14})-([0-9a-f]{8})$")
+
+
+def _lixeira_dir(vault_path) -> Path:
+    return _root(vault_path) / LIXEIRA_NOTAS
+
+
 def delete_note(vault_path: str, rel_path: str) -> bool:
+    """Manda a nota para a lixeira do Vault (volta em até 30 dias). Nada é apagado de vez aqui."""
+    import secrets
     target = resolve_note_path(vault_path, rel_path)
     if not target.is_file():
         raise FileNotFoundError("Nota não encontrada")
+    rel = rel_of(vault_path, target)
     with _lock:
-        target.unlink()
+        item = _lixeira_dir(vault_path) / f"{_dt.datetime.now().strftime('%Y%m%d%H%M%S')}-{secrets.token_hex(4)}"
+        destino = item.joinpath(*rel.split("/"))
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(target, destino)
         _cache.pop(str(target), None)
+    return True
+
+
+def _item_lixeira(vault_path, item_id: str) -> Path:
+    if not _ITEM_RE.match(str(item_id or "")):
+        raise FileNotFoundError("Nota não está na lixeira.")
+    item = _lixeira_dir(vault_path) / item_id
+    if not item.is_dir():
+        raise FileNotFoundError("Nota não está na lixeira.")
+    return item
+
+
+def _nota_do_item(item: Path) -> tuple[Path, str] | None:
+    for p in sorted(item.rglob("*.md")):
+        return p, p.relative_to(item).as_posix()
+    return None
+
+
+def limpar_lixeira_notas(vault_path, agora: _dt.datetime | None = None) -> int:
+    """Apaga de vez o que está na lixeira há mais de LIXEIRA_NOTAS_DIAS."""
+    import shutil
+    base = _lixeira_dir(vault_path)
+    if not base.is_dir():
+        return 0
+    limite = (agora or _dt.datetime.now()) - _dt.timedelta(days=LIXEIRA_NOTAS_DIAS)
+    n = 0
+    for item in base.iterdir():
+        m = _ITEM_RE.match(item.name)
+        if item.is_dir() and m and _dt.datetime.strptime(m.group(1), "%Y%m%d%H%M%S") < limite:
+            shutil.rmtree(item, ignore_errors=True)
+            n += 1
+    return n
+
+
+def listar_lixeira_notas(vault_path) -> list[dict]:
+    base = _lixeira_dir(vault_path)
+    if not base.is_dir():
+        return []
+    out = []
+    for item in sorted(base.iterdir(), reverse=True):
+        m = _ITEM_RE.match(item.name)
+        achada = _nota_do_item(item) if item.is_dir() and m else None
+        if not achada:
+            continue
+        arquivo, rel = achada
+        apagada = _dt.datetime.strptime(m.group(1), "%Y%m%d%H%M%S")
+        texto = arquivo.read_text(encoding="utf-8", errors="replace")
+        fm, body = split_frontmatter(texto)
+        titulo = str(fm.get("titulo") or "") or title_from_text(body) or arquivo.stem
+        out.append({"id": item.name, "path": rel, "title": titulo,
+                    "apagada_em": int(apagada.timestamp() * 1000),
+                    "apaga_em": int((apagada + _dt.timedelta(days=LIXEIRA_NOTAS_DIAS)).timestamp() * 1000)})
+    return out
+
+
+def restaurar_nota(vault_path, item_id: str) -> str:
+    """Devolve a nota ao lugar de antes. Se já existe outra com o mesmo nome, volta com "(restaurada)"."""
+    import shutil
+    item = _item_lixeira(vault_path, item_id)
+    achada = _nota_do_item(item)
+    if not achada:
+        raise FileNotFoundError("Nota não está na lixeira.")
+    arquivo, rel = achada
+    with _lock:
+        destino = resolve_note_path(vault_path, rel)
+        n = 1
+        while destino.exists():
+            sufixo = " (restaurada)" if n == 1 else f" (restaurada {n})"
+            destino = resolve_note_path(vault_path, rel[:-3] + sufixo + ".md")
+            n += 1
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(arquivo, destino)
+        shutil.rmtree(item, ignore_errors=True)
+    return rel_of(vault_path, destino)
+
+
+def apagar_da_lixeira(vault_path, item_id: str) -> bool:
+    """Apaga de vez, sem volta. Só vale para o que já está na lixeira."""
+    import shutil
+    item = _item_lixeira(vault_path, item_id)
+    with _lock:
+        shutil.rmtree(item)
     return True
 
 
@@ -528,11 +638,13 @@ def _touch_memory_date(text: str) -> str:
     return compose_note(fm, body)
 
 
-def update_memory(vault_path, content=None, append=None) -> str:
+def update_memory(vault_path, content=None, append=None, base: str | None = None) -> str:
     """Substitui (`content`) ou acrescenta uma linha (`append`) em MEMORIA.md. Escrita atômica UTF-8."""
     target = _ensure_memory(vault_path)
     with _lock:
         if isinstance(content, str):
+            if base is not None and _normalizar_fim(target.read_text(encoding="utf-8", errors="replace")) != _normalizar_fim(base):
+                raise NotaMudou("A memória mudou desde a proposta. Abra a memória e confira antes de gravar.")
             text = content
         elif isinstance(append, str) and append.strip():
             line = re.sub(r"\s+", " ", append).strip()[:MEMORY_APPEND_MAX]

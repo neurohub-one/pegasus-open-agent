@@ -886,12 +886,33 @@ def create_app() -> FastAPI:
         body = await json_body(request)
         if not isinstance(body.get("content"), str):
             raise HttpError(400, "Campo 'content' obrigatório.")
-        rel = await call(vault.update_note, _vp(), str(body.get("path") or ""), body["content"])
+        base = body.get("base") if isinstance(body.get("base"), str) else None
+        try:
+            rel = await call(vault.update_note, _vp(), str(body.get("path") or ""), body["content"], base)
+        except vault.NotaMudou as e:
+            raise HttpError(409, str(e), code="nota_mudou")
         return json_response(200, {"ok": True, "path": rel})
 
     @r.delete("/api/vault/note")
     async def delete_note(request: Request):
+        """Manda a nota para a lixeira do Vault (volta em até 30 dias)."""
         await call(vault.delete_note, _vp(), _query(request).get("path", ""))
+        return json_response(200, {"ok": True, "lixeira": True, "dias": vault.LIXEIRA_NOTAS_DIAS})
+
+    @r.get("/api/vault/lixeira")
+    async def vault_lixeira():
+        await call(vault.limpar_lixeira_notas, _vp())
+        return json_response(200, {"ok": True, "notas": await call(vault.listar_lixeira_notas, _vp()),
+                                   "dias": vault.LIXEIRA_NOTAS_DIAS})
+
+    @r.post("/api/vault/lixeira/{item_id}/restaurar")
+    async def vault_lixeira_restaurar(item_id: str):
+        return json_response(200, {"ok": True, "path": await call(vault.restaurar_nota, _vp(), item_id)})
+
+    @r.delete("/api/vault/lixeira/{item_id}")
+    async def vault_lixeira_apagar(item_id: str):
+        """Apaga de vez, sem volta. Só vale para nota que já está na lixeira."""
+        await call(vault.apagar_da_lixeira, _vp(), item_id)
         return json_response(200, {"ok": True})
 
     @r.get("/api/vault/memory")
@@ -904,7 +925,11 @@ def create_app() -> FastAPI:
         body = await json_body(request)
         if not isinstance(body.get("content"), str):
             raise HttpError(400, "Campo 'content' obrigatório.")
-        rel = await call(vault.update_memory, _vp(), content=body["content"])
+        base = body.get("base") if isinstance(body.get("base"), str) else None
+        try:
+            rel = await call(vault.update_memory, _vp(), content=body["content"], base=base)
+        except vault.NotaMudou as e:
+            raise HttpError(409, str(e), code="nota_mudou")
         return json_response(200, {"ok": True, "path": rel})
 
     @r.post("/api/vault/quick-save")

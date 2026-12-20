@@ -43,6 +43,7 @@ import { SidePanel } from './components/SidePanel';
 import { PanelLeft } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { SpecView, type SpecSource } from './components/SpecView';
+import { chaveConversa, guardarErro, lerErro, limparErro } from './rascunho';
 import { clampSide, savedSideWidth } from './side';
 import { applyTheme, savedTheme, type Theme } from './theme';
 
@@ -85,6 +86,10 @@ export function App() {
   const [autoSendVoice, setAutoSendVoice] = useState(false);
   const [error, setError] = useState('');
   const [chatErro, setChatErro] = useState<ChatErro | null>(null);
+  // Mensagem que falhou volta depois de recarregar a página (guardada neste navegador até dar certo).
+  useEffect(() => {
+    setChatErro(lerErro(chaveConversa(activeId)));
+  }, [activeId]);
   const [theme, setTheme] = useState<Theme>(savedTheme());
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [view, setView] = useState<View>({ kind: 'chat' });
@@ -329,6 +334,7 @@ export function App() {
     setBusy(true);
     setError('');
     setChatErro(null);
+    limparErro(chaveConversa(activeId));
     setSteps([]);
     const addStep = (t: string) => setSteps((s) => (t && s[s.length - 1] !== t ? [...s, t] : s));
     const userMsg: Message = { id: `${DRAFT_ID}u`, role: 'user', content: text, mode };
@@ -380,11 +386,12 @@ export function App() {
       return done.assistant_message.content;
     } catch (e) {
       setMessages((m) => m.filter((x) => x.id !== DRAFT_ID || x.content));
-      setChatErro(
+      const erro: ChatErro =
         e instanceof ApiError
           ? { message: e.message, code: e.code, status: e.status, texto: text, modo: mode }
-          : { message: 'Falha inesperada na resposta.', status: 0, code: 'inesperado', texto: text, modo: mode },
-      );
+          : { message: 'Falha inesperada na resposta.', status: 0, code: 'inesperado', texto: text, modo: mode };
+      guardarErro(chaveConversa(activeId), erro);
+      setChatErro(erro);
       return null;
     } finally {
       setBusy(false);
