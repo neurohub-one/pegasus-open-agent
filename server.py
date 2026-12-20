@@ -44,6 +44,7 @@ import indice
 import projetos
 import providers
 import vault
+import voz
 from maos import aprovacoes as maos_aprovacoes
 from maos import ferramentas as maos_ferramentas  # noqa: F401  (registra quem executa cada pedido)
 from maos import arquivos as maos_arquivos
@@ -402,7 +403,8 @@ def _post_config(body: dict) -> Response:
                                      "opencode_default_agent", "opencode_workdir",
                                      "anthropic_api_key", "gemini_api_key", "chat_provedor",
                                      "groq_reserva_conversa", "limite_mensal_usd", "conferente",
-                                     "maos", "maos_pastas", "maos_tempo_limite", "perfil_ativo") if k in body}
+                                     "maos", "maos_pastas", "maos_tempo_limite", "perfil_ativo",
+                                     "voz_motor", "voz_kokoro", "voz_velocidade") if k in body}
     cfg = config.save_config(updates)
     if body.get("startup_enabled") is not None:
         wanted = bool(body.get("startup_enabled"))
@@ -629,6 +631,27 @@ def create_app() -> FastAPI:
     async def patch_chat(chat_id: str, request: Request):
         chat_id = _chat_id(chat_id)
         return await call(_patch_chat, chat_id, await json_body(request))
+
+    # ---- Fase 8: voz natural local (Kokoro). O texto vira áudio no computador; nada sai dele.
+    @r.get("/api/voz")
+    async def voz_status():
+        return json_response(200, {"ok": True, **await call(voz.status, config.load_config())})
+
+    @r.post("/api/voz/falar")
+    async def voz_falar(request: Request):
+        body = await json_body(request)
+        try:
+            audio = await call(voz.falar, config.load_config(), str(body.get("texto") or ""))
+        except voz.VozErro as e:
+            raise HttpError(e.status, e.message)
+        return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
+    @r.post("/api/voz/baixar")
+    async def voz_baixar():
+        try:
+            return json_response(200, {"ok": True, "download": await call(voz.baixar_modelo)})
+        except voz.VozErro as e:
+            raise HttpError(e.status, e.message)
 
     # ---- projetos (Fase 3): instruções, arquivos e notas fixas
     @r.get("/api/projects")
