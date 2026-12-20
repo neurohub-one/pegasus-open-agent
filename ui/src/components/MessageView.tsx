@@ -3,6 +3,7 @@ import { api, type Action, type Aprovacao, type Message, type Source } from '../
 import { ESTADO_FINAL, isAprovacao, textoContinuar } from '../maos';
 import { nomeModo } from '../modos';
 import { specSourcePaths } from '../ocpanel';
+import { espelhoDaMensagem } from '../espelho';
 import { isNotePath } from '../side';
 import { speak, stopSpeaking, ttsSupported } from '../speech';
 import { AprovacaoCard } from './AprovacaoCard';
@@ -111,6 +112,12 @@ export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged,
         </div>
       )}
       {!streaming && msg.meta && <WorkSummary meta={msg.meta} />}
+      {!streaming && espelhoDaMensagem(msg.meta) && (
+        <aside className="espelho-comentario" aria-label="Comentário do espelho">
+          <strong>{espelhoDaMensagem(msg.meta)!.rotulo}:</strong> {espelhoDaMensagem(msg.meta)!.texto}
+          <span className="muted small"> Vem só do seu diário e não muda a resposta, as notas nem o placar.</span>
+        </aside>
+      )}
       {!streaming &&
         pending.map((p) => (
           <PendingCard key={p.path} messageId={msg.id} pending={p} onOpenNote={onOpenNote} onApplied={onVaultChanged} />

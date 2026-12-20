@@ -922,6 +922,15 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
             "semantica": ctx.semantica, "usage": usage, "conferente": conf}
     if modo is not None:
         meta["modo_conversa"] = modo.id
+    if perfil.ativo(cfg):  # Fase 7: espelho fora da resposta e do pedido ao modelo (regra anti-viés)
+        try:
+            espelho = perfil.comentario(cfg, message, mode=mode, modo_conversa=modo.id if modo else "",
+                                        chat_id=chat["id"])
+        except Exception as e:
+            log.warning("Espelho indisponível: %s", type(e).__name__)
+            espelho = None
+        if espelho:
+            meta["espelho"] = espelho
     if relatorios:
         meta["pesquisa"] = [r.meta() for r in relatorios]
     salvos = assets.salvar(vault_path, clean, chat["id"], chat["title"])  # gráficos e esquemas no Obsidian

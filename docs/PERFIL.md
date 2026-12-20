@@ -8,7 +8,7 @@ A fase vem em 4 partes:
 |---|---|---|
 | 1. Diário de sinais | Anota sinais de cada mensagem num banco local | **feita** (`perfil.py`, tela Espelho) |
 | 2. Retrato semanal e termômetro | O modelo forte lê o resumo do diário uma vez por semana; o termômetro compara a semana com o normal | **feita** (`perfil.termometro`, `perfil.gerar_retrato`) |
-| 3. Espelho na conversa | O perfil aparece só como comentário separado ("Pelo seu padrão: ...") | a fazer |
+| 3. Espelho na conversa | O perfil aparece só como comentário separado ("Pelo seu padrão: ...") | **feita** (`perfil.comentario`) |
 | 4. Ciclo de evolução e lembretes | Sugestões que só valem com o seu ok, e lembretes no app | a fazer |
 
 ## Parte 1: diário de sinais
@@ -51,6 +51,22 @@ retrato anterior) e escreve de 3 a 6 itens curtos e uma pergunta "Para observar"
 `perfil.db` e some quando o diário é apagado.
 
 O texto pede padrões, sem diagnóstico, sem conselho e sem opinar sobre ideias ou projetos.
+
+## Parte 3: espelho na conversa
+
+Às vezes, abaixo da resposta, aparece uma caixa "Pelo seu padrão", separada do texto da IA.
+
+- **Quem escreve:** o Python, a partir das contas do diário. O perfil **nunca** entra no pedido ao modelo, então
+  não tem como mudar a resposta, as notas, a avaliação ou o placar.
+- **Quando aparece:** só com o diário ligado, no modo Rápido, sem modo de conversa ativo, em mensagens de planejar,
+  começar ou decidir ("quero começar", "próximo passo", "vale a pena", "qual escolher"...). No máximo uma vez por
+  conversa a cada 24 horas.
+- **O que pode dizer**, sempre com o número do diário:
+  - um tema que voltou 4 vezes ou mais nas últimas 4 semanas sem nenhuma ideia andar, com a pergunta "O que está
+    travando?";
+  - o horário em que 60% ou mais das suas ideias andaram, quando você está escrevendo em outro horário.
+- **Onde fica:** só na mensagem (no campo de metadados), fora do texto da resposta. Não vai para o Vault nem volta
+  para a IA no histórico.
 
 ## Regras que valem para a fase inteira
 

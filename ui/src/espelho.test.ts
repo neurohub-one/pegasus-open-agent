@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barras, leituraFrente, passos, quando, valorFrente } from './espelho';
+import { barras, espelhoDaMensagem, leituraFrente, passos, quando, valorFrente } from './espelho';
 
 describe('diário do espelho (Fase 7)', () => {
   it('barras relativas ao maior valor', () => {
@@ -30,5 +30,14 @@ describe('diário do espelho (Fase 7)', () => {
     expect(leituraFrente({ ...base, semana: 20, normal: null, fora_do_padrao: false, direcao: null })).toBe('sem normal ainda');
     expect(leituraFrente({ ...base, id: 'temas', semana: 2, normal: null, fora_do_padrao: true, direcao: null }))
       .toBe('temas novos nesta semana');
+  });
+
+  it('comentário do espelho só quando bem formado', () => {
+    expect(espelhoDaMensagem({ espelho: { rotulo: 'Pelo seu padrão', texto: 'Você fala disso à noite.' } }))
+      .toEqual({ rotulo: 'Pelo seu padrão', texto: 'Você fala disso à noite.' });
+    expect(espelhoDaMensagem({ espelho: { texto: 'x' } })?.rotulo).toBe('Pelo seu padrão');
+    expect(espelhoDaMensagem({ espelho: { texto: '  ' } })).toBeNull();
+    expect(espelhoDaMensagem({})).toBeNull();
+    expect(espelhoDaMensagem(undefined)).toBeNull();
   });
 });

@@ -44,3 +44,10 @@ export function leituraFrente(f: Frente): string {
   const de = `${valorFrente(f.semana, f.unidade)} contra ${valorFrente(f.normal, f.unidade)}`;
   return `${f.direcao === 'acima' ? 'acima' : 'abaixo'} do seu normal (${de})`;
 }
+
+/** Comentário do espelho guardado na mensagem (meta.espelho), se houver e estiver bem formado. */
+export function espelhoDaMensagem(meta?: Record<string, unknown>): { rotulo: string; texto: string } | null {
+  const e = meta?.espelho as { rotulo?: unknown; texto?: unknown } | undefined;
+  if (!e || typeof e.texto !== 'string' || !e.texto.trim()) return null;
+  return { rotulo: typeof e.rotulo === 'string' && e.rotulo ? e.rotulo : 'Pelo seu padrão', texto: e.texto };
+}
