@@ -1,4 +1,10 @@
 import { useState } from 'react';
+import * as Dropdown from '@radix-ui/react-dropdown-menu';
+import {
+  BookOpen, Brain, ChevronDown, ChevronRight, Check, Ellipsis, FolderInput, MessageSquarePlus,
+  Pencil, Pin, PinOff, Plus, RefreshCw, Settings, SquareTerminal, Trash2, Users, Layers, Sparkles, Search,
+  type LucideIcon,
+} from 'lucide-react';
 import { OC_ACTIVE, type Chat, type Project, type VaultFolder } from '../api';
 import { chatsByProject } from '../projects';
 import { THEMES, type Theme } from '../theme';
@@ -51,14 +57,8 @@ interface Props {
 
 export function Sidebar(p: Props) {
   const [open, setOpen] = useState<Record<string, boolean>>({ '01-Inbox': true });
-  const [menu, setMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
-  const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [ideiasNaInbox, setIdeiasNaInbox] = useState(false);
-  const closeMenu = () => {
-    setMenu(null);
-    setConfirmDel(null);
-  };
   const term = p.search.trim().toLowerCase();
   const chats = term ? p.chats.filter((c) => (c.title || '').toLowerCase().includes(term)) : p.chats;
   const pinned = chats.filter((c) => c.pinned);
@@ -104,68 +104,84 @@ export function Sidebar(p: Props) {
                 )}
                 <span>{c.title || 'Nova conversa'}</span>
               </button>
-              <button
-                type="button"
-                className="icon-btn xs row-menu"
-                aria-label={`Opções da conversa ${c.title}`}
-                aria-expanded={menu === c.id}
-                onClick={() => (menu === c.id ? closeMenu() : (setMenu(c.id), setConfirmDel(null)))}
-              >
-                ⋯
-              </button>
-            </div>
-          )}
-          {menu === c.id && (
-            <div className="row-actions">
-              <button type="button" className="mini-btn" onClick={() => { p.onPin(c.id, !c.pinned); closeMenu(); }}>
-                {c.pinned ? 'Desafixar' : 'Fixar'}
-              </button>
-              <button type="button" className="mini-btn" onClick={() => { setRenaming({ id: c.id, title: c.title }); closeMenu(); }}>
-                Renomear
-              </button>
-              {c.kind !== 'opencode' && p.projects.length > 0 && (
-                <select
-                  className="mini-select"
-                  aria-label="Mover para projeto"
-                  value={c.project_id && knownProjects.has(c.project_id) ? c.project_id : ''}
-                  onChange={(e) => { p.onMove(c.id, e.target.value || null); closeMenu(); }}
-                >
-                  <option value="">Sem projeto</option>
-                  {p.projects.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {confirmDel === c.id ? (
-                <>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    title="Grava resumo, ideias, decisões e a conversa numa nota em 07-Conversas/pegasus e manda para a lixeira"
-                    onClick={() => { p.onGuardar(c.id, ideiasNaInbox); closeMenu(); }}
-                  >
-                    Guardar no Vault e apagar
-                  </button>
-                  <label className="mini-check">
-                    <input type="checkbox" checked={ideiasNaInbox} onChange={(e) => setIdeiasNaInbox(e.target.checked)} />
-                    ideias para a Inbox
-                  </label>
-                  <button
-                    type="button"
-                    className="mini-btn danger"
-                    title="Vai para a lixeira e volta em até 30 dias"
-                    onClick={() => { p.onDelete(c.id); closeMenu(); }}
-                  >
-                    Só apagar
-                  </button>
-                </>
-              ) : (
-                <button type="button" className="mini-btn" onClick={() => setConfirmDel(c.id)}>
-                  Apagar
-                </button>
-              )}
+              <Dropdown.Root>
+                <Dropdown.Trigger className="icon-btn xs row-menu" aria-label={`Opções da conversa ${c.title}`}>
+                  <Ellipsis size={16} aria-hidden />
+                </Dropdown.Trigger>
+                <Dropdown.Portal>
+                  <Dropdown.Content className="menu" align="end" sideOffset={4} onCloseAutoFocus={(e) => e.preventDefault()}>
+                    <Dropdown.Item className="menu-item" onSelect={() => p.onPin(c.id, !c.pinned)}>
+                      {c.pinned ? <PinOff size={15} aria-hidden /> : <Pin size={15} aria-hidden />}
+                      {c.pinned ? 'Desafixar' : 'Fixar'}
+                    </Dropdown.Item>
+                    <Dropdown.Item className="menu-item" onSelect={() => setRenaming({ id: c.id, title: c.title })}>
+                      <Pencil size={15} aria-hidden /> Renomear
+                    </Dropdown.Item>
+                    {c.kind !== 'opencode' && p.projects.length > 0 && (
+                      <Dropdown.Sub>
+                        <Dropdown.SubTrigger className="menu-item">
+                          <FolderInput size={15} aria-hidden /> Mover para projeto
+                          <ChevronRight size={14} className="menu-chevron" aria-hidden />
+                        </Dropdown.SubTrigger>
+                        <Dropdown.Portal>
+                          <Dropdown.SubContent className="menu" sideOffset={6}>
+                            <Dropdown.RadioGroup
+                              value={c.project_id && knownProjects.has(c.project_id) ? c.project_id : ''}
+                              onValueChange={(v) => p.onMove(c.id, v || null)}
+                            >
+                              <Dropdown.RadioItem className="menu-item" value="">
+                                <Dropdown.ItemIndicator className="menu-check"><Check size={14} aria-hidden /></Dropdown.ItemIndicator>
+                                Sem projeto
+                              </Dropdown.RadioItem>
+                              {p.projects.map((x) => (
+                                <Dropdown.RadioItem key={x.id} className="menu-item" value={x.id}>
+                                  <Dropdown.ItemIndicator className="menu-check"><Check size={14} aria-hidden /></Dropdown.ItemIndicator>
+                                  {x.name}
+                                </Dropdown.RadioItem>
+                              ))}
+                            </Dropdown.RadioGroup>
+                          </Dropdown.SubContent>
+                        </Dropdown.Portal>
+                      </Dropdown.Sub>
+                    )}
+                    <Dropdown.Separator className="menu-sep" />
+                    <Dropdown.Sub>
+                      <Dropdown.SubTrigger className="menu-item danger">
+                        <Trash2 size={15} aria-hidden /> Apagar
+                        <ChevronRight size={14} className="menu-chevron" aria-hidden />
+                      </Dropdown.SubTrigger>
+                      <Dropdown.Portal>
+                        <Dropdown.SubContent className="menu" sideOffset={6}>
+                          <Dropdown.Item
+                            className="menu-item"
+                            title="Grava resumo, ideias, decisões e a conversa numa nota em 07-Conversas/pegasus e manda para a lixeira"
+                            onSelect={() => p.onGuardar(c.id, ideiasNaInbox)}
+                          >
+                            Guardar no Vault e apagar
+                          </Dropdown.Item>
+                          <Dropdown.CheckboxItem
+                            className="menu-item"
+                            checked={ideiasNaInbox}
+                            onCheckedChange={setIdeiasNaInbox}
+                            onSelect={(e) => e.preventDefault()}
+                          >
+                            <Dropdown.ItemIndicator className="menu-check"><Check size={14} aria-hidden /></Dropdown.ItemIndicator>
+                            Ideias para a Inbox
+                          </Dropdown.CheckboxItem>
+                          <Dropdown.Separator className="menu-sep" />
+                          <Dropdown.Item
+                            className="menu-item danger"
+                            title="Vai para a lixeira e volta em até 30 dias"
+                            onSelect={() => p.onDelete(c.id)}
+                          >
+                            Só apagar
+                          </Dropdown.Item>
+                        </Dropdown.SubContent>
+                      </Dropdown.Portal>
+                    </Dropdown.Sub>
+                  </Dropdown.Content>
+                </Dropdown.Portal>
+              </Dropdown.Root>
             </div>
           )}
         </li>
@@ -178,6 +194,8 @@ export function Sidebar(p: Props) {
         <img src="/pegasus-logo.png" alt="" />
         <strong>PEGASUS</strong>
       </div>
+      <div className="sb-search-wrap">
+      <Search size={14} aria-hidden />
       <input
         type="search"
         className="sb-search"
@@ -187,8 +205,9 @@ export function Sidebar(p: Props) {
         onChange={(e) => p.onSearch(e.target.value)}
         spellCheck={false}
       />
+      </div>
       <button type="button" className="new-chat" onClick={p.onNew}>
-        + Nova conversa
+        <MessageSquarePlus size={16} aria-hidden /> Nova conversa
       </button>
       <div className="sb-scroll">
         <div className="sb-group" role="group" aria-label="Conversas">
@@ -212,7 +231,7 @@ export function Sidebar(p: Props) {
             <div className="sb-title-row">
               <h2 className="sb-title">Projetos</h2>
               <button type="button" className="mini-btn" onClick={p.onNewProject} title="Projeto com instruções, arquivos e notas fixas">
-                + Novo
+                <Plus size={12} aria-hidden /> Novo
               </button>
             </div>
             {shownProjects.map((x) => {
@@ -228,7 +247,7 @@ export function Sidebar(p: Props) {
                       aria-label={(isOpen ? 'Recolher ' : 'Abrir ') + x.name}
                       onClick={() => setOpen((o) => ({ ...o, [`proj:${x.id}`]: !isOpen }))}
                     >
-                      {isOpen ? '▾' : '▸'}
+                      {isOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
                     </button>
                     <button
                       type="button"
@@ -252,29 +271,15 @@ export function Sidebar(p: Props) {
                 <h2 className="sb-title">Projetos OpenCode</h2>
                 {p.ocAvailable && (
                   <button type="button" className="mini-btn" onClick={p.onNewOc} title="Nova sessão do OpenCode">
-                    + Projeto
+                    <Plus size={12} aria-hidden /> Projeto
                   </button>
                 )}
               </div>
               {p.ocAvailable && (
-                <button
-                  type="button"
-                  className={'chat-item panel-link' + (p.ocPanelActive ? ' active' : '')}
-                  onClick={p.onOcPanel}
-                  title="Agentes, linha do tempo e envios de SPEC"
-                >
-                  <span>◎ Painel dos agentes</span>
-                </button>
+                <NavItem icon={Users} active={p.ocPanelActive} onClick={p.onOcPanel} title="Agentes, linha do tempo e envios de SPEC">Painel dos agentes</NavItem>
               )}
               {p.ocAvailable && (
-                <button
-                  type="button"
-                  className={'chat-item panel-link' + (p.agentesActive ? ' active' : '')}
-                  onClick={p.onAgentes}
-                  title="Ficha de cada agente: modelo, ferramentas, permissões e entregas"
-                >
-                  <span>☰ Fichas dos agentes</span>
-                </button>
+                <NavItem icon={Layers} active={p.agentesActive} onClick={p.onAgentes} title="Ficha de cada agente: modelo, ferramentas, permissões e entregas">Fichas dos agentes</NavItem>
               )}
               {ocProjects.length > 0 ? list(ocProjects) : <p className="sb-empty">Nenhum projeto ainda.</p>}
             </section>
@@ -283,54 +288,12 @@ export function Sidebar(p: Props) {
         <div className="sb-group" role="group" aria-label="Ferramentas">
           <section aria-label="Ferramentas">
             <h2 className="sb-title">Ferramentas</h2>
-            <button
-              type="button"
-              className={'chat-item panel-link' + (p.modosActive ? ' active' : '')}
-              onClick={p.onModos}
-              title="Modos de conversa: o molde de cada um e as referências oficiais"
-            >
-              <span>◈ Modos e Conselho</span>
-            </button>
-            <button
-              type="button"
-              className={'chat-item panel-link' + (p.bibliotecaActive ? ' active' : '')}
-              onClick={p.onBiblioteca}
-              title="Livros e textos curados: fichas, conceitos e regras do acervo"
-            >
-              <span>❒ Biblioteca</span>
-            </button>
-            <button
-              type="button"
-              className={'chat-item panel-link' + (p.computadorActive ? ' active' : '')}
-              onClick={p.onComputador}
-              title="PowerShell e editor de código nas pastas permitidas"
-            >
-              <span>▸ Terminal e editor</span>
-            </button>
-            <button
-              type="button"
-              className={'chat-item panel-link' + (p.autoedicaoActive ? ' active' : '')}
-              onClick={p.onAutoedicao}
-              title="Mudar o código do próprio Pegasus numa cópia, testar e aplicar"
-            >
-              <span>⟳ Autoedição</span>
-            </button>
-            <button
-              type="button"
-              className={'chat-item panel-link' + (p.lixeiraActive ? ' active' : '')}
-              onClick={p.onLixeira}
-              title="Conversas apagadas: voltam em até 30 dias"
-            >
-              <span>⌫ Lixeira</span>
-            </button>
-            <button
-              type="button"
-              className={'chat-item panel-link' + (p.espelhoActive ? ' active' : '')}
-              onClick={p.onEspelho}
-              title="Diário de sinais: horário, tema e energia, só neste computador"
-            >
-              <span>◐ Espelho</span>
-            </button>
+            <NavItem icon={Sparkles} active={p.modosActive} onClick={p.onModos} title="Modos de conversa: o molde de cada um e as referências oficiais">Modos e Conselho</NavItem>
+            <NavItem icon={BookOpen} active={p.bibliotecaActive} onClick={p.onBiblioteca} title="Livros e textos curados: fichas, conceitos e regras do acervo">Biblioteca</NavItem>
+            <NavItem icon={SquareTerminal} active={p.computadorActive} onClick={p.onComputador} title="PowerShell e editor de código nas pastas permitidas">Terminal e editor</NavItem>
+            <NavItem icon={RefreshCw} active={p.autoedicaoActive} onClick={p.onAutoedicao} title="Mudar o código do próprio Pegasus numa cópia, testar e aplicar">Autoedição</NavItem>
+            <NavItem icon={Trash2} active={p.lixeiraActive} onClick={p.onLixeira} title="Conversas apagadas: voltam em até 30 dias">Lixeira</NavItem>
+            <NavItem icon={Brain} active={p.espelhoActive} onClick={p.onEspelho} title="Diário de sinais: horário, tema e energia, só neste computador">Espelho</NavItem>
           </section>
         </div>
         <div className="sb-group" role="group" aria-label="Vault">
@@ -357,11 +320,12 @@ export function Sidebar(p: Props) {
                       aria-expanded={isOpen}
                       onClick={() => setOpen((o) => ({ ...o, [f.name]: !isOpen }))}
                     >
-                      <span>{isOpen ? '▾' : '▸'} {f.label}</span>
+                      {isOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+                      <span>{f.label}</span>
                       <small>{f.count}</small>
                     </button>
                     <button type="button" className="icon-btn xs" title={`Nova nota em ${f.label}`} aria-label={`Nova nota em ${f.label}`} onClick={() => p.onNewNote(f.name)}>
-                      +
+                      <Plus size={14} aria-hidden />
                     </button>
                   </div>
                   {isOpen && (
@@ -391,7 +355,7 @@ export function Sidebar(p: Props) {
       <div className="sb-footer">
         <div className="sb-footer-row">
           <button type="button" className="mini-btn" onClick={p.onSettings}>
-            Configurações
+            <Settings size={13} aria-hidden /> Configurações
           </button>
           <select aria-label="Tema" title="Tema" value={p.theme} onChange={(e) => p.onTheme(e.target.value as Theme)}>
             {THEMES.map((t) => (
@@ -404,5 +368,15 @@ export function Sidebar(p: Props) {
         <a href="/antiga" title="Abrir a tela antiga do Pegasus">Tela antiga</a>
       </div>
     </aside>
+  );
+}
+
+function NavItem(p: { icon: LucideIcon; active: boolean; onClick: () => void; title: string; children: string }) {
+  const Icon = p.icon;
+  return (
+    <button type="button" className={'chat-item panel-link' + (p.active ? ' active' : '')} onClick={p.onClick} title={p.title}>
+      <Icon size={16} aria-hidden />
+      <span>{p.children}</span>
+    </button>
   );
 }

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { Smartphone } from 'lucide-react';
+import { Toggle } from './Toggle';
 import { api, type CelularStatus } from '../api';
 import { limparEndereco, problemaSenha } from '../celular';
 
@@ -39,12 +41,12 @@ export function CelularConfig() {
     }
   };
 
-  if (!s) return <section className="card"><h3>Celular</h3>{erro ? <div className="error">{erro}</div> : <p className="muted">Carregando…</p>}</section>;
+  if (!s) return <section className="card"><h3><Smartphone size={16} aria-hidden /> Celular</h3>{erro ? <div className="error">{erro}</div> : <p className="muted">Carregando…</p>}</section>;
 
   if (s.de_fora) {
     return (
       <section className="card">
-        <h3>Celular</h3>
+        <h3><Smartphone size={16} aria-hidden /> Celular</h3>
         <p className="muted">Você está usando o Pegasus pelo celular. Essas opções só mudam no PC.</p>
         <button type="button" onClick={() => void api.sairCelular().then(() => window.location.assign('/celular/entrar'))}>
           Sair deste celular
@@ -56,7 +58,7 @@ export function CelularConfig() {
   const senhaErro = senha || repetida ? problemaSenha(senha, repetida) : '';
   return (
     <section className="card">
-      <h3>Celular</h3>
+      <h3><Smartphone size={16} aria-hidden /> Celular</h3>
       <p className="muted">
         Abre o Pegasus no celular pela sua rede Tailscale, com senha. O Pegasus continua fechado para a internet. Mudar
         configurações, aprovar ações no computador e o terminal ficam só no PC.
@@ -64,18 +66,16 @@ export function CelularConfig() {
       {erro && <div className="error" role="alert">{erro}</div>}
       {aviso && <p className="muted" role="status">{aviso}</p>}
       <div className="field-row">
-        <label>
-          <input
-            type="checkbox"
-            checked={s.ativo}
-            disabled={busy || (!s.ativo && (!s.senha_definida || !s.endereco))}
-            onChange={(e) =>
-              void fazer(() => api.salvarCelular({ celular_ativo: e.target.checked ? 'true' : 'false' }),
-                e.target.checked ? 'Acesso pelo celular ligado.' : 'Acesso pelo celular desligado.')
-            }
-          />{' '}
-          Permitir acesso pelo celular
-        </label>
+        <label htmlFor="celular-ativo">Permitir acesso pelo celular</label>
+        <Toggle
+          id="celular-ativo"
+          checked={s.ativo}
+          onChange={(v) => {
+            if (busy || (v && (!s.senha_definida || !s.endereco))) return;
+            void fazer(() => api.salvarCelular({ celular_ativo: v ? 'true' : 'false' }),
+              v ? 'Acesso pelo celular ligado.' : 'Acesso pelo celular desligado.');
+          }}
+        />
       </div>
       {!s.ativo && (!s.senha_definida || !s.endereco) && (
         <p className="muted">Para ligar, salve o endereço do PC e defina a senha abaixo.</p>

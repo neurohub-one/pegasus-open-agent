@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
+import { Database, Hand, KeyRound, MessageSquare, Wallet } from 'lucide-react';
+import { Toggle } from './Toggle';
 import { VozConfig } from './VozConfig';
+import { PendentesConfig } from './PendentesConfig';
 import { CelularConfig } from './CelularConfig';
 import { api, configDiff, cotaTexto, type ConfigUpdate, type Custos, type ProviderName, type PublicConfig } from '../api';
 
@@ -99,7 +102,7 @@ export function SettingsView() {
       {info && <div className="info" role="status">{info}</div>}
 
       <section className="card">
-        <h3>Chaves de IA</h3>
+        <h3><KeyRound size={16} aria-hidden /> Chaves de IA</h3>
         <p className="muted">As chaves ficam só no .env deste computador. Deixe em branco para manter a chave salva.</p>
         {PROVIDERS.map((p) => (
           <div key={p.id} className="field-row">
@@ -122,7 +125,7 @@ export function SettingsView() {
       </section>
 
       <section className="card">
-        <h3>Conversa</h3>
+        <h3><MessageSquare size={16} aria-hidden /> Conversa</h3>
         <div className="field-row">
           <label htmlFor="provedor">IA da conversa</label>
           <select id="provedor" value={form.chat_provedor} onChange={(e) => set('chat_provedor', e.target.value)}>
@@ -143,23 +146,23 @@ export function SettingsView() {
         </div>
         <div className="field-row">
           <label htmlFor="voz-auto">Enviar ao terminar de falar</label>
-          <input id="voz-auto" type="checkbox" checked={form.auto_send_voice} onChange={(e) => set('auto_send_voice', e.target.checked)} />
+          <Toggle id="voz-auto" checked={form.auto_send_voice} onChange={(v) => set('auto_send_voice', v)} />
         </div>
         <div className="field-row">
           <label htmlFor="perfil-ativo">Diário do espelho</label>
-          <input id="perfil-ativo" type="checkbox" checked={form.perfil_ativo} onChange={(e) => set('perfil_ativo', e.target.checked)} />
+          <Toggle id="perfil-ativo" checked={form.perfil_ativo} onChange={(v) => set('perfil_ativo', v)} />
           <span className="muted">Anota só sinais (horário, tema, energia) num arquivo local, fora do Vault.</span>
         </div>
         <div className="field-row">
           <label htmlFor="startup">Abrir com o Windows</label>
-          <input id="startup" type="checkbox" checked={form.startup_enabled} onChange={(e) => set('startup_enabled', e.target.checked)} />
+          <Toggle id="startup" checked={form.startup_enabled} onChange={(v) => set('startup_enabled', v)} />
         </div>
       </section>
 
       <VozConfig />
 
       <section className="card">
-        <h3>Custos do mês{custos ? ` (${custos.mes})` : ''}</h3>
+        <h3><Wallet size={16} aria-hidden /> Custos do mês{custos ? ` (${custos.mes})` : ''}</h3>
         <div className="field-row">
           <label htmlFor="limite">Limite mensal (US$)</label>
           <input id="limite" inputMode="decimal" value={form.limite_mensal_usd} onChange={(e) => set('limite_mensal_usd', e.target.value)} />
@@ -222,7 +225,7 @@ export function SettingsView() {
       </section>
 
       <section className="card">
-        <h3>Mãos no computador</h3>
+        <h3><Hand size={16} aria-hidden /> Mãos no computador</h3>
         <p className="muted">
           Pastas que a IA pode ver, uma por linha. Ler é livre dentro delas; criar, editar, mover arquivos e rodar comandos
           sempre pedem sua aprovação, um por um. Fora delas, tudo é negado. Vazio = desligado.
@@ -245,10 +248,12 @@ export function SettingsView() {
         {cfg.maos === 'desligado' && <p className="err-text">Desligado no .env (MAOS=desligado).</p>}
       </section>
 
+      <PendentesConfig />
+
       <CelularConfig />
 
       <section className="card">
-        <h3>Dados</h3>
+        <h3><Database size={16} aria-hidden /> Dados</h3>
         <p className="muted">Vault: <code>{cfg.vault_path}</code></p>
         <p className="muted">Conversas e banco: <code>{cfg.data_dir}</code></p>
         {cfg.data_dir_cloud_synced && <p className="err-text">A pasta de dados está numa pasta sincronizada (ex.: OneDrive). Mova para fora dela.</p>}
