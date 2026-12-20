@@ -107,6 +107,12 @@ DEFAULTS = {
     "voz_motor": "auto",
     "voz_kokoro": "pf_dora",
     "voz_velocidade": "1.0",
+    # Fase 8: imagem e vídeo (midia.py, docs/MIDIA.md). Pago = chave do Gemini; local = ComfyUI neste PC.
+    "midia_modelo_imagem": "gemini-2.5-flash-image",
+    "midia_modelo_video": "",  # vazio = vídeo pago desligado até escolher um modelo que a chave libera
+    "midia_comfy_url": "http://127.0.0.1:8188",
+    "midia_fluxo_imagem": "",  # fluxo do ComfyUI salvo em "formato API", com {{PROMPT}}
+    "midia_fluxo_video": "",
 }
 KEYS = list(DEFAULTS.keys())
 VOZ_MOTORES = ("auto", "kokoro", "navegador")
@@ -430,6 +436,26 @@ def save_config(updates: dict) -> dict:
                 merged[key] = value
                 changed = True
                 continue
+            elif key in ("midia_modelo_imagem", "midia_modelo_video"):
+                value = str(value or "").strip()
+                if value and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._\-]{0,99}", value):
+                    raise ValueError("Nome de modelo inválido.")
+                merged[key] = value  # vazio desliga
+                changed = True
+                continue
+            elif key == "midia_comfy_url":
+                import midia
+                merged[key] = midia.validar_comfy_url(value) or DEFAULTS[key]
+                changed = True
+                continue
+            elif key in ("midia_fluxo_imagem", "midia_fluxo_video"):
+                value = str(value or "").strip().strip('"')
+                if value and (len(value) > 1000 or "\n" in value or not (
+                        Path(value).expanduser().is_absolute() or re.match(r"^[A-Za-z]:[\\/]", value))):
+                    raise ValueError("Use o caminho completo do arquivo do fluxo do ComfyUI (.json).")
+                merged[key] = value
+                changed = True
+                continue
             elif key == "maos_tempo_limite":
                 try:
                     num = int(str(value).strip())
@@ -556,6 +582,11 @@ def public_config(cfg=None) -> dict:
         "voz_motor": cfg["voz_motor"],
         "voz_kokoro": cfg["voz_kokoro"],
         "voz_velocidade": cfg["voz_velocidade"],
+        "midia_modelo_imagem": cfg["midia_modelo_imagem"],
+        "midia_modelo_video": cfg["midia_modelo_video"],
+        "midia_comfy_url": cfg["midia_comfy_url"],
+        "midia_fluxo_imagem": cfg["midia_fluxo_imagem"],
+        "midia_fluxo_video": cfg["midia_fluxo_video"],
         "maos": cfg["maos"],
         "maos_pastas": cfg["maos_pastas"],
         "maos_tempo_limite": cfg["maos_tempo_limite"],

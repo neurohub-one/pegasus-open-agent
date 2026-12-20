@@ -25,6 +25,8 @@ interface Props {
   lixeiraActive: boolean;
   onEspelho: () => void;
   espelhoActive: boolean;
+  onMidia?: () => void;
+  midiaActive?: boolean;
   onMove: (id: string, projectId: string | null) => void;
   onNew: () => void;
   ocAvailable: boolean;
@@ -331,6 +333,16 @@ export function Sidebar(p: Props) {
             >
               <span>◐ Espelho</span>
             </button>
+            {p.onMidia && (
+              <button
+                type="button"
+                className={'chat-item panel-link' + (p.midiaActive ? ' active' : '')}
+                onClick={p.onMidia}
+                title="Gerar imagem e vídeo: pago (Gemini) ou local (ComfyUI)"
+              >
+                <span>▣ Imagem e vídeo</span>
+              </button>
+            )}
           </section>
         </div>
         <div className="sb-group" role="group" aria-label="Vault">
