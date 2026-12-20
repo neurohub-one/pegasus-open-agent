@@ -103,10 +103,16 @@ DEFAULTS = {
     "claude_code_caminho": "",  # vazio = procurar o `claude` no PATH
     # Fase 7: diário de sinais do espelho (perfil.py). Local, fora do OneDrive; desligado até a pessoa ligar.
     "perfil_ativo": "false",
+    # Fase 8: voz (voz.py). auto = Kokoro local quando o modelo estiver baixado, senão a voz do navegador.
+    "voz_motor": "auto",
+    "voz_kokoro": "pf_dora",
+    "voz_velocidade": "1.0",
     # Fase 8: pasta de pendentes (pendentes.py). Vazio = desligado. O celular salva ideias e áudios ali.
     "pendentes_pasta": "",
 }
 KEYS = list(DEFAULTS.keys())
+VOZ_MOTORES = ("auto", "kokoro", "navegador")
+VOZES_KOKORO = ("pf_dora", "pm_alex", "pm_santa")
 
 _lock = threading.RLock()
 _SECRET_RES = (
@@ -306,6 +312,14 @@ def load_config() -> dict:
     cfg["groq_reserva_conversa"] = _as_bool(raw["groq_reserva_conversa"])
     cfg["busca_semantica"] = _as_bool(raw["busca_semantica"])
     cfg["perfil_ativo"] = _as_bool(raw["perfil_ativo"])
+    if cfg["voz_motor"] not in VOZ_MOTORES:
+        cfg["voz_motor"] = "auto"
+    if cfg["voz_kokoro"] not in VOZES_KOKORO:
+        cfg["voz_kokoro"] = "pf_dora"
+    try:
+        cfg["voz_velocidade"] = min(max(float(str(raw["voz_velocidade"]).replace(",", ".")), 0.5), 2.0)
+    except ValueError:
+        cfg["voz_velocidade"] = 1.0
     cfg["pegasus_host"] = LOOPBACK  # bind exclusivo em loopback, independente do .env
     try:
         cfg["pegasus_port"] = int(str(raw["pegasus_port"]).strip())
@@ -379,6 +393,22 @@ def save_config(updates: dict) -> dict:
                 if num < 0 or num > 1_000_000_000:
                     raise ValueError("Limite de cota fora do intervalo.")
                 value = str(num)
+            elif key == "voz_motor":
+                value = str(value).strip()
+                if value not in VOZ_MOTORES:
+                    raise ValueError("Motor de voz inválido.")
+            elif key == "voz_kokoro":
+                value = str(value).strip()
+                if value not in VOZES_KOKORO:
+                    raise ValueError("Voz inválida.")
+            elif key == "voz_velocidade":
+                try:
+                    num = float(str(value).replace(",", "."))
+                except ValueError:
+                    raise ValueError("Velocidade da voz inválida.")
+                if not 0.5 <= num <= 2.0:
+                    raise ValueError("A velocidade da voz vai de 0,5 a 2.")
+                value = f"{num:g}"
             elif key in ("groq_reserva_conversa", "busca_semantica", "perfil_ativo"):
                 value = "true" if _as_bool(value) else "false"
             elif key == "groq_chat_model":
@@ -541,6 +571,9 @@ def public_config(cfg=None) -> dict:
         "opencode_workdir": cfg["opencode_workdir"],
         "auto_send_voice": cfg["auto_send_voice"],
         "perfil_ativo": cfg["perfil_ativo"],
+        "voz_motor": cfg["voz_motor"],
+        "voz_kokoro": cfg["voz_kokoro"],
+        "voz_velocidade": cfg["voz_velocidade"],
         "pendentes_pasta": cfg["pendentes_pasta"],
         "maos": cfg["maos"],
         "maos_pastas": cfg["maos_pastas"],

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { VozConfig } from './VozConfig';
 import { PendentesConfig } from './PendentesConfig';
 import { api, configDiff, cotaTexto, type ConfigUpdate, type Custos, type ProviderName, type PublicConfig } from '../api';
 
@@ -154,6 +155,8 @@ export function SettingsView() {
           <input id="startup" type="checkbox" checked={form.startup_enabled} onChange={(e) => set('startup_enabled', e.target.checked)} />
         </div>
       </section>
+
+      <VozConfig />
 
       <section className="card">
         <h3>Custos do mês{custos ? ` (${custos.mes})` : ''}</h3>
