@@ -487,3 +487,7 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .espelho-grade h3 { margin: 0 0 8px; font-size: .9em; color: var(--text-muted); }
 .espelho-barra { display: grid; grid-template-columns: 7em 1fr 2.5em; align-items: center; gap: 8px; margin: 4px 0; font-size: .9em; }
 .espelho-barra small { text-align: right; color: var(--text-muted); }
+.espelho-retrato { margin-bottom: 12px; }
+.espelho-retrato .doc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.espelho-frentes { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.espelho-frentes li.fora strong { color: var(--accent); }

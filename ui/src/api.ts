@@ -454,10 +454,40 @@ export interface ResumoDiario {
   avancou: number;
 }
 
+export interface Frente {
+  id: string;
+  nome: string;
+  medida: string;
+  unidade: string;
+  semana: number | null;
+  normal: number | null;
+  fora_do_padrao: boolean;
+  direcao: 'acima' | 'abaixo' | null;
+}
+
+export interface Termometro {
+  mensagens_semana: number;
+  semanas_no_normal: number;
+  suficiente: boolean;
+  frentes: Frente[];
+  temas: { semana: string[]; normal: string[]; novos: string[] };
+}
+
+export interface Retrato {
+  id: number;
+  em: number;
+  texto: string;
+  provedor: string | null;
+  modelo: string | null;
+  mensagens: number;
+}
+
 export interface Diario {
   ativo: boolean;
   resumo: ResumoDiario;
   sinais: Sinal[];
+  termometro?: Termometro;
+  retrato?: Retrato | null;
 }
 
 // ---- Guardar e apagar conversas (lixeira de 30 dias)
@@ -775,6 +805,7 @@ export const api = {
   diario: (dias = 30) => request<Diario>('GET', `/api/perfil?dias=${encodeURIComponent(String(dias))}`),
   apagarSinal: (id: number) => request<{ ok: boolean }>('DELETE', `/api/perfil/sinais/${encodeURIComponent(String(id))}`),
   apagarDiario: () => request<{ apagados: number }>('DELETE', '/api/perfil/sinais'),
+  gerarRetrato: () => request<{ retrato: Retrato }>('POST', '/api/perfil/retrato', {}).then((d) => d.retrato),
   restaurarChat: (id: string) =>
     request<{ chat: Chat }>('POST', `/api/lixeira/${encodeURIComponent(id)}/restaurar`, {}).then((d) => d.chat),
   apagarDeVez: (id: string) => request<{ ok: boolean }>('DELETE', `/api/lixeira/${encodeURIComponent(id)}`),

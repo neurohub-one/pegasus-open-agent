@@ -1,5 +1,5 @@
 // Fase 7: diário de sinais do espelho. Regras puras (testadas em espelho.test.ts).
-import type { Energia, Sinal } from './api';
+import type { Energia, Frente, Sinal } from './api';
 
 export const ENERGIA_ROTULO: Record<Energia, string> = {
   animado: 'Animado',
@@ -30,4 +30,17 @@ export function passos(s: Pick<Sinal, 'comecou' | 'avancou'>): string {
   if (s.comecou) p.push(s.comecou === 1 ? 'começou 1 ideia' : `começou ${s.comecou} ideias`);
   if (s.avancou) p.push(s.avancou === 1 ? 'fez 1 ideia andar' : `fez ${s.avancou} ideias andarem`);
   return p.join(' · ');
+}
+
+/** Valor de uma frente do termômetro com a unidade ("40%", "12"); sem dado, um traço. */
+export function valorFrente(v: number | null, unidade: string): string {
+  return v === null || v === undefined ? '—' : `${v}${unidade}`;
+}
+
+/** Uma linha sobre a frente: "acima do seu normal (40% contra 10%)" ou "no seu normal". */
+export function leituraFrente(f: Frente): string {
+  if (f.id === 'temas') return f.fora_do_padrao ? 'temas novos nesta semana' : 'nos temas de sempre';
+  if (!f.fora_do_padrao) return f.normal === null ? 'sem normal ainda' : 'no seu normal';
+  const de = `${valorFrente(f.semana, f.unidade)} contra ${valorFrente(f.normal, f.unidade)}`;
+  return `${f.direcao === 'acima' ? 'acima' : 'abaixo'} do seu normal (${de})`;
 }

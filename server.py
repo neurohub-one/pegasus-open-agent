@@ -569,7 +569,17 @@ def create_app() -> FastAPI:
         cfg = config.load_config()
         return json_response(200, {"ok": True, "ativo": perfil.ativo(cfg),
                                    "resumo": await call(perfil.resumo, dias),
-                                   "sinais": await call(perfil.listar, dias, 200)})
+                                   "sinais": await call(perfil.listar, dias, 200),
+                                   "termometro": await call(perfil.termometro),
+                                   "retrato": await call(perfil.ultimo_retrato)})
+
+    @r.post("/api/perfil/retrato")
+    async def perfil_retrato():
+        """Escreve o retrato agora (o automático é semanal). Só Claude ou Gemini, nunca o Groq."""
+        try:
+            return json_response(200, {"ok": True, "retrato": await call(perfil.gerar_retrato, config.load_config())})
+        except perfil.PerfilErro as e:
+            raise HttpError(400, str(e))
 
     @r.delete("/api/perfil/sinais")
     async def perfil_apagar_tudo():
@@ -1402,6 +1412,7 @@ def startup() -> None:
         log.warning("Vault indisponível em %s", cfg["obsidian_vault_path"])
     else:
         indice.sync_in_background(cfg)  # monta/atualiza o índice das notas sem atrasar a abertura
+    perfil.iniciar_ciclo()  # Fase 7: retrato semanal do espelho, só com o diário ligado e modelo forte
     if opencode_bridge is None:
         log.info("opencode_bridge ausente (%s): endpoints /api/opencode/* respondem 501.", _BRIDGE_ERROR)
     elif hasattr(opencode_bridge, "init"):

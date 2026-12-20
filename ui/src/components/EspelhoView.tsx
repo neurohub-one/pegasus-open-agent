@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, type Diario, type Energia } from '../api';
-import { barras, ENERGIA_ROTULO, passos, quando } from '../espelho';
+import { barras, ENERGIA_ROTULO, leituraFrente, passos, quando, valorFrente } from '../espelho';
+import { Md } from './Md';
 
 const PERIODOS = [7, 30, 90];
 
@@ -32,6 +33,8 @@ export function EspelhoView({ onConfiguracoes }: { onConfiguracoes: () => void }
   };
 
   const r = d?.resumo;
+  const t = d?.termometro;
+  const retrato = d?.retrato;
   return (
     <div className="doc espelho">
       <div className="doc-head">
@@ -55,6 +58,48 @@ export function EspelhoView({ onConfiguracoes }: { onConfiguracoes: () => void }
           O diário está desligado, então nada novo é anotado.{' '}
           <button type="button" className="btn small" onClick={onConfiguracoes}>Ligar em Configurações</button>
         </div>
+      )}
+      {d && (
+        <section className="card espelho-retrato">
+          <div className="doc-head">
+            <h3>Retrato da semana</h3>
+            <button type="button" className="btn small ghost" disabled={busy} onClick={() => void acao(() => api.gerarRetrato())}>
+              {busy ? 'Escrevendo…' : 'Atualizar retrato'}
+            </button>
+          </div>
+          {retrato ? (
+            <>
+              <Md>{retrato.texto}</Md>
+              <p className="muted small">
+                Escrito em {new Date(retrato.em).toLocaleDateString('pt-BR')} pelo {retrato.provedor || 'modelo forte'}, a partir de{' '}
+                {retrato.mensagens} sinais. Ele recebe só as contas do diário.
+              </p>
+            </>
+          ) : (
+            <p className="muted">
+              Ainda sem retrato. Uma vez por semana o Claude ou o Gemini lê as contas do diário e escreve um retrato curto.
+            </p>
+          )}
+          {t && (
+            <>
+              <h3>Termômetro</h3>
+              <p className="muted small">
+                Últimos 7 dias ({t.mensagens_semana} mensagens) contra o seu normal ({t.semanas_no_normal} semana(s) antes).
+                {!t.suficiente && ' Ainda há poucos dados para apontar o que foge do padrão.'}
+              </p>
+              <ul className="espelho-frentes">
+                {t.frentes.map((f) => (
+                  <li key={f.id} className={f.fora_do_padrao ? 'fora' : ''}>
+                    <strong>{f.nome}</strong>
+                    <span className="muted small"> · {f.medida}: {valorFrente(f.semana, f.unidade)}</span>
+                    <span className="small"> · {leituraFrente(f)}</span>
+                  </li>
+                ))}
+              </ul>
+              {t.temas.novos.length > 0 && <p className="muted small">Temas novos: {t.temas.novos.join(', ')}</p>}
+            </>
+          )}
+        </section>
       )}
       {!d ? (
         <p className="muted">Carregando…</p>
