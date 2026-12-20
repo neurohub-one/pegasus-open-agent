@@ -424,3 +424,8 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .ref-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
 .ref-form input { min-width: 120px; flex: 1; }
 .pre-line { white-space: pre-line; }
+.conselho { margin-bottom: 16px; }
+.conselho textarea { width: 100%; margin: 6px 0; }
+.cons-modos { display: flex; flex-wrap: wrap; gap: 6px 14px; border: 0; padding: 0; margin: 8px 0; }
+.cons-rodada { margin-top: 12px; display: grid; gap: 8px; }
+.cons-perguntas { border: 1px solid var(--accent); border-radius: 8px; padding: 10px; }

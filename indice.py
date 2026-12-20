@@ -173,7 +173,7 @@ class NoteIndex:
     def _current_notes(self) -> list[dict]:
         vault.ensure_vault(self.vault_path)
         # Conversas importadas (Fase 5) entram na busca por significado: "isso tem a ver com aquela conversa".
-        return vault.list_notes(self.vault_path, [*vault.FOLDERS, vault.CONVERSAS_FOLDER])
+        return vault.list_notes(self.vault_path, [*vault.FOLDERS, vault.CONVERSAS_FOLDER, vault.CONSELHO_FOLDER])
 
     def sync(self, force: bool = False) -> dict:
         """Atualiza o índice com o Vault. Devolve quantas notas mudaram."""

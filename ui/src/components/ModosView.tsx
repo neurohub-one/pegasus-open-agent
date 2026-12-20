@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, type FonteResumo, type ModoConversa, type ReferenciaModo } from '../api';
+import type { NoteRef } from '../mention';
 import { BASE_LABEL, GRUPO_LABEL, ordenarReferencias } from '../modos';
+import { ConselhoView } from './ConselhoView';
 
 const VAZIA = { titulo: '', autor: '', ano: '', url: '', tipo: 'livro' as ReferenciaModo['tipo'], base: 'mista' as ReferenciaModo['base'] };
 
@@ -199,7 +201,8 @@ function Modo(p: { m: ModoConversa; fontes: FonteResumo[]; onUsar: () => void; o
 }
 
 /** Fase 6: os 8 modos de conversa, o molde de cada um e as referências oficiais que você aprova. */
-export function ModosView({ onUsar }: { onUsar: (id: string) => void }) {
+export function ModosView(p: { onUsar: (id: string) => void; nota?: string; notes: NoteRef[]; onOpenNote: (path: string) => void }) {
+  const { onUsar } = p;
   const [modos, setModos] = useState<ModoConversa[] | null>(null);
   const [fontes, setFontes] = useState<FonteResumo[]>([]);
   const [error, setError] = useState('');
@@ -222,7 +225,7 @@ export function ModosView({ onUsar }: { onUsar: (id: string) => void }) {
     <div className="doc modos">
       <div className="doc-head">
         <div className="doc-titles">
-          <h2>Modos de conversa</h2>
+          <h2>Modos e Conselho</h2>
           <span className="doc-path">Cada modo muda o ângulo de olhar, não os fatos, e nunca mexe no placar.</span>
         </div>
       </div>
@@ -232,6 +235,8 @@ export function ModosView({ onUsar }: { onUsar: (id: string) => void }) {
         As referências sugeridas pela pesquisa só passam a valer depois que você aprova. Ligue cada referência aprovada a um livro da
         Biblioteca para que as fichas dele entrem na conversa quando o modo estiver ativo.
       </p>
+      {modos && <ConselhoView modos={modos} notes={p.notes} nota={p.nota} onOpenNote={p.onOpenNote} />}
+      <h3>Os modos</h3>
       {modos?.map((m) => (
         <Modo key={m.id} m={m} fontes={fontes} onUsar={() => onUsar(m.id)} onMudou={load} />
       ))}
