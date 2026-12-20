@@ -368,7 +368,9 @@ def _chamar_paciente(cfg: dict, chamar, sistema: str, pedido: str, aviso=None) -
                                     "voltar.") from e
                 if esperado >= ESPERA_COTA_MAX:
                     raise
-                seg = max(float(seg), 5.0)
+                # Uma pausa longa (o provedor já avisou limite várias vezes) não pode prender a leitura
+                # por uma hora: espera no máximo o que resta do orçamento do trecho.
+                seg = min(max(float(seg), 5.0), max(ESPERA_COTA_MAX - esperado, 5.0))
                 esperado += seg
             elif getattr(e, "retryable", False) and instavel < len(ESPERAS_INSTAVEL):
                 seg = ESPERAS_INSTAVEL[instavel]
