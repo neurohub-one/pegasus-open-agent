@@ -335,6 +335,25 @@ class TestFerramentaNoChat(unittest.TestCase):
         self.assertEqual(meta["pesquisa"][0]["fontes"][0]["id"], "S1")
         self.assertEqual(out["usage"]["input_tokens"], 250)  # 2 rodadas do modelo + pesquisa
 
+    def test_pesquisa_vazia_e_modelo_mudo_ainda_respondem(self):
+        # O que aconteceu no PC do Lucas (20/12): 1 busca, 0 páginas, e o modelo não escreveu nada depois,
+        # e a tela mostrava "Não consegui gerar uma resposta agora".
+        self.p(brain, "pesquisa_ativa_para", lambda cfg: True)
+        vazio = hyper.Relatorio("clima em Cuiabá hoje", "rapido", "auxiliar", "busca de fatos")
+        vazio.buscas = 1
+        vazio.avisos = ["O buscador não devolveu nenhum resultado (pode ter bloqueado a busca)."]
+        self.p(hyper, "pesquisar", lambda cfg, pergunta, **kw: vazio)
+        enviados = self.fake_chat([
+            {"tool_calls": [{"id": "t1", "name": "pesquisar_web", "input": {"pergunta": "clima em Cuiabá hoje"}}]},
+            {"text": ""},
+            {"text": "Não consegui confirmar na web agora; em dezembro costuma fazer calor e chover em Cuiabá."},
+        ])
+        out = brain.handle_chat(cfg_base(obsidian_vault_path=self.vp), {"message": "pesquise o clima em Cuiabá hoje"})
+        self.assertIn("não trouxe nenhuma página", enviados[1]["messages"][-1]["content"])
+        self.assertIsNone(enviados[2]["tools"])  # a última chamada é sem ferramentas
+        self.assertIn("Resultados das ferramentas", enviados[2]["messages"][-1]["content"])
+        self.assertTrue(out["assistant_message"]["content"].startswith("Não consegui confirmar na web agora"))
+
     def test_sem_searxng_a_ferramenta_nao_aparece(self):
         self.p(brain, "pesquisa_ativa_para", lambda cfg: False)
         enviados = self.fake_chat([{"text": "Oi!"}])
