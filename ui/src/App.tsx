@@ -37,6 +37,7 @@ import { VoiceLive, type Phase } from './voicelive';
 import { ProjectView } from './components/ProjectView';
 import { SettingsView } from './components/SettingsView';
 import { SidePanel } from './components/SidePanel';
+import { PanelLeft } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { SpecView, type SpecSource } from './components/SpecView';
 import { clampSide, savedSideWidth } from './side';
@@ -521,7 +522,7 @@ export function App() {
             aria-label={sidebarOpen ? 'Recolher barra lateral' : 'Abrir barra lateral'}
             onClick={() => setSidebarOpen((o) => !o)}
           >
-            ☰
+            <PanelLeft size={18} aria-hidden />
           </button>
           <h1>
             {title}
