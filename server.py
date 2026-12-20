@@ -35,6 +35,7 @@ import importador
 import conhecimento
 import conselho
 import modos
+import oticas
 import leitura
 import groq_client
 import indice
@@ -872,6 +873,25 @@ def create_app() -> FastAPI:
             return json_response(200, {"ok": True, "rodada": await call(conselho.seguir_sem_responder, rid)})
         return json_response(200, {"ok": True, "rodada": await call(conselho.responder, rid,
                                                                     str(body.get("respostas") or ""))})
+
+    # ---- Fase 6: questionamento por óticas
+    @r.post("/api/oticas")
+    async def oticas_iniciar(request: Request):
+        body = await json_body(request)
+        sid = await call(oticas.iniciar, config.load_config(), str(body.get("nota") or "") or None,
+                         str(body.get("texto") or "") or None)
+        return json_response(200, {"ok": True, "sessao": await call(oticas.sessao, sid)})
+
+    @r.get("/api/oticas/{sid}")
+    async def oticas_ver(sid: str):
+        return json_response(200, {"ok": True, "sessao": await call(oticas.sessao, sid)})
+
+    @r.post("/api/oticas/{sid}/responder")
+    async def oticas_responder(sid: str, request: Request):
+        body = await json_body(request)
+        respostas = body.get("respostas") if isinstance(body.get("respostas"), dict) else {}
+        return json_response(200, {"ok": True, "sessao": await call(oticas.responder, sid, respostas,
+                                                                    body.get("concluir") is True)})
 
     # ---- Fase 5: biblioteca de conhecimento (acervo curado)
     @r.get("/api/conhecimento")

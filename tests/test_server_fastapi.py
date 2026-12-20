@@ -74,7 +74,8 @@ NEW_ROUTES = {("POST", "/api/chat/stream"), ("POST", "/api/config/test-provider"
               ("POST", "/api/modos/{mid}/referencias/pesquisar"), ("PATCH", "/api/modos/{mid}/referencias/{rid}"),
               ("DELETE", "/api/modos/{mid}/referencias/{rid}"),
               ("GET", "/api/conselho/estimativa"), ("POST", "/api/conselho"), ("GET", "/api/conselho/{rid}"),
-              ("POST", "/api/conselho/{rid}/responder")}
+              ("POST", "/api/conselho/{rid}/responder"),
+              ("POST", "/api/oticas"), ("GET", "/api/oticas/{sid}"), ("POST", "/api/oticas/{sid}/responder")}
 
 
 class TestFastApiServer(unittest.TestCase):

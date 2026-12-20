@@ -429,3 +429,4 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .cons-modos { display: flex; flex-wrap: wrap; gap: 6px 14px; border: 0; padding: 0; margin: 8px 0; }
 .cons-rodada { margin-top: 12px; display: grid; gap: 8px; }
 .cons-perguntas { border: 1px solid var(--accent); border-radius: 8px; padding: 10px; }
+.otica h4 { margin: 8px 0 4px; }

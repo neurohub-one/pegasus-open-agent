@@ -3,6 +3,7 @@ import { api, type FonteResumo, type ModoConversa, type ReferenciaModo } from '.
 import type { NoteRef } from '../mention';
 import { BASE_LABEL, GRUPO_LABEL, ordenarReferencias } from '../modos';
 import { ConselhoView } from './ConselhoView';
+import { OticasView } from './OticasView';
 
 const VAZIA = { titulo: '', autor: '', ano: '', url: '', tipo: 'livro' as ReferenciaModo['tipo'], base: 'mista' as ReferenciaModo['base'] };
 
@@ -236,6 +237,7 @@ export function ModosView(p: { onUsar: (id: string) => void; nota?: string; note
         Biblioteca para que as fichas dele entrem na conversa quando o modo estiver ativo.
       </p>
       {modos && <ConselhoView modos={modos} notes={p.notes} nota={p.nota} onOpenNote={p.onOpenNote} />}
+      {modos && <OticasView notes={p.notes} nota={p.nota} onOpenNote={p.onOpenNote} />}
       <h3>Os modos</h3>
       {modos?.map((m) => (
         <Modo key={m.id} m={m} fontes={fontes} onUsar={() => onUsar(m.id)} onMudou={load} />
