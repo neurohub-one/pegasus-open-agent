@@ -122,6 +122,16 @@ def _connect() -> sqlite3.Connection:
         mensagens INTEGER NOT NULL DEFAULT 0,
         termometro TEXT NOT NULL DEFAULT '{}')""")
     conn.execute("CREATE TABLE IF NOT EXISTS espelhos (chat_id TEXT NOT NULL, em INTEGER NOT NULL)")
+    # Parte 4 (evolucao.py): sugestões, preferências de formato aprovadas e lembretes.
+    conn.execute("""CREATE TABLE IF NOT EXISTS sugestoes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT NOT NULL, tipo TEXT NOT NULL, texto TEXT NOT NULL,
+        situacao TEXT NOT NULL DEFAULT 'pendente', criada_em INTEGER NOT NULL, decidida_em INTEGER)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS preferencias (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT NOT NULL UNIQUE, instrucao TEXT NOT NULL,
+        criada_em INTEGER NOT NULL)""")
+    conn.execute("""CREATE TABLE IF NOT EXISTS lembretes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, chave TEXT NOT NULL UNIQUE, texto TEXT NOT NULL,
+        proximo_em INTEGER NOT NULL, criado_em INTEGER NOT NULL)""")
     return conn
 
 

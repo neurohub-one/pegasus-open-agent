@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, type Diario, type Energia } from '../api';
+import { api, type Diario, type Energia, type Evolucao } from '../api';
 import { barras, ENERGIA_ROTULO, leituraFrente, passos, quando, valorFrente } from '../espelho';
 import { Md } from './Md';
 
@@ -13,8 +13,10 @@ export function EspelhoView({ onConfiguracoes }: { onConfiguracoes: () => void }
   const [confirmar, setConfirmar] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const [ev, setEv] = useState<Evolucao | null>(null);
   const load = () => {
     api.diario(dias).then(setD).catch((e: Error) => setErro(e.message));
+    api.evolucao().then(setEv).catch((e: Error) => setErro(e.message));
   };
   useEffect(load, [dias]);
 
@@ -99,6 +101,44 @@ export function EspelhoView({ onConfiguracoes }: { onConfiguracoes: () => void }
               {t.temas.novos.length > 0 && <p className="muted small">Temas novos: {t.temas.novos.join(', ')}</p>}
             </>
           )}
+        </section>
+      )}
+      {ev && (ev.sugestoes.length > 0 || ev.preferencias.length > 0 || ev.lembretes.length > 0) && (
+        <section className="card espelho-evolucao">
+          <h3>Evolução</h3>
+          {ev.sugestoes.map((s) => (
+            <div key={s.id} className="espelho-sugestao">
+              <span>{s.texto}</span>
+              <span className="doc-actions">
+                <button type="button" className="btn small" disabled={busy} onClick={() => void acao(() => api.decidirSugestao(s.id, true))}>
+                  Sim
+                </button>
+                <button type="button" className="btn small ghost" disabled={busy} onClick={() => void acao(() => api.decidirSugestao(s.id, false))}>
+                  Agora não
+                </button>
+              </span>
+            </div>
+          ))}
+          {ev.preferencias.length > 0 && <p className="muted small">Padrões que você aprovou (entram no pedido à IA, nunca no placar):</p>}
+          {ev.preferencias.map((p) => (
+            <div key={p.id} className="espelho-sugestao">
+              <span>{p.instrucao}</span>
+              <button type="button" className="btn small ghost" disabled={busy} onClick={() => void acao(() => api.removerPreferencia(p.id))}>
+                Remover
+              </button>
+            </div>
+          ))}
+          {ev.lembretes.length > 0 && <p className="muted small">Lembretes semanais:</p>}
+          {ev.lembretes.map((l) => (
+            <div key={l.id} className="espelho-sugestao">
+              <span>
+                {l.texto} <span className="muted small">(próximo em {new Date(l.proximo_em).toLocaleDateString('pt-BR')})</span>
+              </span>
+              <button type="button" className="btn small ghost" disabled={busy} onClick={() => void acao(() => api.removerLembrete(l.id))}>
+                Remover
+              </button>
+            </div>
+          ))}
         </section>
       )}
       {!d ? (
