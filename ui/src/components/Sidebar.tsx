@@ -20,6 +20,9 @@ interface Props {
   onPin: (id: string, pinned: boolean) => void;
   onRename: (id: string, title: string) => void;
   onDelete: (id: string) => void;
+  onGuardar: (id: string, ideiasNaInbox: boolean) => void;
+  onLixeira: () => void;
+  lixeiraActive: boolean;
   onMove: (id: string, projectId: string | null) => void;
   onNew: () => void;
   ocAvailable: boolean;
@@ -47,6 +50,7 @@ export function Sidebar(p: Props) {
   const [menu, setMenu] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
+  const [ideiasNaInbox, setIdeiasNaInbox] = useState(false);
   const closeMenu = () => {
     setMenu(null);
     setConfirmDel(null);
@@ -131,12 +135,31 @@ export function Sidebar(p: Props) {
                 </select>
               )}
               {confirmDel === c.id ? (
-                <button type="button" className="mini-btn danger" onClick={() => { p.onDelete(c.id); closeMenu(); }}>
-                  Confirmar exclusão
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    title="Grava resumo, ideias, decisões e a conversa numa nota em 07-Conversas/pegasus e manda para a lixeira"
+                    onClick={() => { p.onGuardar(c.id, ideiasNaInbox); closeMenu(); }}
+                  >
+                    Guardar no Vault e apagar
+                  </button>
+                  <label className="mini-check">
+                    <input type="checkbox" checked={ideiasNaInbox} onChange={(e) => setIdeiasNaInbox(e.target.checked)} />
+                    ideias para a Inbox
+                  </label>
+                  <button
+                    type="button"
+                    className="mini-btn danger"
+                    title="Vai para a lixeira e volta em até 30 dias"
+                    onClick={() => { p.onDelete(c.id); closeMenu(); }}
+                  >
+                    Só apagar
+                  </button>
+                </>
               ) : (
                 <button type="button" className="mini-btn" onClick={() => setConfirmDel(c.id)}>
-                  Excluir
+                  Apagar
                 </button>
               )}
             </div>
@@ -261,6 +284,14 @@ export function Sidebar(p: Props) {
               title="Mudar o código do próprio Pegasus numa cópia, testar e aplicar"
             >
               <span>⟳ Autoedição</span>
+            </button>
+            <button
+              type="button"
+              className={'chat-item panel-link' + (p.lixeiraActive ? ' active' : '')}
+              onClick={p.onLixeira}
+              title="Conversas apagadas: voltam em até 30 dias"
+            >
+              <span>⌫ Lixeira</span>
             </button>
             {ocProjects.length > 0 ? list(ocProjects) : <p className="sb-empty">Nenhum projeto ainda.</p>}
           </section>

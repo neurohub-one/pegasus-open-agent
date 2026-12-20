@@ -10,6 +10,7 @@ import {
   type OrigemLeitura,
   type PreviaLeitura,
   type Rascunho,
+  type SugestaoBusca,
   type TarefaLeitura,
 } from '../api';
 import {
@@ -455,7 +456,46 @@ function SituacaoForm({ slug, onFeito }: { slug: string; onFeito: (msg: string) 
 }
 
 /** Fase 5: biblioteca curada (adicionar, revisar e aprovar fontes; conceitos em duas camadas; regras do acervo). */
-export function BibliotecaView({ onOpenNote }: { onOpenNote?: (path: string) => void }) {
+/** Lacunas → o que buscar, do tema mais citado no Vault para o menos. A busca roda no chat (Hyper Research). */
+function SugestoesBusca({ onPesquisar }: { onPesquisar?: (texto: string) => void }) {
+  const [sug, setSug] = useState<SugestaoBusca[] | null>(null);
+  const [erro, setErro] = useState('');
+  const [busy, setBusy] = useState(false);
+  const carregar = () => {
+    setBusy(true);
+    api.sugestoesAcervo().then((x) => { setSug(x); setErro(''); }).catch((e: Error) => setErro(e.message)).finally(() => setBusy(false));
+  };
+  return (
+    <div className="small">
+      {sug === null ? (
+        <button type="button" className="btn small ghost" disabled={busy} onClick={carregar}>
+          {busy ? 'Procurando…' : 'Sugerir o que buscar'}
+        </button>
+      ) : sug.length === 0 ? (
+        <p className="muted small">Nenhuma lacuna de fonte agora.</p>
+      ) : (
+        <ul className="bib-sugestoes">
+          {sug.map((x) => (
+            <li key={x.conceito}>
+              <span>
+                <strong>{x.o_que_buscar}</strong>
+                {x.mencoes > 0 && <span className="muted"> · citado em {x.mencoes} nota(s) suas</span>}
+              </span>
+              {onPesquisar && (
+                <button type="button" className="btn small" onClick={() => onPesquisar(x.pesquisa)}>
+                  Pesquisar no chat
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {erro && <p className="err-text small">{erro}</p>}
+    </div>
+  );
+}
+
+export function BibliotecaView({ onOpenNote, onPesquisar }: { onOpenNote?: (path: string) => void; onPesquisar?: (texto: string) => void }) {
   const [acervo, setAcervo] = useState<Acervo | null>(null);
   const [uso, setUso] = useState<{ usadas: { ficha: string; vezes: number }[]; nunca_usadas: string[] } | null>(null);
   const [revisando, setRevisando] = useState<{ id: string; avisos: string[] } | null>(null);
@@ -574,6 +614,7 @@ export function BibliotecaView({ onOpenNote }: { onOpenNote?: (path: string) => 
                 {lac.sem_fonte.length > 0 && <li>Sem nenhuma fonte de autor: {lac.sem_fonte.join(', ')}</li>}
                 {lac.so_opiniao.length > 0 && <li>Só com fontes de opinião (vale buscar pesquisa): {lac.so_opiniao.join(', ')}</li>}
               </ul>
+              {(lac.sem_fonte.length > 0 || lac.so_opiniao.length > 0) && <SugestoesBusca onPesquisar={onPesquisar} />}
             </div>
           )}
         </section>

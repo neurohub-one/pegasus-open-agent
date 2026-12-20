@@ -105,6 +105,7 @@ CHAT_MIGRATIONS = (
     ("opencode_agent", "TEXT"),
     ("opencode_run_id", "TEXT"),
     ("project_id", "TEXT"),  # Fase 3: projetos de verdade (projetos.py)
+    ("deleted_at", "INTEGER"),  # lixeira: conversa apagada, guardada por LIXEIRA_DIAS antes de sumir de vez
 )
 RUN_MIGRATIONS = (
     ("summary_path", "TEXT"),
@@ -121,6 +122,7 @@ MESSAGE_MIGRATIONS = (
     ("meta_json", "TEXT"),  # Fase 1: provedor, raciocínio, fontes citadas, uso de tokens
 )
 CHAT_KINDS = ("chat", "opencode")
+LIXEIRA_DIAS = 30
 CHAT_UPDATABLE = ("title", "kind", "pinned", "opencode_session_id", "opencode_agent", "opencode_run_id", "project_id")
 
 
@@ -142,6 +144,7 @@ def init() -> None:
             conn.commit()
         finally:
             conn.close()
+    limpar_lixeira()
 
 
 def _chat_dict(row) -> dict:
@@ -160,6 +163,7 @@ def _chat_dict(row) -> dict:
         "opencode_agent": col("opencode_agent"),
         "opencode_run_id": col("opencode_run_id"),
         "project_id": col("project_id"),
+        **({"deleted_at": col("deleted_at")} if col("deleted_at") else {}),
         **({"oc_status": col("oc_status")} if "oc_status" in keys else {}),
     }
 
@@ -171,7 +175,7 @@ def list_chats(limit: int = 50) -> list:
             rows = conn.execute(
                 "SELECT c.*, (SELECT r.status FROM opencode_runs r WHERE r.chat_id = c.id "
                 "ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1) AS oc_status "
-                "FROM chats c ORDER BY COALESCE(c.pinned, 0) DESC, c.updated_at DESC LIMIT ?", (int(limit),)
+                "FROM chats c WHERE c.deleted_at IS NULL ORDER BY COALESCE(c.pinned, 0) DESC, c.updated_at DESC LIMIT ?", (int(limit),)
             ).fetchall()
             return [_chat_dict(r) for r in rows]
         finally:
@@ -199,11 +203,13 @@ def create_chat(title: str = "Nova conversa", kind: str = "chat", **fields) -> d
     return get_chat(chat_id)
 
 
-def get_chat(chat_id: str):
+def get_chat(chat_id: str, incluir_lixeira: bool = False):
+    """Conversa pelo id. Conversa na lixeira só volta com `incluir_lixeira=True`."""
+    sql = "SELECT * FROM chats WHERE id = ?" + ("" if incluir_lixeira else " AND deleted_at IS NULL")
     with _lock:
         conn = _connect()
         try:
-            row = conn.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
+            row = conn.execute(sql, (chat_id,)).fetchone()
             return _chat_dict(row) if row else None
         finally:
             conn.close()
@@ -241,6 +247,7 @@ def rename_chat(chat_id: str, title: str) -> None:
 
 
 def delete_chat(chat_id: str) -> bool:
+    """Apaga de vez a conversa e as mensagens (sem volta). A tela usa a lixeira antes disto."""
     with _lock:
         conn = _connect()
         try:
@@ -250,6 +257,62 @@ def delete_chat(chat_id: str) -> bool:
             return cur.rowcount > 0
         finally:
             conn.close()
+
+
+# ---------------------------------------------------------------- lixeira (30 dias)
+
+def mover_para_lixeira(chat_id: str, agora_ms: int | None = None) -> bool:
+    """Tira a conversa da lista sem apagar nada. Volta com `restaurar` até LIXEIRA_DIAS depois."""
+    with _lock:
+        conn = _connect()
+        try:
+            cur = conn.execute("UPDATE chats SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
+                               (agora_ms or now_ms(), chat_id))
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+
+def restaurar(chat_id: str) -> bool:
+    with _lock:
+        conn = _connect()
+        try:
+            cur = conn.execute("UPDATE chats SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL",
+                               (chat_id,))
+            conn.commit()
+            return cur.rowcount > 0
+        finally:
+            conn.close()
+
+
+def listar_lixeira(limit: int = 200) -> list:
+    """Conversas na lixeira, da apagada mais recente para a mais antiga, com o dia em que somem de vez."""
+    with _lock:
+        conn = _connect()
+        try:
+            rows = conn.execute(
+                "SELECT c.*, (SELECT COUNT(*) FROM messages m WHERE m.chat_id = c.id) AS n_msgs FROM chats c "
+                "WHERE c.deleted_at IS NOT NULL ORDER BY c.deleted_at DESC LIMIT ?", (int(limit),)
+            ).fetchall()
+        finally:
+            conn.close()
+    dia = 24 * 3600 * 1000
+    return [{**_chat_dict(r), "mensagens": r["n_msgs"], "apaga_em": r["deleted_at"] + LIXEIRA_DIAS * dia}
+            for r in rows]
+
+
+def limpar_lixeira(agora_ms: int | None = None, dias: int = LIXEIRA_DIAS) -> int:
+    """Apaga de vez o que está na lixeira há mais de `dias`. Devolve quantas conversas sumiram."""
+    limite = (agora_ms or now_ms()) - dias * 24 * 3600 * 1000
+    with _lock:
+        conn = _connect()
+        try:
+            ids = [r["id"] for r in conn.execute(
+                "SELECT id FROM chats WHERE deleted_at IS NOT NULL AND deleted_at < ?", (limite,)).fetchall()]
+        finally:
+            conn.close()
+    return sum(1 for i in ids if delete_chat(i))
 
 
 def _msg_dict(row) -> dict:

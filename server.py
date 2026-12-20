@@ -439,8 +439,44 @@ def create_app() -> FastAPI:
 
     @r.delete("/api/chats/{chat_id}")
     async def delete_chat(chat_id: str):
-        if not await call(chat_store.delete_chat, _chat_id(chat_id)):
-            raise HttpError(404, "Conversa não encontrada.")
+        """Manda para a lixeira (volta em até 30 dias) e recusa os pedidos de aprovação pendentes."""
+        try:
+            r_ = await call(importador.apagar_conversa, _chat_id(chat_id))
+        except FileNotFoundError as e:
+            raise HttpError(404, str(e)) from e
+        return json_response(200, {"ok": True, **r_})
+
+    @r.post("/api/chats/{chat_id}/guardar")
+    async def guardar_chat(chat_id: str, request: Request):
+        """Guarda a conversa no Vault (resumo, ideias, decisões, notas ligadas) e manda para a lixeira."""
+        body = await json_body(request)
+        try:
+            r_ = await call(importador.guardar_conversa, config.load_config(), _chat_id(chat_id),
+                            resumir_com_ia=bool(body.get("resumir", True)),
+                            ideias_na_inbox=bool(body.get("ideias_na_inbox", False)))
+        except FileNotFoundError as e:
+            raise HttpError(404, str(e)) from e
+        return json_response(200, {"ok": True, **r_})
+
+    @r.get("/api/lixeira")
+    async def lixeira():
+        await call(chat_store.limpar_lixeira)
+        return json_response(200, {"ok": True, "chats": await call(chat_store.listar_lixeira),
+                                   "dias": chat_store.LIXEIRA_DIAS})
+
+    @r.post("/api/lixeira/{chat_id}/restaurar")
+    async def lixeira_restaurar(chat_id: str):
+        if not await call(chat_store.restaurar, _chat_id(chat_id)):
+            raise HttpError(404, "Conversa não está na lixeira.")
+        return json_response(200, {"ok": True, "chat": await call(chat_store.get_chat, _chat_id(chat_id))})
+
+    @r.delete("/api/lixeira/{chat_id}")
+    async def lixeira_apagar(chat_id: str):
+        """Apaga de vez, sem volta. Só vale para conversa que já está na lixeira."""
+        chat_id = _chat_id(chat_id)
+        if not await call(chat_store.get_chat, chat_id, True) or await call(chat_store.get_chat, chat_id):
+            raise HttpError(404, "Conversa não está na lixeira.")
+        await call(chat_store.delete_chat, chat_id)
         return json_response(200, {"ok": True})
 
     @r.patch("/api/chats/{chat_id}")
@@ -788,6 +824,11 @@ def create_app() -> FastAPI:
         await call(conhecimento.definir_padrao, config.load_config(), str(body.get("nome") or ""),
                    str(body.get("definicao") or ""))
         return json_response(200, {"ok": True})
+
+    @r.get("/api/conhecimento/sugestoes")
+    async def conhecimento_sugestoes():
+        return json_response(200, {"ok": True, "sugestoes": await call(conhecimento.sugestoes_de_busca,
+                                                                       config.load_config())})
 
     @r.get("/api/conhecimento/grafo")
     async def conhecimento_grafo():

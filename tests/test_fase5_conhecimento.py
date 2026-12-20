@@ -144,6 +144,21 @@ class TestAcervo(Base):
         # Reflexão própria não conta como fonte de autor para tapar lacuna.
         self.assertIn("rotina-matinal", ac.lacunas(self.cfg)["sem_fonte"])
 
+    def test_sugestoes_de_busca_para_as_lacunas(self):
+        self.assertEqual(ac.sugestoes_de_busca(self.cfg), [])
+        self.aprovar(opiniao())
+        self.aprovar({"titulo": "Minhas manhãs", "tipo": "reflexao-propria",
+                      "capitulos": [{"numero": 1, "titulo": "O que vi", "descricao": "Manhã boa.",
+                                     "conceitos": ["rotina-matinal"]}]})
+        vault.create_note(self.vp, "01-Inbox", "Manhãs", "Quero uma rotina matinal mais leve.")
+        sug = ac.sugestoes_de_busca(self.cfg)
+        self.assertEqual([x["conceito"] for x in sug], ["rotina-matinal", "habito"])  # o mais citado primeiro
+        self.assertEqual(sug[0]["motivo"], "sem_fonte")
+        self.assertEqual(sug[0]["mencoes"], 1)
+        self.assertEqual(sug[1]["motivo"], "so_opiniao")
+        self.assertIn("estudos revisados", sug[1]["pesquisa"])
+        self.assertIn("rotina matinal", sug[0]["o_que_buscar"])
+
     def test_retirar_mostra_impacto_e_sai_das_respostas(self):
         s1 = self.aprovar(livro())
         s2 = self.aprovar(opiniao())

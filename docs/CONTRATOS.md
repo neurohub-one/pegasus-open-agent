@@ -157,8 +157,24 @@ Retorna metadados e todas as mensagens da conversa.
 ```
 
 #### `DELETE /api/chats/<chat_id>`
-Remove conversa e suas mensagens do `pegasus.db` (NÃO apaga notas do Obsidian Vault).
-- **Response (`200`):** `{ "ok": true }`
+Manda a conversa para a **lixeira**: ela sai da lista, mas as mensagens ficam no `pegasus.db` por 30 dias
+(`chat_store.LIXEIRA_DIAS`) e depois somem de vez. Os pedidos de aprovação ainda pendentes da conversa são
+recusados. Não apaga notas do Obsidian Vault.
+- **Response (`200`):** `{ "ok": true, "pedidos_recusados": 0 }`
+
+#### `POST /api/chats/<chat_id>/guardar`
+"Guardar e apagar": grava a conversa numa nota em `07-Conversas/pegasus/` (tipo `conversa-guardada`, com
+resumo, temas, ideias e decisões do modelo forte, a lista das notas que a conversa criou ou mudou e a conversa
+inteira) e manda para a lixeira. Guardar de novo regrava a mesma nota. Sem modelo forte, grava sem resumo e
+avisa. Corpo: `{ "resumir"?: bool (padrão true), "ideias_na_inbox"?: bool (padrão false) }`.
+- **Response (`200`):** `{ "ok": true, "nota": "07-Conversas/pegasus/...md", "resumo": bool, "ideias_na_inbox": 0,
+  "pedidos_recusados": 0, "notas_ligadas": [...], "avisos": [...] }`
+
+#### Lixeira
+- `GET /api/lixeira` → `{ ok, dias, chats: [{ ...conversa, deleted_at, apaga_em, mensagens }] }` (limpa antes o
+  que passou dos 30 dias).
+- `POST /api/lixeira/<chat_id>/restaurar` → `{ ok, chat }`.
+- `DELETE /api/lixeira/<chat_id>` → apaga de vez, sem volta (só conversa que já está na lixeira).
 
 #### `POST /api/chat/stream` (Fase 1)
 Mesmo corpo do `POST /api/chat`, mais `"raciocinio": "curto" | "longo"` (opcional; padrão: curto no modo Rápido,
