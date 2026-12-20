@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { VozConfig } from './VozConfig';
+import { PendentesConfig } from './PendentesConfig';
 import { api, configDiff, cotaTexto, type ConfigUpdate, type Custos, type ProviderName, type PublicConfig } from '../api';
 
 const PROVIDERS: { id: ProviderName; label: string; field: 'anthropic_api_key' | 'gemini_api_key' | 'groq_api_key' }[] = [
@@ -243,6 +244,8 @@ export function SettingsView() {
         </div>
         {cfg.maos === 'desligado' && <p className="err-text">Desligado no .env (MAOS=desligado).</p>}
       </section>
+
+      <PendentesConfig />
 
       <section className="card">
         <h3>Dados</h3>

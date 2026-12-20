@@ -221,6 +221,36 @@ export interface Health {
 
 export const PROVIDER_NAMES: Record<string, string> = { claude: 'Claude', gemini: 'Gemini', groq: 'Groq' };
 
+export interface PendentesItem {
+  arquivo: string;
+  em: string;
+  ok: boolean;
+  tipo?: string;
+  nota?: string;
+  erro?: string;
+  movido_para?: string;
+}
+
+export interface PendentesStatus {
+  ativo: boolean;
+  pasta: string;
+  pasta_existe: boolean;
+  na_fila: number;
+  transcreve_audio: boolean;
+  ultima_rodada: string | null;
+  recentes: PendentesItem[];
+  intervalo_min: number;
+}
+
+export interface PendentesRodada {
+  ok: boolean;
+  ativo: boolean;
+  ocupado?: boolean;
+  processados: { arquivo: string; tipo: string; nota: string; movido_para: string }[];
+  esperando: { arquivo: string; motivo: string }[];
+  erros: { arquivo: string; tipo: string | null; erro: string; tentativas: number; movido_para?: string }[];
+}
+
 export interface PublicConfig {
   groq_key_configured: boolean;
   groq_key_masked: string;
@@ -855,6 +885,9 @@ export const api = {
   removerPreferencia: (id: number) => request<{ ok: boolean }>('DELETE', `/api/evolucao/preferencias/${encodeURIComponent(String(id))}`),
   lembreteFeito: (id: number) => request<{ ok: boolean }>('POST', `/api/evolucao/lembretes/${encodeURIComponent(String(id))}/feito`, {}),
   removerLembrete: (id: number) => request<{ ok: boolean }>('DELETE', `/api/evolucao/lembretes/${encodeURIComponent(String(id))}`),
+  pendentes: () => request<PendentesStatus>('GET', '/api/pendentes'),
+  salvarPendentes: (pasta: string) => request<PublicConfig>('POST', '/api/config', { pendentes_pasta: pasta }),
+  processarPendentes: () => request<PendentesRodada & { status: PendentesStatus }>('POST', '/api/pendentes/processar', {}),
   gerarRetrato: () => request<{ retrato: Retrato }>('POST', '/api/perfil/retrato', {}).then((d) => d.retrato),
   restaurarChat: (id: string) =>
     request<{ chat: Chat }>('POST', `/api/lixeira/${encodeURIComponent(id)}/restaurar`, {}).then((d) => d.chat),
