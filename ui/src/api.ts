@@ -920,8 +920,24 @@ async function enviarArquivo<T>(path: string, file: File): Promise<T> {
 const q = (path: string) => `path=${encodeURIComponent(path)}`;
 
 // ---- Fase 8: voz natural local (Kokoro)
+export interface MinhaVozAmostra {
+  nome: string;
+  ok: boolean;
+  segundos: number;
+  problemas: string[];
+}
+
+export interface MinhaVozStatus {
+  amostras: MinhaVozAmostra[];
+  prontidao: { nivel: 'falta' | 'pouco' | 'bom' | 'otimo'; texto: string; segundos_bons: number; gravacoes_boas: number; gravacoes: number };
+  servidor: { rodando: boolean; dispositivo: string; carregado: boolean };
+  comando: string;
+  ffmpeg: boolean;
+  pasta: string;
+}
+
 export interface VozStatus {
-  motor: 'kokoro' | 'navegador';
+  motor: 'kokoro' | 'navegador' | 'propria';
   configurado: string;
   instalado: boolean;
   modelo_baixado: boolean;
@@ -957,6 +973,18 @@ export const api = {
   voz: () => request<VozStatus>('GET', '/api/voz'),
   salvarVoz: (campos: { voz_motor?: string; voz_kokoro?: string; voz_velocidade?: string }) =>
     request<PublicConfig>('POST', '/api/config', campos),
+  minhaVoz: () => request<MinhaVozStatus>('GET', '/api/voz/minha'),
+  apagarMinhaVoz: (nome: string) => request<{ ok: boolean }>('DELETE', `/api/voz/minha/${encodeURIComponent(nome)}`),
+  enviarMinhaVoz: async (f: File) => {
+    const res = await fetch('/api/voz/minha', {
+      method: 'POST',
+      headers: { 'Content-Type': f.type || 'application/octet-stream', 'X-Filename': encodeURIComponent(f.name) },
+      body: f,
+    });
+    const d = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
+    if (!res.ok) throw new ApiError(d?.error || `Erro HTTP ${res.status}`, res.status, d?.code);
+    return d;
+  },
   baixarVoz: () => request<{ download: VozStatus['download'] }>('POST', '/api/voz/baixar', {}),
   lixeira: () => request<{ chats: ChatNaLixeira[]; dias: number }>('GET', '/api/lixeira'),
   diario: (dias = 30) => request<Diario>('GET', `/api/perfil?dias=${encodeURIComponent(String(dias))}`),

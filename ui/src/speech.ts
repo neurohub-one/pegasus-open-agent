@@ -75,7 +75,7 @@ export function esquecerVozLocal(): void {
 async function vozLocalPronta(): Promise<boolean> {
   if (vozLocal === null) {
     try {
-      vozLocal = (await api.voz()).motor === 'kokoro';
+      vozLocal = (await api.voz()).motor !== 'navegador';
     } catch {
       vozLocal = false;
     }

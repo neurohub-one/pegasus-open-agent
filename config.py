@@ -110,6 +110,8 @@ DEFAULTS = {
     "voz_motor": "auto",
     "voz_kokoro": "pf_dora",
     "voz_velocidade": "1.0",
+    # Voz própria (voz_propria.py, docs/VOZ.md): servidor do XTTS v2 neste PC. VOZ_MOTOR=propria para usar.
+    "voz_propria_url": "http://127.0.0.1:8020",
     # Fase 8: pasta de pendentes (pendentes.py). Vazio = desligado. O celular salva ideias e áudios ali.
     "pendentes_pasta": "",
     # Fase 8: Pegasus no celular pelo `tailscale serve` (celular.py, docs/CELULAR.md). Desligado por padrão.
@@ -124,7 +126,7 @@ DEFAULTS = {
     "midia_fluxo_video": "",
 }
 KEYS = list(DEFAULTS.keys())
-VOZ_MOTORES = ("auto", "kokoro", "navegador")
+VOZ_MOTORES = ("auto", "kokoro", "navegador", "propria")
 VOZES_KOKORO = ("pf_dora", "pm_alex", "pm_santa")
 
 _lock = threading.RLock()
@@ -413,6 +415,11 @@ def save_config(updates: dict) -> dict:
                 if num < 0 or num > 1_000_000_000:
                     raise ValueError("Limite de cota fora do intervalo.")
                 value = str(num)
+            elif key == "voz_propria_url":
+                import voz_propria
+                merged[key] = voz_propria.validar_url(value) or DEFAULTS[key]
+                changed = True
+                continue
             elif key == "voz_motor":
                 value = str(value).strip()
                 if value not in VOZ_MOTORES:

@@ -36,7 +36,8 @@ EXPECTED_ROUTES = {
 
 
 # Rotas novas da Fase 1.
-NEW_ROUTES = {("GET", "/api/diagnostico"),
+NEW_ROUTES = {("GET", "/api/voz/minha"), ("POST", "/api/voz/minha"), ("DELETE", "/api/voz/minha/{nome}"),
+              ("GET", "/api/diagnostico"),
               ("GET", "/api/pesquisa"),
               ("POST", "/api/maos/pastas"), ("DELETE", "/api/maos/pastas/{nome}"),
               ("GET", "/api/pendentes"), ("POST", "/api/pendentes/processar"),
