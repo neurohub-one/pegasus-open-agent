@@ -169,12 +169,15 @@ def publico(d: dict) -> dict:
     if t and t.get("rodando"):
         item["testes_rodando"] = True
     item["testes_validos"] = False
+    item["diff_visto"] = False
     item["arquivos"] = []
     if d.get("status") == "ativa" and _pasta(d).is_dir():
         try:
             item["arquivos"] = _arquivos_mudados(d)
             ult = d.get("testes") or {}
-            item["testes_validos"] = bool(ult.get("passou")) and ult.get("estado") == _estado(d)
+            estado = _estado(d)
+            item["testes_validos"] = bool(ult.get("passou")) and ult.get("estado") == estado
+            item["diff_visto"] = d.get("visto") == estado
         except AutoedicaoErro as e:
             item["erro"] = e.message
     return item
@@ -212,14 +215,52 @@ def _tem_raiz_limpa(raiz: Path) -> None:
         raise AutoedicaoErro("A versão em uso está num commit solto (sem branch). Entre numa branch antes de aplicar.", 409)
 
 
+# O que merece um olhar antes de rodar os testes: eles executam o código da cópia com as permissões da pessoa.
+_ARQUIVOS_DE_RISCO = (
+    (re.compile(r"^(tests/|conftest\.py$|.*/conftest\.py$)"), "mexe nos testes (eles rodam quando você clica em Rodar testes)"),
+    (re.compile(r"^\.githooks/|^\.github/"), "mexe nos ganchos do Git ou no CI"),
+    (re.compile(r"^scripts/"), "mexe em scripts do Pegasus"),
+    (re.compile(r"(^|/)(pyproject\.toml|uv\.lock|package(-lock)?\.json)$"), "mexe nas dependências"),
+)
+_LINHAS_DE_RISCO = (
+    (re.compile(r"\bsubprocess\b|\bos\.(system|popen|exec\w*|spawn\w*)\b|\bPopen\b"), "roda programas"),
+    (re.compile(r"\b(eval|exec|__import__|compile)\s*\("), "executa código montado na hora"),
+    (re.compile(r"\b(urllib|requests|httpx|socket|http\.client|aiohttp)\b"), "acessa a rede"),
+    (re.compile(r"\b(shutil\.rmtree|os\.remove|os\.unlink|rmdir)\b|\.unlink\("), "apaga arquivos"),
+    (re.compile(r"\bb(ase)?64\b|\bcodecs\.decode\b|\bmarshal\b|\bpickle\.loads?\b"), "decodifica dados escondidos"),
+    (re.compile(r"\.env\b|API_KEY|_TOKEN\b|\bLOCALAPPDATA\b|\.ssh\b"), "mexe com chaves ou pastas pessoais"),
+)
+
+
+def alertas(texto_diff: str) -> list[str]:
+    """Pontos do diff que pedem atenção antes de rodar os testes (nunca bloqueia; só avisa)."""
+    out: list[str] = []
+    atual = ""
+    for linha in str(texto_diff or "").splitlines():
+        if linha.startswith("+++ b/"):
+            atual = linha[6:]
+            for rx, motivo in _ARQUIVOS_DE_RISCO:
+                if rx.search(atual) and f"{atual}: {motivo}" not in out:
+                    out.append(f"{atual}: {motivo}")
+            continue
+        if not linha.startswith("+") or linha.startswith("+++"):
+            continue
+        for rx, motivo in _LINHAS_DE_RISCO:
+            if rx.search(linha) and f"{atual}: {motivo}" not in out:
+                out.append(f"{atual}: {motivo}")
+    return out[:30]
+
+
 def diff(aid: str) -> dict:
+    """Mostra o diff e marca que a pessoa viu ESTE estado da cópia: os testes só rodam depois disso."""
     d = obter(aid)
     if d.get("status") != "ativa":
         raise AutoedicaoErro("Esta cópia de trabalho já foi encerrada.", 409)
     p = _pasta(d)
     _git(p, "add", "-A")
     texto = _git(p, "diff", "--cached", "HEAD", timeout=60)
-    return {"ok": True, "diff": texto[:MAX_DIFF], "cortado": len(texto) > MAX_DIFF}
+    _atualizar(aid, visto=_estado(d))
+    return {"ok": True, "diff": texto[:MAX_DIFF], "cortado": len(texto) > MAX_DIFF, "alertas": alertas(texto)}
 
 
 def _ambiente_testes(tmp: Path) -> dict:
@@ -270,6 +311,9 @@ def rodar_testes(aid: str, sincrono: bool = False) -> dict:
     d = obter(aid)
     if d.get("status") != "ativa" or not _pasta(d).is_dir():
         raise AutoedicaoErro("Esta cópia de trabalho já foi encerrada.", 409)
+    if d.get("visto") != _estado(d):  # os testes rodam o código da cópia: a pessoa vê o que mudou antes
+        raise AutoedicaoErro("Veja as mudanças (botão Ver mudanças) antes de rodar os testes: eles executam o "
+                             "código da cópia neste PC.", 409)
     with _lock:
         if _testes.get(aid, {}).get("rodando"):
             raise AutoedicaoErro("Os testes já estão rodando.", 409)
@@ -313,6 +357,24 @@ def agendar_reinicio(atraso: float = 1.0) -> None:
     threading.Thread(target=_go, name="autoedicao-reinicio", daemon=True).start()
 
 
+def _checar_segredos(p: Path) -> None:
+    """Roda scripts/check_secrets.py da versão em uso (não o da cópia) sobre o que vai entrar no commit."""
+    script = Path(__file__).resolve().parent / "scripts" / "check_secrets.py"
+    if not script.is_file():
+        raise AutoedicaoErro("Não achei scripts/check_secrets.py na versão em uso; nada foi aplicado.", 409)
+    _git(p, "add", "-A")
+    try:
+        r = subprocess.run([sys.executable, "-I", str(script), "--staged"], cwd=str(p), capture_output=True,
+                           timeout=120, creationflags=config.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise AutoedicaoErro(f"A checagem de chaves não rodou ({type(e).__name__}); nada foi aplicado.", 409)
+    if r.returncode != 0:
+        saida = config.redact((r.stdout + b"\n" + r.stderr).decode("utf-8", errors="replace")).strip()
+        registro.anotar("autoedicao_barrada", motivo="check_secrets")
+        raise AutoedicaoErro("A checagem de chaves e caminhos pessoais barrou a mudança; nada foi aplicado.\n"
+                             + saida[-1500:], 409)
+
+
 def aplicar(aid: str) -> dict:
     """Passa a cópia para a versão em uso e agenda o reinício. Exige testes passando no estado atual."""
     d = obter(aid)
@@ -331,7 +393,11 @@ def aplicar(aid: str) -> dict:
     with _lock:
         raiz = raiz_do_app()
         _tem_raiz_limpa(raiz)
+        branch = _git(raiz, "rev-parse", "--abbrev-ref", "HEAD")
         antes = _git(raiz, "rev-parse", "HEAD")
+        _checar_segredos(p)
+        # --no-verify: os ganchos do Git da cópia são arquivos que a IA pode ter mudado, então não rodam aqui. A
+        # checagem de chaves e caminhos pessoais roda acima, com o script da versão em uso (que a IA não mexe).
         _git(p, *_GIT_ID, "commit", "-q", "-m", f"Autoedição: {d['titulo']}\n\nFeita na cópia de trabalho do Pegasus; "
              f"testes passaram antes de aplicar.", "--no-verify")
         novo = _git(p, "rev-parse", "HEAD")
@@ -343,8 +409,10 @@ def aplicar(aid: str) -> dict:
         _limpar_copia(aid, manter_branch=False)
     registro.anotar("autoedicao_aplicada", id=aid, titulo=d["titulo"], antes=antes[:10], depois=novo[:10])
     agendar_reinicio()
-    return {"ok": True, "mensagem": "Aplicado. O Pegasus vai reiniciar em instantes; recarregue a página.",
-            "reiniciando": True}
+    return {"ok": True, "reiniciando": True, "branch": branch,
+            "mensagem": f"Aplicado na branch {branch} deste PC. O Pegasus vai reiniciar em instantes; recarregue a "
+                        "página. A mudança ainda não está no GitHub: para levar para a main, faça o push e abra um PR "
+                        "(BRANCHES.md)."}
 
 
 def reverter(aid: str) -> dict:
