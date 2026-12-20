@@ -322,6 +322,8 @@ class HyperResearch:
                         continue
                     pares.append((sub, r["url"], r.get("titulo") or ""))
                     urls.add(r["url"])
+                    if len(r.get("trecho") or "") >= 80:
+                        self._trechos[r["url"]] = r["trecho"]
                     n += 1
         # respeita o máximo de páginas por rodada, revezando entre as subperguntas
         if len(urls) > p["max_paginas"]:
@@ -398,6 +400,10 @@ class HyperResearch:
         urls = list(dict.fromkeys(u for _, u, _ in pares))
         self.on_progress(f"Pesquisa: lendo {len(urls)} página(s)")
         paginas = self.ler_varias(urls)
+        # Página que não abriu, mas veio com um trecho bom da busca: o trecho serve de texto (melhor que nada).
+        for u in urls:
+            if u not in paginas and u in self._trechos:
+                paginas[u] = {"titulo": "", "texto": self._trechos[u]}
         if urls and not paginas:
             log.warning("Pesquisa: não consegui ler nenhuma das %s página(s) achadas.", len(urls))
             self.rel.avisos.append(f"Achei {len(urls)} página(s), mas não consegui ler nenhuma.")
@@ -427,6 +433,7 @@ class HyperResearch:
         self.rel = Relatorio(pergunta, modo, executor, motivo)
         self._prox_id = primeiro_id
         self._lidas: set = set()
+        self._trechos: dict = {}
         self._prazo = self.relogio() + p["prazo_s"]
         subs = self._plano(pergunta, p)
         self.rel.subs = subs
