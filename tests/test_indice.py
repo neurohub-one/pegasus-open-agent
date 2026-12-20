@@ -201,7 +201,8 @@ class TestPrivacidade(unittest.TestCase):
     def cfg(self, **over):
         cfg = config.load_config()
         cfg.update({"groq_api_key": GROQ_KEY, "anthropic_api_key": "", "gemini_api_key": "",
-                    "chat_provedor": "auto", "groq_reserva_conversa": False})
+                    "chat_provedor": "auto", "groq_reserva_conversa": False,
+                    "modelos_reserva": "privados", "opencode_cli_path": "", "local_ia_url": "desligado", "nvidia_api_key": ""})
         cfg.update(over)
         return cfg
 

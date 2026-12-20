@@ -32,22 +32,22 @@ class TestStatus(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="pegasus_status_vault_"))
         self.cfg = {**config.load_config(), "obsidian_vault_path": str(self.tmp), "anthropic_api_key": "",
                     "gemini_api_key": "", "groq_api_key": "", "busca_semantica": False, "maos_pastas": "",
-                    "pesquisa": "desligado", "notion_vault_path": ""}
+                    "pesquisa": "desligado", "notion_vault_path": "", "opencode_cli_path": "", "local_ia_url": "desligado", "nvidia_api_key": ""}
 
     def test_sem_chave_nenhuma_a_conversa_fica_quebrada_e_diz_o_que_falta(self):
         it = _por_id(diagnostico.geral(self.cfg))
         self.assertEqual(it["conversa"]["estado"], "quebrado")
-        self.assertIn("ANTHROPIC_API_KEY", it["conversa"]["configuracao"])
-        self.assertEqual(it["modelo_claude"]["estado"], "falta")
-        self.assertIn("Configurações", it["modelo_claude"]["como"])
+        self.assertIn("GROQ_API_KEY", it["conversa"]["configuracao"])
+        self.assertEqual(it["modelo_groq"]["estado"], "falta")
+        self.assertIn("Configurações", it["modelo_groq"]["como"])
         self.assertEqual(it["ditado"]["estado"], "falta")
         self.assertEqual(it["pesquisa"]["estado"], "desligado")
         self.assertEqual(it["vault"]["estado"], "ok")
         self.assertEqual(it["indice"]["estado"], "desligado")
 
-    def test_so_groq_conversa_mas_avisa_que_e_fraco(self):
+    def test_so_groq_conversa_e_diz_a_ordem(self):
         it = _por_id(diagnostico.geral({**self.cfg, "groq_api_key": CHAVE}))
-        self.assertEqual(it["conversa"]["estado"], "falta")
+        self.assertEqual(it["conversa"]["estado"], "ok")
         self.assertIn("Groq", it["conversa"]["detalhe"])
         self.assertEqual(it["ditado"]["estado"], "ok")
 

@@ -55,7 +55,8 @@ class Base(unittest.TestCase):
         config.save_config({"obsidian_vault_path": str(VAULT), "opencode_db_path": str(DB),
                             "opencode_cli_path": str(TMP / "nope.exe"),
                             "opencode_workdir": str(TMP),  # workdir real: o teste 23 valida só a CLI
-                            "busca_semantica": False})  # busca por significado: testada à parte (test_indice)
+                            "busca_semantica": False,  # busca por significado: testada à parte (test_indice)
+                            "local_ia_url": "desligado"})  # um Ollama aberto no PC não entra nos testes
         sqlite3.connect(DB).execute("CREATE TABLE IF NOT EXISTS session_v2 (id TEXT)").connection.commit()
         server.startup()
         cls.httpd = server.create_server(port=0)
@@ -456,7 +457,7 @@ class TestBackend(Base):
     def test_23_opencode_chat_validation(self):
         s, d, _ = self.req("POST", "/api/opencode/chat", {"message": "oi"})
         self.assertEqual(s, 400)  # CLI inexistente neste ambiente
-        self.assertIn("opencode-cli.exe", d["error"])
+        self.assertIn("OpenCode", d["error"])
         s, d, _ = self.req("GET", "/api/opencode/chat/chat_x/live")
         self.assertEqual(s, 404)
 

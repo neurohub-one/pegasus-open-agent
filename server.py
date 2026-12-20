@@ -126,8 +126,9 @@ def setup_logging() -> None:
 # ------------------------------------------------------------------ diagnósticos
 
 def opencode_db_ok(cfg: dict) -> bool:
-    path = Path(cfg["opencode_db_path"])
-    if not path.is_file():
+    from providers import opencode as oc_paths
+    path = oc_paths.achar_db(cfg)
+    if not path:
         return False
     try:
         conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=1.0)
@@ -149,7 +150,7 @@ def health(cfg: dict) -> dict:
         "ai": providers.status(cfg),
         "indice": indice.status(cfg),
         "vault_ok": vault.ensure_vault(cfg["obsidian_vault_path"]),
-        "opencode_cli_ok": Path(cfg["opencode_cli_path"]).is_file(),
+        "opencode_cli_ok": providers.PROVIDERS["opencode"].achar_cli(cfg) is not None,
         "opencode_db_ok": opencode_db_ok(cfg),
     }
 
@@ -498,12 +499,12 @@ def create_app() -> FastAPI:
         body = await json_body(request)
         name = str(body.get("provider") or "")
         if name not in providers.PROVIDERS:
-            raise HttpError(400, "Provedor inválido. Use claude, gemini ou groq.")
-        key_field = {"claude": "anthropic_api_key", "gemini": "gemini_api_key", "groq": "groq_api_key"}[name]
+            raise HttpError(400, "Provedor inválido.")
+        key_field = providers.CAMPO_CHAVE.get(name, "")
         key = str(body.get("api_key") or "").strip()
         if not key or "•" in key:
             key = None  # usa a chave já salva
-        result = await call(providers.get(name).test_key, config.load_config(), key)
+        result = await call(providers.testar, config.load_config(), name, key)
         if result.get("ok"):
             return json_response(200, {"ok": True, "message": result["message"]})
         return error_response(result.get("status", 400), result.get("error", "Falha ao validar a chave."),

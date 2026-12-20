@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import socket
 import time
 import urllib.error
@@ -77,6 +78,73 @@ def _error_detail(raw: bytes) -> str:
     return raw.decode("utf-8", errors="replace")[:300]
 
 
+def retry_after(e) -> float | None:
+    """Segundos que o provedor pediu para esperar (cabeçalho retry-after), se veio."""
+    try:
+        v = (e.headers or {}).get("retry-after")
+        return max(float(v), 0.0) if v not in (None, "") else None
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def sem_raciocinio(text: str) -> str:
+    """Tira o bloco <think>...</think> que alguns modelos abertos escrevem antes da resposta."""
+    return re.sub(r"<think>.*?</think>\s*", "", text or "", flags=re.S).lstrip() if "<think>" in (text or "") else (text or "")
+
+
+# Limite de tokens por minuto (TPM) do plano grátis da Groq: 8 mil nos modelos de chat (console.groq.com,
+# dezembro de 2026). Um pedido sozinho maior que isso é recusado na hora, por isso o Pegasus corta o
+# contexto antes de mandar. Ajuste com GROQ_TPM no .env se a sua conta tiver limite maior.
+TPM_PADRAO = 8000
+CHARS_POR_TOKEN = 3.0  # estimativa conservadora para português com JSON
+
+
+def _estimar(wire: list, tools) -> int:
+    n = len(json.dumps(wire, ensure_ascii=False))
+    if tools:
+        n += len(json.dumps(tools, ensure_ascii=False))
+    return int(n / CHARS_POR_TOKEN) + 50
+
+
+def caber(cfg: dict, system: str, messages: list, tools, max_saida: int, fator: float = 1.0):
+    """Corta o contexto (a parte que muda do prompt) e o histórico antigo para o pedido caber no limite de
+    tokens por minuto. Devolve (system, messages, max_saida, cortou)."""
+    try:
+        tpm = int(cfg.get("groq_tpm") or TPM_PADRAO)
+    except (TypeError, ValueError):
+        tpm = TPM_PADRAO
+    if tpm <= 0:
+        return system, messages, max_saida, False
+    teto = int(tpm * 0.9 * fator)
+    max_saida = max(min(max_saida, teto // 3), 512)
+    alvo = teto - max_saida
+    cortou = False
+    msgs = list(messages)
+    while _estimar(_to_openai_messages(system, msgs), tools) > alvo:
+        # 1) histórico antigo sai primeiro (fica sempre a última mensagem do usuário e o que veio depois dela)
+        ultimo_user = max((i for i, m in enumerate(msgs) if m.get("role") == "user"), default=0)
+        if ultimo_user > 0:
+            msgs = msgs[1:]
+            cortou = True
+            continue
+        # 2) depois, o contexto (notas, Notion, memória): corta pela metade até caber
+        fixo, dinamico = base.split_system(system)
+        if len(dinamico) > 400:
+            dinamico = dinamico[: len(dinamico) // 2] + "\n[contexto cortado para caber no limite da Groq]"
+            system = fixo + base.SYSTEM_SPLIT + dinamico
+            cortou = True
+            continue
+        # 3) resultados de ferramentas longos
+        grandes = [i for i, m in enumerate(msgs) if m.get("role") == "tool" and len(str(m.get("content"))) > 1500]
+        if grandes:
+            i = grandes[0]
+            msgs[i] = {**msgs[i], "content": str(msgs[i]["content"])[:1500] + "\n[cortado]"}
+            cortou = True
+            continue
+        break
+    return system, msgs, max_saida, cortou
+
+
 def _request(url: str, key: str, data=None, content_type=None, timeout: int = CHAT_TIMEOUT, method=None):
     """Executa a requisição. Retorna (status, json_dict). Levanta GroqError em erro de rede/HTTP."""
     req = urllib.request.Request(url, data=data, headers=_headers(key, content_type), method=method)
@@ -88,7 +156,7 @@ def _request(url: str, key: str, data=None, content_type=None, timeout: int = CH
             except ValueError:
                 raise GroqError("Resposta inválida da Groq.", status=502)
     except urllib.error.HTTPError as e:
-        if e.code == 413:
+        if e.code == 413 and "audio" in url:
             raise GroqError("Arquivo grande demais para a Groq.", status=400, code="groq_http_413",
                             upstream_status=413) from None
         raise _http_error(e) from None
@@ -111,14 +179,21 @@ def _http_error(e: urllib.error.HTTPError) -> GroqError:
     if status == 401:
         return GroqError("Chave Groq inválida ou expirada. Atualize em Configurações.",
                          status=401, code="groq_unauthorized", upstream_status=401)
+    if status == 413 or (status == 400 and "reduce your message size" in detail.lower()):
+        err = GroqError("O pedido ficou grande demais para o limite por minuto da Groq.", status=400,
+                        code="groq_grande", upstream_status=413)
+        return err
     if status == 429:
         msg = "Limite de uso da Groq atingido. Aguarde alguns segundos e tente de novo."
     elif status >= 500:
         msg = "A Groq está instável no momento. Tente novamente em instantes."
     else:
         msg = "Erro da Groq: " + (detail or f"HTTP {status}")
-    return GroqError(msg, status=502 if status >= 500 or status == 429 else 400,
-                     code=f"groq_http_{status}", upstream_status=status)
+    err = GroqError(msg, status=502 if status >= 500 or status == 429 else 400,
+                    code=f"groq_http_{status}", upstream_status=status)
+    if status == 429:
+        err.retry_after = retry_after(e)
+    return err
 
 
 def _stream_request(url: str, key: str, data: bytes, timeout: int = CHAT_TIMEOUT):
@@ -177,12 +252,12 @@ def _to_openai_messages(system: str, messages: list) -> list:
 
 
 def _chat_payload(model: str, messages: list, temperature: float, tools=None, reasoning: str = "curto",
-                  stream: bool = False) -> dict:
+                  stream: bool = False, max_saida: int | None = None) -> dict:
     payload = {
         "model": model,
         "messages": messages,
         "temperature": temperature,
-        "max_completion_tokens": 4096 if reasoning == "curto" else 8192,
+        "max_completion_tokens": max_saida or (4096 if reasoning == "curto" else 8192),
         "stream": stream,
     }
     if stream:
@@ -217,8 +292,10 @@ def _usage(data) -> dict:
     return {"input_tokens": int(u.get("prompt_tokens") or 0), "output_tokens": int(u.get("completion_tokens") or 0)}
 
 
-def _call_chat(key: str, model: str, messages: list, temperature: float, tools=None, reasoning: str = "curto"):
-    body = json.dumps(_chat_payload(model, messages, temperature, tools, reasoning), ensure_ascii=False).encode("utf-8")
+def _call_chat(key: str, model: str, messages: list, temperature: float, tools=None, reasoning: str = "curto",
+               max_saida: int | None = None):
+    body = json.dumps(_chat_payload(model, messages, temperature, tools, reasoning, max_saida=max_saida),
+                      ensure_ascii=False).encode("utf-8")
     _, data = _request(f"{API_BASE}/chat/completions", key, data=body,
                        content_type="application/json", timeout=CHAT_TIMEOUT)
     try:
@@ -233,8 +310,9 @@ def _call_chat(key: str, model: str, messages: list, temperature: float, tools=N
     return content, calls, _usage(data), choice.get("finish_reason") or ""
 
 
-def _stream_chat(key: str, model: str, messages: list, temperature: float, tools, reasoning: str, on_text):
-    body = json.dumps(_chat_payload(model, messages, temperature, tools, reasoning, stream=True),
+def _stream_chat(key: str, model: str, messages: list, temperature: float, tools, reasoning: str, on_text,
+                 max_saida: int | None = None):
+    body = json.dumps(_chat_payload(model, messages, temperature, tools, reasoning, stream=True, max_saida=max_saida),
                       ensure_ascii=False).encode("utf-8")
     text, pending, usage, finish = [], {}, {"input_tokens": 0, "output_tokens": 0}, ""
     for event in _stream_request(f"{API_BASE}/chat/completions", key, body):
@@ -265,13 +343,20 @@ def is_configured(cfg: dict) -> bool:
     return bool((cfg.get("groq_api_key") or "").strip())
 
 
+MODELOS_PADRAO = ("openai/gpt-oss-120b", "qwen/qwen3.8-27b")  # console.groq.com/docs/models, dez/2026
+ESPERA_CURTA_S = 8  # 429 com pedido de espera curto: espera e tenta de novo no mesmo modelo
+
+
 def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: float = 0.3,
-         reasoning: str = "curto", on_text=None, model: str | None = None) -> ChatResult:
-    """Chamada no formato neutro (providers/base.py). Com `on_text`, a resposta chega em pedaços."""
+         reasoning: str = "curto", on_text=None, model: str | None = None, dormir=time.sleep) -> ChatResult:
+    """Chamada no formato neutro (providers/base.py). Com `on_text`, a resposta chega em pedaços.
+
+    Antes de mandar, corta o contexto para caber no limite de tokens por minuto da conta (`caber`). Se a Groq
+    ainda recusar por tamanho, tenta uma vez com metade do espaço. Um 429 com espera curta espera e repete.
+    """
     key = _require_key(cfg)
     primary = model or cfg.get("groq_chat_model") or "openai/gpt-oss-120b"
     fallback = cfg.get("groq_fallback_model") or ""
-    wire = _to_openai_messages(system, messages)
     t0 = time.perf_counter()
     emitted = []
 
@@ -279,22 +364,48 @@ def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: flo
         emitted.append(piece)
         on_text(piece)
 
-    def run(m):
-        if on_text:
-            return _stream_chat(key, m, wire, temperature, tools, reasoning, tracked)
-        return _call_chat(key, m, wire, temperature, tools, reasoning)
+    def run(m, fator=1.0):
+        sys_, msgs, max_saida, cortou = caber(cfg, system, messages, tools,
+                                              2048 if reasoning == "curto" else 6144, fator)
+        if cortou:
+            log.info("Groq: contexto cortado para caber no limite por minuto (%s).", m)
+        wire = _to_openai_messages(sys_, msgs)
+        for tentativa in range(2):
+            try:
+                if on_text:
+                    return _stream_chat(key, m, wire, temperature, tools, reasoning, tracked, max_saida)
+                return _call_chat(key, m, wire, temperature, tools, reasoning, max_saida)
+            except GroqError as err:
+                ra = getattr(err, "retry_after", None)
+                if (tentativa == 0 and err.upstream_status == 429 and ra is not None and ra <= ESPERA_CURTA_S
+                        and not emitted):
+                    log.info("Groq pediu %.1f s de espera; tentando de novo.", ra)
+                    dormir(ra + 0.5)
+                    continue
+                raise
 
-    used_fallback = False
-    try:
-        content, calls, usage, finish = run(primary)
-        used = primary
-    except GroqError as err:
-        if not fallback or fallback == primary or not _should_fallback(err) or emitted:
-            raise
-        log.warning("Modelo primário %s falhou (%s). Usando fallback %s.", primary, err.code, fallback)
-        content, calls, usage, finish = run(fallback)
-        used = fallback
-        used_fallback = True
+    def run_menor(m):
+        try:
+            return run(m)
+        except GroqError as err:
+            if err.code != "groq_grande" or emitted:
+                raise
+            log.warning("Groq recusou o tamanho do pedido; tentando com metade do contexto.")
+            return run(m, 0.5)
+
+    # Modelo do .env primeiro, depois a reserva e, por último, os padrões atuais (um .env antigo pode ter
+    # um modelo que a Groq aposentou).
+    modelos = list(dict.fromkeys(m for m in (primary, fallback, *MODELOS_PADRAO) if m))
+    for i, m in enumerate(modelos):
+        try:
+            content, calls, usage, finish = run_menor(m)
+            used = m
+            break
+        except GroqError as err:
+            if i == len(modelos) - 1 or not _should_fallback(err) or emitted:
+                raise
+            log.warning("Modelo %s falhou (%s). Tentando %s.", m, err.code, modelos[i + 1])
+    used_fallback = used != primary
     return ChatResult(text=content, model=used, provider=NAME, tool_calls=calls, usage=usage,
                       latency_ms=int((time.perf_counter() - t0) * 1000), used_fallback=used_fallback,
                       stop_reason=finish)

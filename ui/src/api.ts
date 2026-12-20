@@ -212,7 +212,7 @@ export interface VaultNote {
   content: string;
 }
 
-export type ProviderName = 'claude' | 'gemini' | 'groq';
+export type ProviderName = 'claude' | 'gemini' | 'groq' | 'nvidia' | 'local' | 'opencode';
 
 /** GET /api/health: servidor no ar e quais IAs estão configuradas. */
 export interface Health {
@@ -221,7 +221,9 @@ export interface Health {
   ai?: { configured: string[]; chain: string[]; active: string | null };
 }
 
-export const PROVIDER_NAMES: Record<string, string> = { claude: 'Claude', gemini: 'Gemini', groq: 'Groq' };
+export const PROVIDER_NAMES: Record<string, string> = {
+  claude: 'Claude', gemini: 'Gemini', groq: 'Groq', nvidia: 'NVIDIA', local: 'Modelo local', opencode: 'OpenCode',
+};
 
 export interface PendentesItem {
   arquivo: string;
@@ -332,6 +334,10 @@ export interface PublicConfig {
   claude_key_masked: string;
   gemini_key_configured: boolean;
   gemini_key_masked: string;
+  nvidia_key_configured?: boolean;
+  nvidia_key_masked?: string;
+  modelos_reserva?: string;
+  local_ia_url?: string;
   chat_provedor: string;
   chat_providers: string[];
   ai: { configured: string[]; chain: string[]; active: string | null; strong_active: boolean };
@@ -365,6 +371,8 @@ export interface ConfigUpdate {
   anthropic_api_key?: string;
   gemini_api_key?: string;
   groq_api_key?: string;
+  nvidia_api_key?: string;
+  modelos_reserva?: string;
   chat_provedor?: string;
   groq_chat_model?: string;
   conferente?: string;
@@ -1217,13 +1225,17 @@ export function normalizarPastas(texto: string): string {
 }
 
 /** Monta o corpo do POST /api/config só com o que mudou; chaves em branco ficam de fora (mantém as salvas). */
-export function configDiff(cfg: PublicConfig, form: Required<ConfigUpdate>): ConfigUpdate {
+export type FormConfig = Required<Omit<ConfigUpdate, 'nvidia_api_key' | 'modelos_reserva'>> &
+  Pick<ConfigUpdate, 'nvidia_api_key' | 'modelos_reserva'>;
+
+export function configDiff(cfg: PublicConfig, form: FormConfig): ConfigUpdate {
   const out: ConfigUpdate = {};
-  for (const k of ['anthropic_api_key', 'gemini_api_key', 'groq_api_key'] as const) {
-    const v = form[k].trim();
+  for (const k of ['anthropic_api_key', 'gemini_api_key', 'groq_api_key', 'nvidia_api_key'] as const) {
+    const v = (form[k] ?? '').trim();
     if (v && !v.includes('•')) out[k] = v;
   }
   if (form.chat_provedor !== cfg.chat_provedor) out.chat_provedor = form.chat_provedor;
+  if (form.modelos_reserva && form.modelos_reserva !== (cfg.modelos_reserva ?? 'todos')) out.modelos_reserva = form.modelos_reserva;
   if (form.groq_chat_model !== cfg.groq_chat_model) out.groq_chat_model = form.groq_chat_model;
   if (form.conferente !== cfg.conferente) out.conferente = form.conferente;
   if (form.limite_mensal_usd.trim() !== String(cfg.limite_mensal_usd)) out.limite_mensal_usd = form.limite_mensal_usd.trim();

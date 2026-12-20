@@ -47,10 +47,13 @@ interface Props {
 }
 
 const MODELOS: { id: string; dica: string }[] = [
-  { id: '', dica: 'Segue a ordem de Configurações, com reserva se um cair' },
-  { id: 'claude', dica: 'Modelo forte, pago por uso' },
-  { id: 'gemini', dica: 'Modelo forte, com cota diária' },
-  { id: 'groq', dica: 'Gratuito e rápido; recebe a conversa só porque você escolheu' },
+  { id: '', dica: 'Tenta os modelos ligados em ordem; se um falhar, passa para o próximo' },
+  { id: 'groq', dica: 'Grátis e rápido' },
+  { id: 'gemini', dica: 'Grátis com cota diária' },
+  { id: 'nvidia', dica: 'Grátis com a chave da NVIDIA' },
+  { id: 'local', dica: 'Roda neste PC (Ollama ou LM Studio)' },
+  { id: 'opencode', dica: 'Os modelos do OpenCode; mais lento' },
+  { id: 'claude', dica: 'Pago por uso' },
 ];
 
 export function Composer(p: Props) {
@@ -321,40 +324,12 @@ export function Composer(p: Props) {
                       <small>Raciocínio mais longo (mais lento e mais caro)</small>
                     </Dropdown.Item>
                   </Dropdown.Group>
-                  {p.modos && p.modos.length > 0 && p.onModoConversa && (
-                    <Dropdown.Group className="plus-sec">
-                      <Dropdown.Label className="plus-head">Olhar (ângulo, não muda os fatos)</Dropdown.Label>
-                      {[{ id: '', nome: 'Normal', resumo: 'Secretária de sempre' }, ...p.modos].map((m) => (
-                        <Dropdown.Item key={m.id || 'normal'}
-                          className="plus-item"
-                          role="menuitemradio"
-                          aria-checked={(p.modoConversa || '') === m.id}
-                          onSelect={(e) => {
-                            e.preventDefault();
-                            p.onModoConversa?.(m.id);
-                            if (m.id) setMode('rapido');
-                          }}
-                        >
-                          <span>{m.nome}</span>
-                          <small>{m.resumo}</small>
-                        </Dropdown.Item>
-                      ))}
-                    </Dropdown.Group>
-                  )}
                   <Dropdown.Group className="plus-sec">
                     <Dropdown.Label className="plus-head">Mais</Dropdown.Label>
                     <Dropdown.Item className="plus-item" onSelect={fixarNota}>
                       <span>Fixar nota do Vault</span>
                       <small>Mesmo que digitar @</small>
                     </Dropdown.Item>
-                    {p.onAbrirModos && (
-                      <Dropdown.Item className="plus-item"
-                        onSelect={() => p.onAbrirModos?.()}
-                      >
-                        <span>Modos e Conselho</span>
-                        <small>Criar, editar e pedir parecer</small>
-                      </Dropdown.Item>
-                    )}
                   </Dropdown.Group>
                 </Dropdown.Content>
               </Dropdown.Portal>
@@ -381,52 +356,12 @@ export function Composer(p: Props) {
               ))}
             </select>
           ) : (
-            <div className="seg" role="group" aria-label="Modo">
-              <button type="button" aria-pressed={mode === 'rapido'} onClick={() => setMode('rapido')}>
-                Rápido
+            mode === 'avaliar' || p.thinkMore ? (
+              <button type="button" className="mini-btn on" title="Clique para voltar ao jeito normal"
+                onClick={() => { setMode('rapido'); p.onThinkMore(false); }}>
+                {[mode === 'avaliar' ? 'Avaliar' : '', p.thinkMore ? 'Pensar mais' : ''].filter(Boolean).join(' · ')} ×
               </button>
-              <button
-                type="button"
-                aria-pressed={mode === 'avaliar' && !p.modoConversa}
-                onClick={() => {
-                  setMode('avaliar');
-                  p.onModoConversa?.('');
-                }}
-                title="Avaliar mexe no placar; os modos de conversa não"
-              >
-                Avaliar
-              </button>
-            </div>
-          )}
-          {!agents && p.modos && p.modos.length > 0 && p.onModoConversa && (
-            <select
-              className={'agent-select modo-select' + (p.modoConversa ? ' on' : '')}
-              aria-label="Modo de conversa"
-              value={p.modoConversa || ''}
-              title={p.modos.find((m) => m.id === p.modoConversa)?.resumo || 'Mudar o ângulo de olhar, não os fatos'}
-              onChange={(e) => {
-                p.onModoConversa?.(e.target.value);
-                if (e.target.value) setMode('rapido');
-              }}
-            >
-              <option value="">Olhar: normal</option>
-              {p.modos.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.nome}
-                </option>
-              ))}
-            </select>
-          )}
-          {!agents && (
-            <button
-              type="button"
-              className={'mini-btn' + (p.thinkMore ? ' on' : '')}
-              aria-pressed={p.thinkMore}
-              onClick={() => p.onThinkMore(!p.thinkMore)}
-              title="Raciocínio mais longo na próxima mensagem (mais lento e mais caro)"
-            >
-              Pensar mais
-            </button>
+            ) : null
           )}
           <div className="spacer" />
           {voice === 'recording' && (

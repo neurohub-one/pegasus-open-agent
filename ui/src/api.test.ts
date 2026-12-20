@@ -30,7 +30,8 @@ describe('configDiff', () => {
     auto_send_voice: false, startup_enabled: false, perfil_ativo: false,
   } as PublicConfig;
   const base = {
-    anthropic_api_key: '', gemini_api_key: '', groq_api_key: '', chat_provedor: 'auto', groq_chat_model: 'm1',
+    anthropic_api_key: '', gemini_api_key: '', groq_api_key: '', nvidia_api_key: '', modelos_reserva: 'todos',
+    chat_provedor: 'auto', groq_chat_model: 'm1',
     conferente: 'auto', limite_mensal_usd: '10', auto_send_voice: false, perfil_ativo: false, startup_enabled: false,
     maos_pastas: '', maos_tempo_limite: '',
   };

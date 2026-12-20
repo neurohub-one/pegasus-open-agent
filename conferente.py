@@ -35,8 +35,9 @@ def deve_conferir(cfg: dict, raciocinio: str, mode: str, ctx, provider: str | No
         return False  # sem notas no contexto não há o que conferir
     # Modelo fraco respondendo com notas no contexto: confere sempre que houver um forte para checar, ou (só com
     # a Groq) o outro modelo da Groq, que erra em lugares diferentes.
-    fraco = (provider is not None and provider not in providers.STRONG
-             and (bool(_fortes(cfg)) or (provider == "groq" and bool(outro_groq(cfg)))))
+    # Só com a Groq, a conferência cruzada gasta um pedido a mais por mensagem (o plano grátis dá 100 por dia
+    # em cada modelo), então ela fica para o raciocínio longo e o modo Avaliar.
+    fraco = provider is not None and provider not in providers.STRONG and bool(_fortes(cfg))
     return modo == "sempre" or raciocinio == "longo" or mode == "avaliar" or fraco
 
 

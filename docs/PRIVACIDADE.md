@@ -45,6 +45,10 @@ Pontos para o Lucas decidir (não alteram o plano, só a regra):
    **Fase 1:** virou a opção `GROQ_RESERVA_CONVERSA` (Configurações > "Groq como reserva da conversa"),
    **desligada por padrão** até o Lucas decidir. Desligada, se o Claude e o Gemini falharem, o erro aparece
    na tela e nada vai para o Groq.
+   **Decidido em 20/12/2026** (Lucas: "tem que funcionar com qualquer modelo, ele tem que achar o caminho"):
+   `MODELOS_RESERVA=todos` (padrão) deixa a conversa seguir em qualquer modelo ligado (Groq, NVIDIA,
+   OpenCode) quando o anterior falha. `MODELOS_RESERVA=privados` volta à regra antiga. O perfil continua
+   nunca indo para modelo gratuito, e o modelo local (Ollama, LM Studio) recebe tudo porque não sai do PC.
 2. **Voz:** o áudio vai para o Groq Whisper (plano mantém). Proposta: aceitar e deixar a opção de Whisper
    local para quem preferir, quando a voz for refeita (Fase 8).
    **Fase 8, pasta de pendentes:** os áudios gravados no celular seguem a mesma regra do ditado: vão para o

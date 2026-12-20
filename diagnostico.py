@@ -32,36 +32,33 @@ def _item(pid: str, grupo: str, nome: str, estado: str, detalhe: str, como: str 
 def _modelos(cfg: dict) -> list[dict]:
     import providers
     out = []
-    nomes = {"claude": ("Claude", "ANTHROPIC_API_KEY"), "gemini": ("Gemini", "GEMINI_API_KEY"),
-             "groq": ("Groq", "GROQ_API_KEY")}
+    nomes = {"groq": ("Groq", "GROQ_API_KEY", "Cole a chave grátis da Groq em Configurações › Modelos."),
+             "gemini": ("Gemini", "GEMINI_API_KEY", "Opcional: chave grátis do Google AI Studio em Configurações › Modelos."),
+             "nvidia": ("NVIDIA", "NVIDIA_API_KEY", "Opcional: chave nvapi- do build.nvidia.com em Configurações › Modelos."),
+             "local": ("Modelo local", "LOCAL_IA_URL", "Opcional: abra o Ollama ou o LM Studio neste PC; o Pegasus acha sozinho."),
+             "claude": ("Claude", "ANTHROPIC_API_KEY", "Opcional: chave paga da Anthropic.")}
     configurados = providers.configured(cfg)
-    for pid, (nome, chave) in nomes.items():
+    for pid, (nome, chave, como) in nomes.items():
         if pid in configurados:
-            out.append(_item(f"modelo_{pid}", "Modelos", nome, OK, "Chave salva. Use \"Testar\" em Configurações "
-                             "para conferir se ela ainda vale e tem crédito.", chaves=[chave]))
+            det = "Ligado." if pid != "local" else (
+                f"Achei um servidor neste PC com o modelo {providers.PROVIDERS['local'].modelo(cfg)}.")
+            out.append(_item(f"modelo_{pid}", "Modelos", nome, OK, det, chaves=[chave]))
         else:
-            out.append(_item(f"modelo_{pid}", "Modelos", nome, FALTA, "Sem chave: este modelo fica de fora.",
-                             f"Cole a chave em Configurações › Chaves de IA ({chave}).", [chave]))
+            out.append(_item(f"modelo_{pid}", "Modelos", nome, DESLIGADO if pid != "groq" else FALTA,
+                             "Não ligado: fica de fora da conversa.", como, [chave]))
     st = providers.status(cfg)
     chain = st.get("chain") or []
     if not chain:
         out.append(_item("conversa", "Modelos", "Conversa", QUEBRADO, "Nenhum modelo pode conversar agora.",
-                         "Cole pelo menos uma chave (Claude ou Gemini; o Groq também serve para conversa comum).",
-                         ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY"]))
+                         "Cole pelo menos uma chave (a da Groq é grátis) ou abra um modelo local (Ollama).",
+                         ["GROQ_API_KEY", "GEMINI_API_KEY", "NVIDIA_API_KEY"]))
     else:
         sem_cota = st.get("sem_cota") or {}
-        detalhe = "Ordem: " + " › ".join(chain)
+        detalhe = ("Tenta nesta ordem e pula para o próximo se um falhar: "
+                   + " › ".join(providers.NOMES.get(n, n) for n in chain))
         if sem_cota:
-            detalhe += ". Sem cota agora: " + ", ".join(sem_cota)
-        forte = "" if st.get("strong_active") else (" Só o Groq está conversando: ele é mais fraco e não recebe "
-                                                    "seu perfil.")
-        out.append(_item("conversa", "Modelos", "Conversa", OK if st.get("strong_active") else FALTA,
-                         detalhe + "." + forte,
-                         "" if st.get("strong_active") else "Para respostas melhores sem gastar: crie uma chave "
-                         "grátis do Gemini no Google AI Studio e cole em Configurações › Chaves de IA "
-                         "(GEMINI_API_KEY). Ela libera as mãos no computador e a conferência por modelo forte. "
-                         "No plano grátis, o Google pode usar o que você manda para melhorar os modelos dele.",
-                         ["GEMINI_API_KEY", "CHAT_PROVEDOR"]))
+            detalhe += ". No limite agora: " + ", ".join(providers.NOMES.get(n, n) for n in sem_cota)
+        out.append(_item("conversa", "Modelos", "Conversa", OK, detalhe + ".", chaves=["CHAT_PROVEDOR", "MODELOS_RESERVA"]))
     return out
 
 
@@ -240,10 +237,11 @@ def _opencode(cfg: dict, bridge_erro: str | None) -> dict:
     if bridge_erro:
         return _item("opencode", "Extras", "Agentes do OpenCode", DESLIGADO, "Módulo do OpenCode não carregado.",
                      "Opcional. Veja a documentação do OpenCode no repositório.")
-    cli = Path(str(cfg.get("opencode_cli_path") or "")).expanduser()
-    return _item("opencode", "Extras", "Agentes do OpenCode", OK if cli.is_file() else FALTA,
-                 "CLI encontrado." if cli.is_file() else "O executável do OpenCode não foi encontrado.",
-                 "" if cli.is_file() else "Instale o OpenCode ou corrija OPENCODE_CLI_PATH.", ["OPENCODE_CLI_PATH"])
+    from providers import opencode as oc
+    cli = oc.achar_cli(cfg)
+    return _item("opencode", "Modelos", "OpenCode (último recurso da conversa)", OK if cli else FALTA,
+                 f"Encontrado: {cli.name} (pasta {cli.parent.name})." if cli else "O OpenCode não foi encontrado neste PC.",
+                 "" if cli else "Opcional. Instale o OpenCode Desktop ou corrija OPENCODE_CLI_PATH.", ["OPENCODE_CLI_PATH"])
 
 
 # ------------------------------------------------------------------ tudo junto

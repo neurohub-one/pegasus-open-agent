@@ -23,7 +23,7 @@ FORTE = "forte"
 EXECUTORES = (AUXILIAR, FORTE)
 
 # Provedores que podem ser auxiliares, na ordem de preferência (gratuitos primeiro).
-AUXILIARES = ("groq",)
+AUXILIARES = ("groq", "nvidia", "local")
 
 PEDIDO_FORTE = re.compile(
     r"\b(pesquis\w*|procur\w*|busc\w*)\s+(voce|vc|tu)\s+mesm[oa]\b|\b(voce|vc)\s+mesm[oa]\s+(pesquis|procur|busc)\w*"
@@ -63,9 +63,12 @@ def cadeia(cfg: dict, executor: str, provider_forte: str) -> tuple[list[str], st
     if executor == FORTE:
         if not forte_ok:
             return [], "especialista", "nenhum modelo configurado"
-        obs = "" if provider_forte in providers.STRONG else "sem modelo forte configurado: quem pesquisa é o Groq"
+        obs = "" if provider_forte in providers.STRONG else (
+            f"sem modelo forte configurado: quem pesquisa é {providers.NOMES.get(provider_forte, provider_forte)}")
         return [provider_forte], "especialista", obs
     aux = [n for n in AUXILIARES if providers.PROVIDERS[n].is_configured(cfg)]
     chain = aux + ([provider_forte] if forte_ok and provider_forte not in aux else [])
+    # o resto dos modelos ligados fica de reserva (o OpenCode não: lento demais para as etapas curtas)
+    chain += [n for n in providers.chat_chain(cfg) if n not in chain and n != "opencode"]
     obs = "" if aux else "sem modelo gratuito configurado: o modelo forte fez as etapas no papel rápido"
     return chain, "rapido", obs
