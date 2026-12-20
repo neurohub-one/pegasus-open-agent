@@ -201,7 +201,7 @@ class TestBackend(Base):
         SCRIPT["replies"] = ["Você tem a nota do xilofone."]
         s, d, _ = self.req("POST", "/api/chat", {"chat_id": self.chat_id, "message": "o que eu anotei sobre xilofone?"})
         self.assertEqual(s, 200)
-        sent = json.loads(CALLS[-1]["data"])
+        sent = json.loads(CALLS[0]["data"])  # a 1a chamada é a conversa; depois vem o conferente (o outro modelo)
         system = sent["messages"][0]["content"]
         self.assertIn("Projeto xilofone secreto.", system)
         self.assertIn(self.inbox_path, system)
