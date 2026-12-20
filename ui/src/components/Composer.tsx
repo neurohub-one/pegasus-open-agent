@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Mode, OcAgent } from '../api';
+import { PROVIDER_NAMES, type Mode, type OcAgent } from '../api';
 import { findMention, mentionCandidates, removeMention, type NoteRef } from '../mention';
 import { micErrorMessage, startRecording, transcribe, type Recording } from '../voice';
 
@@ -37,13 +37,56 @@ interface Props {
   modos?: { id: string; nome: string; resumo: string }[];
   modoConversa?: string;
   onModoConversa?: (id: string) => void;
+  /** Menu "+": modelos com chave configurada e o escolhido para as próximas mensagens ('' = automático). */
+  provedores?: string[];
+  provedor?: string;
+  onProvedor?: (id: string) => void;
+  onAbrirModos?: () => void;
 }
+
+const MODELOS: { id: string; dica: string }[] = [
+  { id: '', dica: 'Segue a ordem de Configurações, com reserva se um cair' },
+  { id: 'claude', dica: 'Modelo forte, pago por uso' },
+  { id: 'gemini', dica: 'Modelo forte, com cota diária' },
+  { id: 'groq', dica: 'Gratuito e rápido; recebe a conversa só porque você escolheu' },
+];
 
 export function Composer(p: Props) {
   const { busy, autoSendVoice, agents, agent, onAgent, onSend, onError } = p;
   const [text, setText] = useState('');
   const [mode, setMode] = useState<Mode>('rapido');
   const [mention, setMention] = useState<{ start: number; end: number; items: NoteRef[]; index: number } | null>(null);
+  const [menu, setMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const fora = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenu(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMenu(false);
+    document.addEventListener('mousedown', fora);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', fora);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [menu]);
+
+  const fixarNota = () => {
+    setMenu(false);
+    const el = ref.current;
+    const pos = el?.selectionStart ?? text.length;
+    const antes = text.slice(0, pos);
+    const novo = antes + (antes && !/\s$/.test(antes) ? ' @' : '@') + text.slice(pos);
+    const caret = novo.length - (text.length - pos);
+    setText(novo);
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(caret, caret);
+      updateMention(novo, caret);
+    });
+  };
 
   useEffect(() => {
     const d = p.draft;
@@ -238,6 +281,126 @@ export function Composer(p: Props) {
           }}
         />
         <div className="composer-row">
+          {!agents && (
+            <div className="plus-wrap" ref={menuRef}>
+              <button
+                type="button"
+                className={'plus-btn' + (menu ? ' on' : '')}
+                aria-haspopup="dialog"
+                aria-expanded={menu}
+                aria-label="Mais opções da conversa"
+                title="Mais opções: modelo, jeito de responder, olhar, raciocínio"
+                onClick={() => setMenu(!menu)}
+              >
+                +
+              </button>
+              {menu && (
+                <div className="plus-pop" role="dialog" aria-label="Opções da conversa">
+                  <div className="plus-sec">
+                    <div className="plus-head">Modelo</div>
+                    {MODELOS.map((m) => {
+                      const ok = !m.id || (p.provedores || []).includes(m.id);
+                      return (
+                        <button
+                          key={m.id || 'auto'}
+                          type="button"
+                          className="plus-item"
+                          role="menuitemradio"
+                          aria-checked={(p.provedor || '') === m.id}
+                          disabled={!ok || !p.onProvedor}
+                          onClick={() => p.onProvedor?.(m.id)}
+                        >
+                          <span>{m.id ? PROVIDER_NAMES[m.id] || m.id : 'Automático'}</span>
+                          <small>{ok ? m.dica : 'sem chave · coloque em Configurações'}</small>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="plus-sec">
+                    <div className="plus-head">Como responder</div>
+                    <button type="button" className="plus-item" role="menuitemradio" aria-checked={mode === 'rapido'} onClick={() => setMode('rapido')}>
+                      <span>Rápido</span>
+                      <small>Conversa, anotações e perguntas ao Vault</small>
+                    </button>
+                    <button
+                      type="button"
+                      className="plus-item"
+                      role="menuitemradio"
+                      aria-checked={mode === 'avaliar' && !p.modoConversa}
+                      onClick={() => {
+                        setMode('avaliar');
+                        p.onModoConversa?.('');
+                      }}
+                    >
+                      <span>Avaliar &amp; decidir</span>
+                      <small>Dá as notas e o Python calcula o placar</small>
+                    </button>
+                    <button
+                      type="button"
+                      className="plus-item"
+                      role="menuitemcheckbox"
+                      aria-checked={p.thinkMore}
+                      onClick={() => p.onThinkMore(!p.thinkMore)}
+                    >
+                      <span>Pensar mais</span>
+                      <small>Raciocínio mais longo (mais lento e mais caro)</small>
+                    </button>
+                  </div>
+                  {p.modos && p.modos.length > 0 && p.onModoConversa && (
+                    <div className="plus-sec">
+                      <div className="plus-head">Olhar (ângulo, não muda os fatos)</div>
+                      {[{ id: '', nome: 'Normal', resumo: 'Secretária de sempre' }, ...p.modos].map((m) => (
+                        <button
+                          key={m.id || 'normal'}
+                          type="button"
+                          className="plus-item"
+                          role="menuitemradio"
+                          aria-checked={(p.modoConversa || '') === m.id}
+                          onClick={() => {
+                            p.onModoConversa?.(m.id);
+                            if (m.id) setMode('rapido');
+                          }}
+                        >
+                          <span>{m.nome}</span>
+                          <small>{m.resumo}</small>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="plus-sec">
+                    <div className="plus-head">Mais</div>
+                    <button type="button" className="plus-item" onClick={fixarNota}>
+                      <span>Fixar nota do Vault</span>
+                      <small>Mesmo que digitar @</small>
+                    </button>
+                    {p.onAbrirModos && (
+                      <button
+                        type="button"
+                        className="plus-item"
+                        onClick={() => {
+                          setMenu(false);
+                          p.onAbrirModos?.();
+                        }}
+                      >
+                        <span>Modos e Conselho</span>
+                        <small>Criar, editar e pedir parecer</small>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+          {!agents && p.provedor && p.onProvedor && (
+            <button
+              type="button"
+              className="mini-btn on"
+              title="Modelo escolhido para as próximas mensagens. Clique para voltar ao automático."
+              onClick={() => p.onProvedor?.('')}
+            >
+              {PROVIDER_NAMES[p.provedor] || p.provedor} ×
+            </button>
+          )}
           {agents ? (
             <select className="agent-select" aria-label="Agente do OpenCode" value={agent} onChange={(e) => onAgent?.(e.target.value)}>
               {agents.map((a) => (

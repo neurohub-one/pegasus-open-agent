@@ -378,7 +378,7 @@ export function Sidebar(p: Props) {
             </option>
           ))}
         </select>
-        <a href="/" title="Abrir a tela atual do Pegasus">Tela antiga</a>
+        <a href="/antiga" title="Abrir a tela antiga do Pegasus">Tela antiga</a>
       </div>
     </aside>
   );

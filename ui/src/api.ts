@@ -972,6 +972,7 @@ export async function streamChat(
     pinned_notes?: string[];
     raciocinio?: 'longo';
     modo_conversa?: string;
+    provedor?: string;
   },
   h: StreamHandlers = {},
 ): Promise<ChatDone> {

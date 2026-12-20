@@ -382,7 +382,9 @@ class TestClaudeCode(Base):
         falso.write_text("#!/bin/sh\necho '{\"loggedIn\": true, \"authMethod\": \"claude.ai\"}'\n")
         falso.chmod(0o755)
         with mock.patch.dict(os.environ, {"PATH": str(bin_)}):
-            self.assertEqual(claude_code.localizar(self.cfg), (str(falso), True))
+            achado, ok = claude_code.localizar(self.cfg)
+            # No Windows o PATHEXT devolve a extensão em maiúsculas (claude.CMD): mesmo arquivo.
+            self.assertEqual((os.path.normcase(achado), ok), (os.path.normcase(str(falso)), True))
             self.assertEqual(claude_code.comando(self.cfg, False), "claude\r")
             self.assertEqual(claude_code.comando(self.cfg, True), "claude --continue\r")
             if IS_POSIX:
