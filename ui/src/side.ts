@@ -28,6 +28,7 @@ export function saveSideWidth(w: number): void {
   }
 }
 
-/** Só notas do Vault (.md) abrem no painel; URLs e outros caminhos não. */
+/** Só notas do Vault (.md) abrem no painel; URLs e caminhos com prefixo (como `notion:`, do cofre do
+ * Notion, que é só de leitura e fica fora do Vault) não. */
 export const isNotePath = (p?: unknown): p is string =>
-  typeof p === 'string' && p.toLowerCase().endsWith('.md') && !/^[a-z]+:\/\//i.test(p);
+  typeof p === 'string' && p.toLowerCase().endsWith('.md') && !/^[a-z]{2,}:/i.test(p);
