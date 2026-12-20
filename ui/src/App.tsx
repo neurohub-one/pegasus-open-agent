@@ -637,7 +637,13 @@ export function App() {
               modoConversa={modoConversa}
               onModoConversa={setModoConversa}
             />
-            {!ocMode && <TerminalDock chave={activeId ? `chat:${activeId}` : null} versao={pastaVersao} />}
+            {!ocMode && (
+              <TerminalDock
+                chave={activeId ? `chat:${activeId}` : null}
+                versao={pastaVersao}
+                onEnviarConversa={(texto) => putDraft({ text: '```\n' + texto.trimEnd() + '\n```\n' })}
+              />
+            )}
           </>
         ) : (
           <div className="messages">

@@ -47,6 +47,7 @@ from maos import ferramentas as maos_ferramentas  # noqa: F401  (registra quem e
 from maos import arquivos as maos_arquivos
 from maos import permissoes as maos_permissoes
 from maos import pty_terminal
+from maos import claude_code as maos_claude
 from maos import sessoes as maos_sessoes
 from maos import vinculo as maos_vinculo
 from maos import registro as maos_registro
@@ -355,6 +356,11 @@ async def _terminal_por_chave(ws: WebSocket, cfg: dict, lista, chave: str) -> No
                 sg.assumir(janela)
             elif tipo == "encerrar":
                 await call(maos_sessoes.gerenciador.encerrar, chave, "pessoa")
+            elif tipo == "claude" and sg.escritora == janela.id:  # botão da pessoa: vale como digitado por ela
+                cmd = await call(maos_claude.comando, cfg, msg.get("continuar") is True)
+                if cmd and sg.escrever(janela, cmd):
+                    maos_registro.anotar("claude_code_iniciado", chave=chave, pasta=sg.pasta,
+                                         continuar=msg.get("continuar") is True)
     except (WebSocketDisconnect, ValueError, RuntimeError):
         pass
     finally:
@@ -1150,6 +1156,19 @@ def create_app() -> FastAPI:
         """Fase 6: onde o terminal de uma conversa ou projeto abre (com herança e o motivo se não abrir)."""
         return json_response(200, {"ok": True, **await call(maos_vinculo.da_chave, config.load_config(),
                                                             _query(request).get("chave") or "")})
+
+    @r.get("/api/terminal/claude")
+    async def terminal_claude():
+        """Fase 6: Claude Code instalado? Com qual login (assinatura, sem login, chave de API)?"""
+        return json_response(200, {"ok": True, **await call(maos_claude.status, config.load_config())})
+
+    @r.post("/api/terminal/trecho")
+    async def terminal_trecho(request: Request):
+        """N5: trecho que a pessoa selecionou no terminal, sem chaves, para ela revisar no campo de mensagem.
+        Nada da saída do terminal vai para um modelo sem esse clique."""
+        body = await json_body(request)
+        texto = str(body.get("texto") or "")[:20000]
+        return json_response(200, {"ok": True, "texto": config.redact(texto)})
 
     @r.get("/api/terminal/sessoes")
     async def terminal_sessoes():

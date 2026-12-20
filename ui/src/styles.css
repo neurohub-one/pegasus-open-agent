@@ -443,3 +443,7 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .pasta-pop-head { display: flex; gap: 8px; align-items: center; }
 .chat-pasta { padding: 2px 12px; }
 .terminais-abertos { padding: 4px 10px; } .terminais-abertos ul { margin: 4px 0; padding-left: 18px; }
+.selo-claude { font-size: 0.75em; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); }
+.selo-claude.ok { color: #3fb950; border-color: #3fb950; }
+.selo-claude.warn { color: #d29922; border-color: #d29922; }
+.selo-claude.erro { color: #f85149; border-color: #f85149; }

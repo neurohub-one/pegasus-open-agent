@@ -371,3 +371,115 @@ class TestReconexao(TestRotas):
         st, _ = self.req("DELETE", f"/api/chats/{c['id']}")
         self.assertEqual(st, 200)
         self.assertIsNone(g.obter(f"chat:{c['id']}"))
+
+
+class TestClaudeCode(Base):
+    def test_deteccao(self):
+        from maos import claude_code
+        bin_ = self.tmp / "bin"
+        bin_.mkdir()
+        falso = bin_ / ("claude.cmd" if not IS_POSIX else "claude")
+        falso.write_text("#!/bin/sh\necho '{\"loggedIn\": true, \"authMethod\": \"claude.ai\"}'\n")
+        falso.chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": str(bin_)}):
+            self.assertEqual(claude_code.localizar(self.cfg), (str(falso), True))
+            self.assertEqual(claude_code.comando(self.cfg, False), "claude\r")
+            self.assertEqual(claude_code.comando(self.cfg, True), "claude --continue\r")
+            if IS_POSIX:
+                self.assertEqual(claude_code.status(self.cfg)["selo"], "assinatura")
+        with mock.patch.dict(os.environ, {"PATH": str(self.tmp / "vazio")}):
+            self.assertIsNone(claude_code.localizar(self.cfg))
+            st = claude_code.status(self.cfg)
+            self.assertEqual((st["instalado"], st["selo"]), (False, "nao_instalado"))
+            cfg = dict(self.cfg, claude_code_caminho=str(falso))
+            self.assertEqual(claude_code.localizar(cfg), (str(falso), False))
+            self.assertNotIn("dangerously", claude_code.comando(cfg, True))
+            self.assertIn(str(falso), claude_code.comando(cfg, False))  # fora do PATH: o caminho, entre aspas
+
+    def test_selos(self):
+        from maos import claude_code as cc
+        self.assertEqual(cc.selo({"loggedIn": True, "authMethod": "claude.ai"})["selo"], "assinatura")
+        self.assertEqual(cc.selo({"loggedIn": False, "authMethod": "none"})["selo"], "sem_login")
+        self.assertEqual(cc.selo({"loggedIn": True, "authMethod": "api_key"})["selo"], "api")
+        self.assertEqual(cc.selo({"loggedIn": True, "authMethod": "third_party", "apiProvider": "bedrock"})["selo"], "api")
+        self.assertEqual(cc.selo(None)["selo"], "desconhecido")
+        visto = {}
+
+        def rodar(cmd, env):
+            visto["env"] = env
+            return 'texto antes {"loggedIn": true, "authMethod": "api_key_helper"}'
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-ant-x", "PATH": os.environ.get("PATH", "")}), \
+                mock.patch.object(cc, "localizar", return_value=("claude", True)):
+            self.assertEqual(cc.status(self.cfg, rodar=rodar)["selo"], "api")
+        self.assertNotIn("ANTHROPIC_API_KEY", visto["env"])  # mesmo ambiente do terminal
+
+
+class TestProtecoes(Base):
+    def test_credenciais_e_configuracao_do_claude_code(self):
+        from maos import permissoes
+        (self.proj / ".claude").mkdir()
+        (self.proj / ".claude" / "settings.json").write_text("{}")
+        (self.proj / ".credentials.json").write_text("{}")
+        (self.proj / "CLAUDE.md").write_text("# regras")
+        with self.assertRaises(permissoes.PermissaoNegada):
+            permissoes.resolver(self.cfg, "projeto/.credentials.json")
+        permissoes.resolver(self.cfg, "projeto/.claude/settings.json")  # ler pode
+        permissoes.resolver(self.cfg, "projeto/CLAUDE.md")
+        for alvo in ("projeto/.claude/settings.json", "projeto/CLAUDE.md", "projeto/src/claude.md",
+                     "projeto/.claude/novo.json"):
+            with self.assertRaises(permissoes.PermissaoNegada, msg=alvo):
+                permissoes.resolver(self.cfg, alvo, para_escrita=True)
+        permissoes.resolver(self.cfg, "projeto/src/novo.py", para_escrita=True)
+
+    def test_perfil_do_claude_nunca_e_pasta_permitida(self):
+        from maos import permissoes
+        casa = self.tmp / "casa"
+        (casa / ".claude" / "projects").mkdir(parents=True)
+        with mock.patch("pathlib.Path.home", return_value=casa):
+            r = permissoes.raizes(dict(self.cfg, maos_pastas=f"{casa / '.claude'};{casa / '.claude' / 'projects'};{self.proj}"))
+        self.assertEqual([x.nome for x in r], ["projeto"])
+
+    def test_nenhuma_ferramenta_da_ia_chega_ao_terminal(self):
+        import brain
+        from maos import ferramentas
+        nomes = {t["name"] for t in brain.TOOLS + [brain.PESQUISA_TOOL] + ferramentas.TOOLS}
+        for n in nomes:
+            self.assertNotIn("terminal", n)
+            self.assertNotIn("claude", n)
+        fonte = (Path(ferramentas.__file__)).read_text(encoding="utf-8") + Path(brain.__file__).read_text(encoding="utf-8")
+        for proibido in ("sessoes", "pty_terminal", "claude_code"):
+            self.assertNotIn(proibido, fonte)
+
+
+@unittest.skipUnless(IS_POSIX, "usa bash e pty (no Windows o mesmo código usa pywinpty)")
+class TestBotaoClaude(TestRotas):
+    def test_botao_escreve_claude_e_registra(self):
+        import websockets
+        bin_ = self.tmp / "bin"
+        bin_.mkdir()
+        falso = bin_ / "claude"
+        falso.write_text("#!/bin/sh\necho CLAUDE-FALSO \"$@\"\n")
+        falso.chmod(0o755)
+        c = chat_store.create_chat("c", pasta="projeto/src")
+        url = f"ws://127.0.0.1:{self.port}/api/terminal/ws?chave=chat:{c['id']}"
+
+        async def go():
+            async with websockets.connect(url, additional_headers={"Origin": f"http://127.0.0.1:{self.port}"}) as ws:
+                await asyncio.wait_for(ws.recv(), 10)
+                await ws.send(json.dumps({"type": "claude", "continuar": True}))
+                acc = ""
+                while "CLAUDE-FALSO --continue" not in acc:
+                    acc += await asyncio.wait_for(ws.recv(), 10)
+                return acc
+
+        with mock.patch.dict(os.environ, {"PATH": f"{bin_}:{os.environ.get('PATH', '')}"}), \
+                mock.patch.object(config, "load_config", return_value=self.cfg):
+            asyncio.run(go())
+        ev = [x for x in registro.ultimos(20) if x["evento"] == "claude_code_iniciado"]
+        self.assertEqual((ev[-1]["chave"], ev[-1]["pasta"], ev[-1]["continuar"]), (f"chat:{c['id']}", "projeto/src", True))
+
+    def test_trecho_sai_sem_chaves(self):
+        chave = "gsk_" + "a" * 40
+        st, d = self.req("POST", "/api/terminal/trecho", {"texto": f"erro: {chave}"})
+        self.assertEqual(st, 200)
+        self.assertNotIn(chave, d["texto"])

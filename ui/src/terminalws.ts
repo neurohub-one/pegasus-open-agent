@@ -10,6 +10,8 @@ export function urlTerminal(pasta?: string, loc: Pick<Location, 'protocol' | 'ho
 
 export const entrada = (data: string) => JSON.stringify({ type: 'input', data });
 export const assumir = () => JSON.stringify({ type: 'assumir' });
+/** Botão Claude Code: quem escreve o comando é o servidor (só `claude` ou `claude --continue`). */
+export const pedirClaude = (continuar: boolean) => JSON.stringify({ type: 'claude', continuar });
 export const redimensionar = (cols: number, rows: number) => JSON.stringify({ type: 'resize', cols, rows });
 
 export type MensagemTerminal =

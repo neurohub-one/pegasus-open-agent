@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { assumir, entrada, esperaReconexao, interpretar, redimensionar, urlTerminal } from '../terminalws';
+import { assumir, entrada, esperaReconexao, interpretar, pedirClaude, redimensionar, urlTerminal } from '../terminalws';
 
 export type EstadoTerminal = 'conectando' | 'aberto' | 'reconectando' | 'fechado';
 
@@ -19,18 +19,22 @@ interface Props {
   reabrir?: number;
   /** Muda para esta janela assumir a escrita. */
   assumirSinal?: number;
-  /** Fase 6 (N4): texto a escrever no terminal por um botão da pessoa (ex.: `claude\r`). */
-  enviar?: { texto: string; n: number } | null;
+  /** Fase 6 (N4): botão Claude Code (o servidor escreve `claude` ou `claude --continue`). */
+  claudeSinal?: { continuar: boolean; n: number } | null;
+  /** Fase 6 (N5): o trecho selecionado agora no terminal. */
+  onSelecao?: (texto: string) => void;
 }
 
 /** PowerShell real dentro do app. O que você digita roda direto: é o terminal do seu computador. */
-export function TerminalPanel({ pasta, chave, semBarra, onEstado, reabrir: reabrirFora = 0, assumirSinal = 0, enviar }: Props) {
+export function TerminalPanel({ pasta, chave, semBarra, onEstado, reabrir: reabrirFora = 0, assumirSinal = 0, claudeSinal, onSelecao }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const [estado, setEstado] = useState<EstadoTerminal>('conectando');
   const [erro, setErro] = useState('');
   const [escritor, setEscritor] = useState(true);
   const [reabrir, setReabrir] = useState(0);
+  const onSelecaoRef = useRef(onSelecao);
+  onSelecaoRef.current = onSelecao;
 
   useEffect(() => {
     if (!host.current) return;
@@ -97,6 +101,7 @@ export function TerminalPanel({ pasta, chave, semBarra, onEstado, reabrir: reabr
     };
     conectar();
     const dados = term.onData((d) => wsRef.current?.readyState === WebSocket.OPEN && wsRef.current.send(entrada(d)));
+    const sel = term.onSelectionChange(() => onSelecaoRef.current?.(term.getSelection()));
     const tam = term.onResize(({ cols, rows }) => wsRef.current?.readyState === WebSocket.OPEN && wsRef.current.send(redimensionar(cols, rows)));
     const obs = new ResizeObserver(ajustar);
     obs.observe(host.current);
@@ -105,6 +110,7 @@ export function TerminalPanel({ pasta, chave, semBarra, onEstado, reabrir: reabr
       window.clearTimeout(timer);
       obs.disconnect();
       dados.dispose();
+      sel.dispose();
       tam.dispose();
       const ws = wsRef.current;
       if (ws) {
@@ -123,8 +129,8 @@ export function TerminalPanel({ pasta, chave, semBarra, onEstado, reabrir: reabr
   }, [assumirSinal]);
 
   useEffect(() => {
-    if (enviar && wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.send(entrada(enviar.texto));
-  }, [enviar?.n]);
+    if (claudeSinal && wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.send(pedirClaude(claudeSinal.continuar));
+  }, [claudeSinal?.n]);
 
   return (
     <div className="term-wrap">

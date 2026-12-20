@@ -50,3 +50,11 @@ describe('sessões que sobrevivem (Fase 6)', () => {
     expect([0, 1, 2, 3, 4, 5].map(esperaReconexao)).toEqual([1000, 2000, 4000, 8000, 15000, 15000]);
   });
 });
+
+describe('Claude Code (Fase 6)', () => {
+  it('pede claude e claude --continue ao servidor', async () => {
+    const { pedirClaude } = await import('./terminalws');
+    expect(JSON.parse(pedirClaude(false))).toEqual({ type: 'claude', continuar: false });
+    expect(JSON.parse(pedirClaude(true))).toEqual({ type: 'claude', continuar: true });
+  });
+});
