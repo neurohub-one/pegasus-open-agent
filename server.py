@@ -36,6 +36,7 @@ import conhecimento
 import conselho
 import modos
 import oticas
+import evolucao
 import pendentes
 import perfil
 import leitura
@@ -591,6 +592,39 @@ def create_app() -> FastAPI:
     async def perfil_apagar(sid: str):
         if not sid.isdigit() or not await call(perfil.apagar, int(sid)):
             raise HttpError(404, "Sinal não encontrado.")
+        return json_response(200, {"ok": True})
+
+    # ---- Fase 7 (parte 4): ciclo de evolução e lembretes (só aplica com a aprovação da pessoa)
+    @r.get("/api/evolucao")
+    async def evolucao_estado():
+        return json_response(200, {"ok": True, **await call(evolucao.estado, config.load_config())})
+
+    @r.post("/api/evolucao/sugestoes/{sid}/{acao}")
+    async def evolucao_decidir(sid: str, acao: str):
+        if not sid.isdigit() or acao not in ("aceitar", "recusar"):
+            raise HttpError(404, "Sugestão não encontrada.")
+        try:
+            r_ = await call(evolucao.decidir, int(sid), acao == "aceitar")
+        except evolucao.EvolucaoErro as e:
+            raise HttpError(404, str(e))
+        return json_response(200, {"ok": True, **r_})
+
+    @r.delete("/api/evolucao/preferencias/{pid}")
+    async def evolucao_remover_preferencia(pid: str):
+        if not pid.isdigit() or not await call(evolucao.remover_preferencia, int(pid)):
+            raise HttpError(404, "Preferência não encontrada.")
+        return json_response(200, {"ok": True})
+
+    @r.post("/api/evolucao/lembretes/{lid}/feito")
+    async def evolucao_lembrete_feito(lid: str):
+        if not lid.isdigit() or not await call(evolucao.lembrete_feito, int(lid)):
+            raise HttpError(404, "Lembrete não encontrado.")
+        return json_response(200, {"ok": True})
+
+    @r.delete("/api/evolucao/lembretes/{lid}")
+    async def evolucao_remover_lembrete(lid: str):
+        if not lid.isdigit() or not await call(evolucao.remover_lembrete, int(lid)):
+            raise HttpError(404, "Lembrete não encontrado.")
         return json_response(200, {"ok": True})
 
     @r.patch("/api/chats/{chat_id}")

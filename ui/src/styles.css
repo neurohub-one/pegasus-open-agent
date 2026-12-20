@@ -492,3 +492,8 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .espelho-frentes { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
 .espelho-frentes li.fora strong { color: var(--accent); }
 .espelho-comentario { margin: 8px 0; padding: 8px 12px; border-left: 2px solid var(--border-hover); background: var(--bg-elevated); border-radius: calc(var(--radius) - 4px); font-size: .92em; }
+.espelho-evolucao { margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
+.espelho-sugestao { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.lembretes-aviso { display: flex; flex-direction: column; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--bg-elevated); }
+.lembretes-aviso .lembrete { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lembretes-aviso .lembrete span { flex: 1; min-width: 12em; }

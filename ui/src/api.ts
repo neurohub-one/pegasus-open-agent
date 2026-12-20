@@ -520,6 +520,18 @@ export interface Diario {
   retrato?: Retrato | null;
 }
 
+// ---- Fase 7 (parte 4): ciclo de evolução e lembretes (só valem com a aprovação da pessoa)
+export interface Sugestao { id: number; tipo: 'preferencia' | 'lembrete'; texto: string; criada_em: number }
+export interface Preferencia { id: number; chave: string; instrucao: string; criada_em: number }
+export interface Lembrete { id: number; chave: string; texto: string; proximo_em: number }
+export interface Evolucao {
+  ativo: boolean;
+  sugestoes: Sugestao[];
+  preferencias: Preferencia[];
+  lembretes: Lembrete[];
+  vencidos: Lembrete[];
+}
+
 // ---- Guardar e apagar conversas (lixeira de 30 dias)
 export interface ConversaGuardada {
   nota: string;
@@ -835,6 +847,12 @@ export const api = {
   diario: (dias = 30) => request<Diario>('GET', `/api/perfil?dias=${encodeURIComponent(String(dias))}`),
   apagarSinal: (id: number) => request<{ ok: boolean }>('DELETE', `/api/perfil/sinais/${encodeURIComponent(String(id))}`),
   apagarDiario: () => request<{ apagados: number }>('DELETE', '/api/perfil/sinais'),
+  evolucao: () => request<Evolucao>('GET', '/api/evolucao'),
+  decidirSugestao: (id: number, aceitar: boolean) =>
+    request<{ situacao: string }>('POST', `/api/evolucao/sugestoes/${encodeURIComponent(String(id))}/${aceitar ? 'aceitar' : 'recusar'}`, {}),
+  removerPreferencia: (id: number) => request<{ ok: boolean }>('DELETE', `/api/evolucao/preferencias/${encodeURIComponent(String(id))}`),
+  lembreteFeito: (id: number) => request<{ ok: boolean }>('POST', `/api/evolucao/lembretes/${encodeURIComponent(String(id))}/feito`, {}),
+  removerLembrete: (id: number) => request<{ ok: boolean }>('DELETE', `/api/evolucao/lembretes/${encodeURIComponent(String(id))}`),
   pendentes: () => request<PendentesStatus>('GET', '/api/pendentes'),
   salvarPendentes: (pasta: string) => request<PublicConfig>('POST', '/api/config', { pendentes_pasta: pasta }),
   processarPendentes: () => request<PendentesRodada & { status: PendentesStatus }>('POST', '/api/pendentes/processar', {}),
