@@ -35,6 +35,7 @@ import config
 import importador
 import conhecimento
 import conselho
+import diagnostico
 import midia
 import modos
 import oticas
@@ -803,6 +804,12 @@ def create_app() -> FastAPI:
         filename = os.path.basename(request.headers.get("x-filename") or "") or "gravacao.webm"
         result = await call(groq_client.transcribe_audio, cfg, audio, ctype, filename)
         return json_response(200, {"ok": True, **result})
+
+    # ---- status do Pegasus: o que funciona, o que falta e o que está quebrado (sem gastar crédito)
+    @r.get("/api/diagnostico")
+    async def diagnostico_geral(request: Request):
+        erro = _BRIDGE_ERROR if opencode_bridge is None else None
+        return json_response(200, await call(diagnostico.geral, config.load_config(), erro or None))
 
     # ---- pesquisa na web: qual fonte está valendo (SearXNG ou reserva) e o que falta
     @r.get("/api/pesquisa")

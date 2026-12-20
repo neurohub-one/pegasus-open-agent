@@ -308,6 +308,21 @@ export interface PesquisaEstado {
   pesquisa_reserva: string;
 }
 
+export interface DiagnosticoItem {
+  id: string;
+  grupo: string;
+  nome: string;
+  estado: 'ok' | 'falta' | 'desligado' | 'quebrado';
+  detalhe: string;
+  como: string;
+  configuracao: string[];
+}
+
+export interface Diagnostico {
+  itens: DiagnosticoItem[];
+  resumo: { ok: number; falta: number; desligado: number; quebrado: number };
+}
+
 export interface PublicConfig {
   groq_key_configured: boolean;
   groq_key_masked: string;
@@ -941,6 +956,7 @@ export const api = {
   diario: (dias = 30) => request<Diario>('GET', `/api/perfil?dias=${encodeURIComponent(String(dias))}`),
   apagarSinal: (id: number) => request<{ ok: boolean }>('DELETE', `/api/perfil/sinais/${encodeURIComponent(String(id))}`),
   apagarDiario: () => request<{ apagados: number }>('DELETE', '/api/perfil/sinais'),
+  diagnostico: () => request<Diagnostico>('GET', '/api/diagnostico'),
   pesquisa: () => request<PesquisaEstado>('GET', '/api/pesquisa'),
   salvarPesquisa: (campos: { pesquisa?: string; pesquisa_reserva?: string }) => request<PublicConfig>('POST', '/api/config', campos),
   celular: () => request<CelularStatus>('GET', '/api/celular'),
