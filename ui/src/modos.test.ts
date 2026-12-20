@@ -33,3 +33,13 @@ describe('modos de conversa', () => {
     expect(out.map((r) => r.id)).toEqual(['s2', 's1', 'a', 'r']);
   });
 });
+
+describe('Conselho', () => {
+  it('só para de acompanhar quando a rodada termina', async () => {
+    const { rodadaAcabou } = await import('./modos');
+    expect(rodadaAcabou({ situacao: 'rodando' })).toBe(false);
+    expect(rodadaAcabou({ situacao: 'esperando' })).toBe(false);
+    expect(rodadaAcabou({ situacao: 'pronto' })).toBe(true);
+    expect(rodadaAcabou({ situacao: 'erro' })).toBe(true);
+  });
+});

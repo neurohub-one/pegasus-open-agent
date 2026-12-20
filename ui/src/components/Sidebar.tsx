@@ -269,7 +269,7 @@ export function Sidebar(p: Props) {
               onClick={p.onModos}
               title="Modos de conversa: o molde de cada um e as referências oficiais"
             >
-              <span>◈ Modos de conversa</span>
+              <span>◈ Modos e Conselho</span>
             </button>
             <button
               type="button"

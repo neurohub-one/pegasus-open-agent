@@ -446,6 +446,30 @@ export interface ModoConversa {
   fontes: string[];
 }
 
+export interface LeituraConselho {
+  modo: string;
+  nome: string;
+  etapa: 'entender' | 'ampliar' | 'questionar';
+  texto: string;
+}
+export interface RodadaConselho {
+  id: string;
+  situacao: 'rodando' | 'esperando' | 'pronto' | 'erro';
+  etapa: string;
+  nota: string;
+  titulo: string;
+  modos: string[];
+  motivo: string;
+  leituras: LeituraConselho[];
+  perguntas: string[];
+  respostas: string;
+  verificar: string[];
+  parecer: string;
+  caminho: string;
+  erro: string;
+  avisos: string[];
+}
+
 // ---- Fase 5: biblioteca de conhecimento
 /** O que buscar para tapar uma lacuna (calculado pelo Python; `pesquisa` vai para o chat). */
 export interface SugestaoBusca {
@@ -737,6 +761,14 @@ export const api = {
     ),
   apagarReferencia: (modo: string, id: string) =>
     request<{ ok: boolean }>('DELETE', `/api/modos/${encodeURIComponent(modo)}/referencias/${encodeURIComponent(id)}`),
+
+  conselhoEstimativa: (modos: string[]) =>
+    request<{ chamadas_forte: number; pesquisas_max: number }>('GET', `/api/conselho/estimativa?modos=${encodeURIComponent(modos.join(','))}`),
+  conselho: (body: { nota?: string; texto?: string; modos?: string[]; perguntar?: boolean }) =>
+    request<{ rodada: RodadaConselho }>('POST', '/api/conselho', body).then((d) => d.rodada),
+  rodadaConselho: (id: string) => request<{ rodada: RodadaConselho }>('GET', `/api/conselho/${encodeURIComponent(id)}`).then((d) => d.rodada),
+  responderConselho: (id: string, body: { respostas?: string; seguir?: boolean }) =>
+    request<{ rodada: RodadaConselho }>('POST', `/api/conselho/${encodeURIComponent(id)}/responder`, body).then((d) => d.rodada),
 
   acervo: () => request<Acervo>('GET', '/api/conhecimento'),
   conceito: (nome: string, lente = 'padrao') =>

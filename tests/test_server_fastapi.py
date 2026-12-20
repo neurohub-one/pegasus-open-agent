@@ -72,7 +72,9 @@ NEW_ROUTES = {("POST", "/api/chat/stream"), ("POST", "/api/config/test-provider"
               # Fase 6: modos de conversa
               ("GET", "/api/modos"), ("POST", "/api/modos/{mid}/referencias"),
               ("POST", "/api/modos/{mid}/referencias/pesquisar"), ("PATCH", "/api/modos/{mid}/referencias/{rid}"),
-              ("DELETE", "/api/modos/{mid}/referencias/{rid}")}
+              ("DELETE", "/api/modos/{mid}/referencias/{rid}"),
+              ("GET", "/api/conselho/estimativa"), ("POST", "/api/conselho"), ("GET", "/api/conselho/{rid}"),
+              ("POST", "/api/conselho/{rid}/responder")}
 
 
 class TestFastApiServer(unittest.TestCase):

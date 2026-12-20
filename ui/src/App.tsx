@@ -57,7 +57,7 @@ type View =
   | ({ kind: 'spec' } & SpecSource)
   | { kind: 'oc-panel'; runId: string | null }
   | { kind: 'agentes' }
-  | { kind: 'modos' }
+  | { kind: 'modos'; nota?: string }
   | { kind: 'biblioteca' }
   | { kind: 'computador' }
   | { kind: 'lixeira' }
@@ -429,7 +429,7 @@ export function App() {
                   : view.kind === 'agentes'
                     ? 'Agentes'
                     : view.kind === 'modos'
-                      ? 'Modos de conversa'
+                      ? 'Modos e Conselho'
                     : view.kind === 'biblioteca'
                       ? 'Biblioteca'
                       : view.kind === 'lixeira'
@@ -667,6 +667,10 @@ export function App() {
               <AgentesView />
             ) : view.kind === 'modos' ? (
               <ModosView
+                key={view.nota || ''}
+                nota={view.nota}
+                notes={allNotes}
+                onOpenNote={openNote}
                 onUsar={(id) => {
                   setModoConversa(id);
                   setView({ kind: 'chat' });
@@ -701,6 +705,7 @@ export function App() {
                 onClosed={() => setView({ kind: 'chat' })}
                 onSpec={openSpec && ((path) => openSpec([path]))}
                 onStart={(path, title, mode, text) => startFromNote(path, title, mode, text)}
+                onConselho={(path) => setView({ kind: 'modos', nota: path })}
                 printable
                 onSide={
                   view.kind === 'note' || view.kind === 'memory'

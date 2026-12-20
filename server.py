@@ -33,6 +33,7 @@ import chat_store
 import config
 import importador
 import conhecimento
+import conselho
 import modos
 import leitura
 import groq_client
@@ -841,6 +842,36 @@ def create_app() -> FastAPI:
         if not await call(modos.remover_referencia, mid, rid):
             raise HttpError(404, "Referência não encontrada.")
         return json_response(200, {"ok": True})
+
+    # ---- Fase 6: Conselho (rodada por vários modos, parecer salvo em 08-Conselho)
+    @r.get("/api/conselho/estimativa")
+    async def conselho_estimativa(request: Request):
+        q = _query(request)
+        ids = [x for x in (q.get("modos") or "").split(",") if x]
+        cfg = config.load_config()
+        n = len(conselho.ordenar(ids)) if ids else len(conselho.PADRAO)
+        pesquisa = await call(brain.pesquisa_ativa_para, cfg)
+        return json_response(200, {"ok": True, **conselho.estimativa(n, not ids, pesquisa)})
+
+    @r.post("/api/conselho")
+    async def conselho_iniciar(request: Request):
+        body = await json_body(request)
+        escolhidos = body.get("modos") if isinstance(body.get("modos"), list) else None
+        rid = await call(conselho.iniciar, config.load_config(), str(body.get("nota") or "") or None,
+                         str(body.get("texto") or "") or None, escolhidos, body.get("perguntar") is not False)
+        return json_response(200, {"ok": True, "rodada": await call(conselho.rodada, rid)})
+
+    @r.get("/api/conselho/{rid}")
+    async def conselho_ver(rid: str):
+        return json_response(200, {"ok": True, "rodada": await call(conselho.rodada, rid)})
+
+    @r.post("/api/conselho/{rid}/responder")
+    async def conselho_responder(rid: str, request: Request):
+        body = await json_body(request)
+        if body.get("seguir") is True:
+            return json_response(200, {"ok": True, "rodada": await call(conselho.seguir_sem_responder, rid)})
+        return json_response(200, {"ok": True, "rodada": await call(conselho.responder, rid,
+                                                                    str(body.get("respostas") or ""))})
 
     # ---- Fase 5: biblioteca de conhecimento (acervo curado)
     @r.get("/api/conhecimento")
