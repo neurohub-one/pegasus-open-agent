@@ -10,6 +10,7 @@ const STATUS: Record<Autoedicao['status'], string> = {
 
 function Sessao({ s, onChange }: { s: Autoedicao; onChange: () => void }) {
   const [diff, setDiff] = useState<string | null>(null);
+  const [alertas, setAlertas] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [erro, setErro] = useState('');
   const [info, setInfo] = useState('');
@@ -66,6 +67,12 @@ function Sessao({ s, onChange }: { s: Autoedicao; onChange: () => void }) {
               <pre className="ficha-instr">{s.testes.saida}</pre>
             </details>
           )}
+          {diff !== null && alertas.length > 0 && (
+            <div className="com-alerta small" role="alert">
+              <strong>Confira antes de rodar os testes (eles executam este código no seu PC):</strong>
+              <ul>{alertas.map((a) => <li key={a}>{a}</li>)}</ul>
+            </div>
+          )}
           {diff !== null && <pre className="ficha-instr diff-pre">{diff || '(sem diferenças)'}</pre>}
         </>
       )}
@@ -76,14 +83,24 @@ function Sessao({ s, onChange }: { s: Autoedicao; onChange: () => void }) {
       <div className="pending-actions">
         {ativa && (
           <>
-            <button type="button" className="btn ghost small" disabled={busy} onClick={() => void rodar(async () => setDiff((await api.autoedicaoDiff(s.id)).diff))}>
+            <button type="button" className="btn ghost small" disabled={busy} onClick={() => void rodar(async () => {
+              const d = await api.autoedicaoDiff(s.id);
+              setDiff(d.diff);
+              setAlertas(d.alertas || []);
+            })}>
               Ver mudanças
             </button>
             <div className="spacer" />
             <button type="button" className="btn ghost small" disabled={busy || s.testes_rodando} onClick={() => window.confirm('Descartar a cópia e tudo o que foi mudado nela?') && void rodar(() => api.autoedicaoDescartar(s.id))}>
               Descartar
             </button>
-            <button type="button" className="btn small" disabled={busy || s.testes_rodando || s.arquivos.length === 0} onClick={() => void rodar(() => api.autoedicaoTestar(s.id))}>
+            <button
+              type="button"
+              className="btn small"
+              disabled={busy || s.testes_rodando || s.arquivos.length === 0 || !s.diff_visto}
+              title={s.diff_visto ? '' : 'Veja as mudanças primeiro: os testes executam o código da cópia no seu PC'}
+              onClick={() => void rodar(() => api.autoedicaoTestar(s.id))}
+            >
               Rodar testes
             </button>
             <button

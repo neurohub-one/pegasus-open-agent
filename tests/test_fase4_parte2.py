@@ -166,6 +166,7 @@ class TestAutoedicao(Base):
         self.assertEqual((pasta / "valor.txt").read_text(), "2\n")
         self.assertIn("valor.txt", [a["caminho"] for a in autoedicao.publico(autoedicao.obter(aid))["arquivos"]])
         # Testes falham (o teste exige valor 1): não aplica.
+        autoedicao.diff(aid)  # a pessoa vê as mudanças antes de testar
         autoedicao.rodar_testes(aid, sincrono=True)
         self.assertFalse(autoedicao.obter(aid)["testes"]["passou"])
         with self.assertRaises(autoedicao.AutoedicaoErro):
@@ -173,6 +174,7 @@ class TestAutoedicao(Base):
         # Conserta a cópia (valor volta a 1 e ganha um arquivo novo), testa, e os testes valem para ESTE estado.
         (pasta / "valor.txt").write_text("1\n")
         (pasta / "novo.txt").write_text("oi\n")
+        autoedicao.diff(aid)  # a pessoa vê as mudanças antes de testar
         autoedicao.rodar_testes(aid, sincrono=True)
         t = autoedicao.obter(aid)["testes"]
         self.assertTrue(t["passou"], t["saida"])
@@ -182,10 +184,12 @@ class TestAutoedicao(Base):
         self.assertFalse(autoedicao.publico(autoedicao.obter(aid))["testes_validos"])
         with self.assertRaises(autoedicao.AutoedicaoErro):
             autoedicao.aplicar(aid)
+        autoedicao.diff(aid)  # a pessoa vê as mudanças antes de testar
         autoedicao.rodar_testes(aid, sincrono=True)
         antes = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(self.repo), capture_output=True, text=True).stdout.strip()
         r = autoedicao.aplicar(aid)
         self.assertTrue(r["reiniciando"])
+        self.assertIn("abra um PR", r["mensagem"])
         autoedicao.agendar_reinicio.assert_called_once()
         self.assertEqual((self.repo / "novo.txt").read_text(), "mudou\n")
         self.assertFalse(pasta.exists())  # cópia limpa
@@ -203,6 +207,7 @@ class TestAutoedicao(Base):
         aid = s["id"]
         pasta = autoedicao._pasta(autoedicao.obter(aid))
         (pasta / "extra.txt").write_text("x")
+        autoedicao.diff(aid)  # a pessoa vê as mudanças antes de testar
         autoedicao.rodar_testes(aid, sincrono=True)
         self.assertTrue(autoedicao.obter(aid)["testes"]["passou"])
         (self.repo / "valor.txt").write_text("1\nsujo\n")  # mudança não commitada na versão em uso
@@ -219,6 +224,39 @@ class TestAutoedicao(Base):
         autoedicao.descartar(aid)
         self.assertEqual(autoedicao.obter(aid)["status"], "descartada")
         self.assertFalse(autoedicao._pasta(autoedicao.obter(aid)).exists())
+
+    def test_testes_so_depois_de_ver_o_diff_e_alertas(self):
+        aid = autoedicao.iniciar("Risco")["id"]
+        self.addCleanup(autoedicao.descartar, aid)  # cópia ativa vira pasta permitida: não deixa sobrar
+        pasta = autoedicao._pasta(autoedicao.obter(aid))
+        (pasta / "tests" / "test_ok.py").write_text(
+            (pasta / "tests" / "test_ok.py").read_text() + "\nimport subprocess  # rodaria algo\n", encoding="utf-8")
+        with self.assertRaises(autoedicao.AutoedicaoErro) as ctx:
+            autoedicao.rodar_testes(aid, sincrono=True)
+        self.assertIn("Ver mudanças", ctx.exception.message)
+        self.assertFalse(autoedicao.publico(autoedicao.obter(aid))["diff_visto"])
+        d = autoedicao.diff(aid)
+        self.assertIn("tests/test_ok.py: mexe nos testes (eles rodam quando você clica em Rodar testes)", d["alertas"])
+        self.assertIn("tests/test_ok.py: roda programas", d["alertas"])
+        self.assertTrue(autoedicao.publico(autoedicao.obter(aid))["diff_visto"])
+        (pasta / "valor.txt").write_text("1\n\n", encoding="utf-8")  # mudou depois de ver: precisa ver de novo
+        with self.assertRaises(autoedicao.AutoedicaoErro):
+            autoedicao.rodar_testes(aid, sincrono=True)
+
+    def test_aplicar_barra_chave_no_commit(self):
+        aid = autoedicao.iniciar("Chave")["id"]
+        self.addCleanup(autoedicao.descartar, aid)
+        pasta = autoedicao._pasta(autoedicao.obter(aid))
+        (pasta / "config_local.py").write_text('CHAVE = "gsk_' + "A1b2" * 10 + '"\n', encoding="utf-8")
+        autoedicao.diff(aid)
+        autoedicao.rodar_testes(aid, sincrono=True)
+        self.assertTrue(autoedicao.obter(aid)["testes"]["passou"])
+        with self.assertRaises(autoedicao.AutoedicaoErro) as ctx:
+            autoedicao.aplicar(aid)
+        self.assertIn("checagem de chaves", ctx.exception.message)
+        self.assertNotIn("A1b2A1b2", ctx.exception.message)  # a chave não aparece na mensagem
+        self.assertFalse((self.repo / "config_local.py").exists())  # nada foi aplicado
+        autoedicao.agendar_reinicio.assert_not_called()
 
     def test_ia_nao_tem_ferramenta_de_testar_nem_aplicar(self):
         nomes = {t["name"] for t in ferramentas.TOOLS}

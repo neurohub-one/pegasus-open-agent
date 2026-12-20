@@ -208,10 +208,11 @@ class Gerenciador:
 
     def _finalizar(self, sg: SessaoGerida, motivo: str) -> None:
         janelas = sg._fechar()
-        for j in janelas:
-            j.entregar(None)
+        # Registra antes de avisar as janelas: quem recebe o "fim" pode ler o registro na mesma hora.
         if janelas or motivo:
             registro.anotar("terminal_fechado", chave=sg.chave, pasta=sg.pasta, motivo=motivo)
+        for j in janelas:
+            j.entregar(None)
 
     def limpar_ociosas(self, cfg: dict) -> list[str]:
         limite = int(cfg.get("terminal_ocioso_min") or 60) * 60

@@ -497,6 +497,8 @@ export interface Autoedicao {
   arquivos: { caminho: string; adicionadas: string; removidas: string }[];
   testes: { passou: boolean; em: number; duracao_s: number; resumo: string; saida: string } | null;
   testes_validos: boolean;
+  /** A pessoa já viu o diff deste estado da cópia (os testes só rodam depois disso). */
+  diff_visto?: boolean;
   testes_rodando?: boolean;
   aplicado?: { antes: string; depois: string; em: number } | null;
   erro?: string;
@@ -627,6 +629,14 @@ export interface ConversaGuardada {
   notas_ligadas: string[];
   avisos: string[];
 }
+export interface NotaNaLixeira {
+  id: string;
+  path: string;
+  title: string;
+  apagada_em: number;
+  apaga_em: number;
+}
+
 export interface ChatNaLixeira extends Chat {
   deleted_at: number;
   apaga_em: number;
@@ -1042,10 +1052,18 @@ export const api = {
   readNote: (path: string) => request<VaultNote>('GET', `/api/vault/note?${q(path)}`),
   createNote: (folder: string, title: string, content: string) =>
     request<{ path: string }>('POST', '/api/vault/note', { folder, title, content }),
-  updateNote: (path: string, content: string) => request<{ path: string }>('PUT', '/api/vault/note', { path, content }),
-  deleteNote: (path: string) => request<{ ok: boolean }>('DELETE', `/api/vault/note?${q(path)}`),
+  /** `base`: o conteúdo que a pessoa viu no diff. Se a nota mudou desde então, o servidor recusa (409, nota_mudou). */
+  updateNote: (path: string, content: string, base?: string) =>
+    request<{ path: string }>('PUT', '/api/vault/note', base === undefined ? { path, content } : { path, content, base }),
+  /** Manda a nota para a lixeira do Vault (volta em até 30 dias). */
+  deleteNote: (path: string) => request<{ ok: boolean; dias: number }>('DELETE', `/api/vault/note?${q(path)}`),
   readMemory: () => request<{ path: string; content: string }>('GET', '/api/vault/memory'),
-  saveMemory: (content: string) => request<{ path: string }>('PUT', '/api/vault/memory', { content }),
+  saveMemory: (content: string, base?: string) =>
+    request<{ path: string }>('PUT', '/api/vault/memory', base === undefined ? { content } : { content, base }),
+  lixeiraNotas: () => request<{ notas: NotaNaLixeira[]; dias: number }>('GET', '/api/vault/lixeira'),
+  restaurarNota: (id: string) =>
+    request<{ path: string }>('POST', `/api/vault/lixeira/${encodeURIComponent(id)}/restaurar`, {}).then((d) => d.path),
+  apagarNotaDeVez: (id: string) => request<{ ok: boolean }>('DELETE', `/api/vault/lixeira/${encodeURIComponent(id)}`),
   openVaultFolder: () => request<{ ok: boolean }>('POST', '/api/system/open-vault-folder', {}),
 
   ocAgents: () => request<{ agents: OcAgent[]; default_agent?: string }>('GET', '/api/opencode/agents'),
@@ -1167,7 +1185,8 @@ export const api = {
   autoedicoes: () => request<{ sessoes: Autoedicao[] }>('GET', '/api/autoedicao').then((d) => d.sessoes),
   autoedicaoIniciar: (titulo: string) =>
     request<{ sessao: Autoedicao }>('POST', '/api/autoedicao', { titulo }).then((d) => d.sessao),
-  autoedicaoDiff: (id: string) => request<{ diff: string; cortado: boolean }>('GET', `/api/autoedicao/${id}/diff`),
+  autoedicaoDiff: (id: string) =>
+    request<{ diff: string; cortado: boolean; alertas: string[] }>('GET', `/api/autoedicao/${id}/diff`),
   autoedicaoTestar: (id: string) => request<{ sessao: Autoedicao }>('POST', `/api/autoedicao/${id}/testar`, {}),
   autoedicaoObter: (id: string) =>
     request<{ sessao: Autoedicao; testes: Autoedicao['testes'] }>('GET', `/api/autoedicao/${id}`),
