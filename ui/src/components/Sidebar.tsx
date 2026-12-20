@@ -189,80 +189,98 @@ export function Sidebar(p: Props) {
         + Nova conversa
       </button>
       <div className="sb-scroll">
-        {pinned.length > 0 && (
-          <section aria-label="Fixados">
-            <h2 className="sb-title">Fixados</h2>
-            {list(pinned)}
+        <div className="sb-group" role="group" aria-label="Conversas">
+          {pinned.length > 0 && (
+            <section aria-label="Fixados">
+              <h2 className="sb-title">Fixados</h2>
+              {list(pinned)}
+            </section>
+          )}
+          <section aria-label="Conversas">
+            <h2 className="sb-title">Conversas</h2>
+            {rest.length > 0 ? (
+              list(rest)
+            ) : (
+              <p className="sb-empty">{p.loading ? 'Carregando…' : term ? 'Nenhuma conversa encontrada.' : 'Nenhuma conversa ainda.'}</p>
+            )}
           </section>
-        )}
-        <section aria-label="Projetos">
-          <div className="sb-title-row">
-            <h2 className="sb-title">Projetos</h2>
-            <button type="button" className="mini-btn" onClick={p.onNewProject} title="Projeto com instruções, arquivos e notas fixas">
-              + Novo
-            </button>
-          </div>
-          {shownProjects.map((x) => {
-            const its = byProject.get(x.id) || [];
-            const isOpen = open[`proj:${x.id}`] || (!!term && its.length > 0) || its.some((c) => c.id === p.activeChatId);
-            return (
-              <div key={x.id} className="folder">
-                <div className="folder-row">
-                  <button
-                    type="button"
-                    className="icon-btn xs"
-                    aria-expanded={isOpen}
-                    aria-label={(isOpen ? 'Recolher ' : 'Abrir ') + x.name}
-                    onClick={() => setOpen((o) => ({ ...o, [`proj:${x.id}`]: !isOpen }))}
-                  >
-                    {isOpen ? '▾' : '▸'}
-                  </button>
-                  <button
-                    type="button"
-                    className={'chat-item folder-btn' + (x.id === p.activeProjectId ? ' active' : '')}
-                    onClick={() => p.onOpenProject(x.id)}
-                    title={x.name}
-                  >
-                    <span>{x.name}</span>
-                    <small>{its.length}</small>
-                  </button>
-                </div>
-                {isOpen && (its.length ? <div className="nested">{list(its)}</div> : <p className="sb-empty nested">Sem conversas ainda.</p>)}
-              </div>
-            );
-          })}
-          {shownProjects.length === 0 && <p className="sb-empty">{term ? 'Nenhum projeto encontrado.' : 'Nenhum projeto ainda.'}</p>}
-        </section>
-        {(ocProjects.length > 0 || p.ocAvailable) && (
-          <section aria-label="Projetos OpenCode">
+        </div>
+        <div className="sb-group" role="group" aria-label="Projetos">
+          <section aria-label="Projetos">
             <div className="sb-title-row">
-              <h2 className="sb-title">Projetos OpenCode</h2>
+              <h2 className="sb-title">Projetos</h2>
+              <button type="button" className="mini-btn" onClick={p.onNewProject} title="Projeto com instruções, arquivos e notas fixas">
+                + Novo
+              </button>
+            </div>
+            {shownProjects.map((x) => {
+              const its = byProject.get(x.id) || [];
+              const isOpen = open[`proj:${x.id}`] || (!!term && its.length > 0) || its.some((c) => c.id === p.activeChatId);
+              return (
+                <div key={x.id} className="folder">
+                  <div className="folder-row">
+                    <button
+                      type="button"
+                      className="icon-btn xs"
+                      aria-expanded={isOpen}
+                      aria-label={(isOpen ? 'Recolher ' : 'Abrir ') + x.name}
+                      onClick={() => setOpen((o) => ({ ...o, [`proj:${x.id}`]: !isOpen }))}
+                    >
+                      {isOpen ? '▾' : '▸'}
+                    </button>
+                    <button
+                      type="button"
+                      className={'chat-item folder-btn' + (x.id === p.activeProjectId ? ' active' : '')}
+                      onClick={() => p.onOpenProject(x.id)}
+                      title={x.name}
+                    >
+                      <span>{x.name}</span>
+                      <small>{its.length}</small>
+                    </button>
+                  </div>
+                  {isOpen && (its.length ? <div className="nested">{list(its)}</div> : <p className="sb-empty nested">Sem conversas ainda.</p>)}
+                </div>
+              );
+            })}
+            {shownProjects.length === 0 && <p className="sb-empty">{term ? 'Nenhum projeto encontrado.' : 'Nenhum projeto ainda.'}</p>}
+          </section>
+          {(ocProjects.length > 0 || p.ocAvailable) && (
+            <section aria-label="Projetos OpenCode">
+              <div className="sb-title-row">
+                <h2 className="sb-title">Projetos OpenCode</h2>
+                {p.ocAvailable && (
+                  <button type="button" className="mini-btn" onClick={p.onNewOc} title="Nova sessão do OpenCode">
+                    + Projeto
+                  </button>
+                )}
+              </div>
               {p.ocAvailable && (
-                <button type="button" className="mini-btn" onClick={p.onNewOc} title="Nova sessão do OpenCode">
-                  + Projeto
+                <button
+                  type="button"
+                  className={'chat-item panel-link' + (p.ocPanelActive ? ' active' : '')}
+                  onClick={p.onOcPanel}
+                  title="Agentes, linha do tempo e envios de SPEC"
+                >
+                  <span>◎ Painel dos agentes</span>
                 </button>
               )}
-            </div>
-            {p.ocAvailable && (
-              <button
-                type="button"
-                className={'chat-item panel-link' + (p.ocPanelActive ? ' active' : '')}
-                onClick={p.onOcPanel}
-                title="Agentes, linha do tempo e envios de SPEC"
-              >
-                <span>◎ Painel dos agentes</span>
-              </button>
-            )}
-            {p.ocAvailable && (
-              <button
-                type="button"
-                className={'chat-item panel-link' + (p.agentesActive ? ' active' : '')}
-                onClick={p.onAgentes}
-                title="Ficha de cada agente: modelo, ferramentas, permissões e entregas"
-              >
-                <span>☰ Fichas dos agentes</span>
-              </button>
-            )}
+              {p.ocAvailable && (
+                <button
+                  type="button"
+                  className={'chat-item panel-link' + (p.agentesActive ? ' active' : '')}
+                  onClick={p.onAgentes}
+                  title="Ficha de cada agente: modelo, ferramentas, permissões e entregas"
+                >
+                  <span>☰ Fichas dos agentes</span>
+                </button>
+              )}
+              {ocProjects.length > 0 ? list(ocProjects) : <p className="sb-empty">Nenhum projeto ainda.</p>}
+            </section>
+          )}
+        </div>
+        <div className="sb-group" role="group" aria-label="Ferramentas">
+          <section aria-label="Ferramentas">
+            <h2 className="sb-title">Ferramentas</h2>
             <button
               type="button"
               className={'chat-item panel-link' + (p.modosActive ? ' active' : '')}
@@ -303,81 +321,76 @@ export function Sidebar(p: Props) {
             >
               <span>⌫ Lixeira</span>
             </button>
-            {ocProjects.length > 0 ? list(ocProjects) : <p className="sb-empty">Nenhum projeto ainda.</p>}
           </section>
-        )}
-        <section aria-label="Conversas">
-          <h2 className="sb-title">Conversas</h2>
-          {rest.length > 0 ? (
-            list(rest)
-          ) : (
-            <p className="sb-empty">{p.loading ? 'Carregando…' : term ? 'Nenhuma conversa encontrada.' : 'Nenhuma conversa ainda.'}</p>
-          )}
-        </section>
-        <section aria-label="Vault">
-          <div className="sb-title-row">
-            <h2 className="sb-title">Vault</h2>
-            <span className="sb-row-btns">
-              <button type="button" className="mini-btn" onClick={p.onOpenVaultFolder} title="Abrir a pasta do Vault no Explorador">
-                Pasta
-              </button>
-              <button type="button" className="mini-btn" onClick={p.onMemory} title="Abrir MEMORIA.md (memória persistente)">
-                Memória
-              </button>
-            </span>
-          </div>
-          {p.folders.map((f) => {
-            const isOpen = open[f.name] || (!!term && f.count > 0);
-            return (
-              <div key={f.name} className="folder">
-                <div className="folder-row">
-                  <button
-                    type="button"
-                    className="chat-item folder-btn"
-                    aria-expanded={isOpen}
-                    onClick={() => setOpen((o) => ({ ...o, [f.name]: !isOpen }))}
-                  >
-                    <span>{isOpen ? '▾' : '▸'} {f.label}</span>
-                    <small>{f.count}</small>
-                  </button>
-                  <button type="button" className="icon-btn xs" title={`Nova nota em ${f.label}`} aria-label={`Nova nota em ${f.label}`} onClick={() => p.onNewNote(f.name)}>
-                    +
-                  </button>
+        </div>
+        <div className="sb-group" role="group" aria-label="Vault">
+          <section aria-label="Vault">
+            <div className="sb-title-row">
+              <h2 className="sb-title">Vault</h2>
+              <span className="sb-row-btns">
+                <button type="button" className="mini-btn" onClick={p.onOpenVaultFolder} title="Abrir a pasta do Vault no Explorador">
+                  Pasta
+                </button>
+                <button type="button" className="mini-btn" onClick={p.onMemory} title="Abrir MEMORIA.md (memória persistente)">
+                  Memória
+                </button>
+              </span>
+            </div>
+            {p.folders.map((f) => {
+              const isOpen = open[f.name] || (!!term && f.count > 0);
+              return (
+                <div key={f.name} className="folder">
+                  <div className="folder-row">
+                    <button
+                      type="button"
+                      className="chat-item folder-btn"
+                      aria-expanded={isOpen}
+                      onClick={() => setOpen((o) => ({ ...o, [f.name]: !isOpen }))}
+                    >
+                      <span>{isOpen ? '▾' : '▸'} {f.label}</span>
+                      <small>{f.count}</small>
+                    </button>
+                    <button type="button" className="icon-btn xs" title={`Nova nota em ${f.label}`} aria-label={`Nova nota em ${f.label}`} onClick={() => p.onNewNote(f.name)}>
+                      +
+                    </button>
+                  </div>
+                  {isOpen && (
+                    <ul className="chat-list nested">
+                      {f.notes.map((n) => (
+                        <li key={n.path}>
+                          <button
+                            type="button"
+                            className={'chat-item' + (n.path === p.activeNote ? ' active' : '')}
+                            onClick={() => p.onOpenNote(n.path)}
+                            title={n.path}
+                          >
+                            <span>{n.title}</span>
+                            {typeof n.score === 'number' && <small>{n.score.toFixed(1)}</small>}
+                          </button>
+                        </li>
+                      ))}
+                      {f.notes.length === 0 && <li className="sb-empty">Vazia.</li>}
+                    </ul>
+                  )}
                 </div>
-                {isOpen && (
-                  <ul className="chat-list nested">
-                    {f.notes.map((n) => (
-                      <li key={n.path}>
-                        <button
-                          type="button"
-                          className={'chat-item' + (n.path === p.activeNote ? ' active' : '')}
-                          onClick={() => p.onOpenNote(n.path)}
-                          title={n.path}
-                        >
-                          <span>{n.title}</span>
-                          {typeof n.score === 'number' && <small>{n.score.toFixed(1)}</small>}
-                        </button>
-                      </li>
-                    ))}
-                    {f.notes.length === 0 && <li className="sb-empty">Vazia.</li>}
-                  </ul>
-                )}
-              </div>
-            );
-          })}
-        </section>
+              );
+            })}
+          </section>
+        </div>
       </div>
       <div className="sb-footer">
-        <button type="button" className="mini-btn" onClick={p.onSettings}>
-          Configurações
-        </button>
-        <select aria-label="Tema" title="Tema" value={p.theme} onChange={(e) => p.onTheme(e.target.value as Theme)}>
-          {THEMES.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.label}
-            </option>
-          ))}
-        </select>
+        <div className="sb-footer-row">
+          <button type="button" className="mini-btn" onClick={p.onSettings}>
+            Configurações
+          </button>
+          <select aria-label="Tema" title="Tema" value={p.theme} onChange={(e) => p.onTheme(e.target.value as Theme)}>
+            {THEMES.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </div>
         <a href="/antiga" title="Abrir a tela antiga do Pegasus">Tela antiga</a>
       </div>
     </aside>
