@@ -497,3 +497,26 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .lembretes-aviso { display: flex; flex-direction: column; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--bg-elevated); }
 .lembretes-aviso .lembrete { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .lembretes-aviso .lembrete span { flex: 1; min-width: 12em; }
+
+/* ---- menu suspenso (Radix) e ícones da barra lateral */
+.menu {
+  z-index: 50; min-width: 200px; padding: 4px; background: var(--bg-elevated);
+  border: 1px solid var(--border-hover); border-radius: var(--radius); box-shadow: var(--glow);
+}
+.menu-item {
+  position: relative; display: flex; align-items: center; gap: 8px; padding: 7px 10px 7px 28px; border-radius: calc(var(--radius) - 4px);
+  color: var(--text-muted); font-size: .88em; cursor: pointer; outline: none; user-select: none;
+}
+.menu-item > svg:first-child { margin-left: -18px; }
+.menu-item[data-highlighted], .menu-item[data-state='open'] { background: var(--bg-hover); color: var(--text); }
+.menu-item.danger { color: var(--danger); }
+.menu-chevron { margin-left: auto; }
+.menu-check { position: absolute; left: 8px; display: inline-flex; }
+.menu-sep { height: 1px; margin: 4px 0; background: var(--border); }
+.panel-link, .new-chat, .folder-btn, .mini-btn { display: flex; align-items: center; gap: 8px; }
+.new-chat { justify-content: center; }
+.mini-btn { display: inline-flex; gap: 4px; }
+.sb-search-wrap { position: relative; margin: 4px 12px 8px; }
+.sb-search-wrap > svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--text-faint); pointer-events: none; }
+.sb-search-wrap .sb-search { width: 100%; margin: 0; padding-left: 28px; box-sizing: border-box; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; }
