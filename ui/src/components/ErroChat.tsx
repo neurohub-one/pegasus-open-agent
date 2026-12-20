@@ -7,6 +7,8 @@ export interface ChatErro {
   status: number;
   texto: string;
   modo?: string;
+  /** Veio do navegador depois de recarregar: a mensagem não está mais na conversa, então aparece aqui. */
+  restaurado?: boolean;
 }
 
 /** Aviso logo abaixo da mensagem que falhou: o que houve, como resolver e o erro técnico escondido. */
@@ -17,6 +19,11 @@ export function ErroChat(p: { erro: ChatErro; onTentar?: () => void; onConfigura
       <div className="erro-chat-titulo">
         <AlertTriangle size={16} aria-hidden /> {e.titulo}
       </div>
+      {p.erro.restaurado && (
+        <p className="small">
+          Sua mensagem que não foi respondida: <q>{p.erro.texto.length > 300 ? p.erro.texto.slice(0, 300) + '…' : p.erro.texto}</q>
+        </p>
+      )}
       <ul>
         {e.como.map((c) => <li key={c}>{c}</li>)}
       </ul>

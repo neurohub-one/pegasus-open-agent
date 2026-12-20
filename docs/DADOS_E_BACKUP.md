@@ -30,6 +30,16 @@ API de backup do SQLite, cópia consistente). A pasta antiga **não é apagada**
 A migração não roda quando `PEGASUS_DATA_DIR` vem de variável de ambiente, para os testes nunca
 copiarem dados reais.
 
+## Lixeira (conversas e notas)
+
+- **Conversas** apagadas ficam no `pegasus.db` por 30 dias (tela Lixeira) e podem voltar.
+- **Notas do Vault** apagadas vão para a pasta `.lixeira` dentro do Vault (o Obsidian não mostra pastas que
+  começam com ponto) e também ficam 30 dias. Na tela Lixeira dá para restaurar (volta para o mesmo lugar; se já
+  houver outra nota com o mesmo nome, volta como "(restaurada)") ou apagar de vez. Apagar de vez só funciona no PC,
+  não pelo celular.
+- Aplicar a alteração proposta numa nota (o diff) confere de novo, no servidor, se a nota mudou desde a proposta.
+- Uma mensagem que falhou fica guardada no navegador até dar certo: recarregar a página não a perde.
+
 ## Backup e restauração
 
 Script 100% stdlib: `scripts/backup_pegasus.py`.
