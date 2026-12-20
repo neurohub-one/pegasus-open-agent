@@ -64,17 +64,26 @@ def keywords(text: str) -> list:
     return out
 
 
+def _caminho(vault_path) -> Path:
+    """Caminho do Vault já expandido. Precisa ser completo: um caminho relativo (por exemplo um caminho do
+    Windows lido no Linux) criaria o Vault dentro da pasta onde o Pegasus foi aberto, e ele já entrou no Git."""
+    p = Path(str(vault_path or "")).expanduser()
+    if not str(vault_path or "").strip() or not p.is_absolute():
+        raise ValueError("O caminho do Vault (OBSIDIAN_VAULT_PATH) precisa ser completo, ex.: C:\\Users\\...\\Pegasus-Vault.")
+    return p
+
+
 def _root(vault_path) -> Path:
-    return Path(vault_path).expanduser().resolve()
+    return _caminho(vault_path).resolve()
 
 
 def ensure_vault(vault_path) -> bool:
     try:
-        root = Path(vault_path).expanduser()
+        root = _caminho(vault_path)
         for folder in FOLDERS:
             (root / folder).mkdir(parents=True, exist_ok=True)
         return all((root / f).is_dir() for f in FOLDERS)
-    except OSError:
+    except (OSError, ValueError):
         return False
 
 
@@ -488,7 +497,7 @@ def memory_path(vault_path) -> Path:
 def _ensure_memory(vault_path) -> Path:
     target = memory_path(vault_path)
     if not target.is_file():
-        Path(vault_path).expanduser().mkdir(parents=True, exist_ok=True)
+        _caminho(vault_path).mkdir(parents=True, exist_ok=True)
         fm = {"tipo": "memoria", "atualizado_em": today()}
         with _lock:
             try:

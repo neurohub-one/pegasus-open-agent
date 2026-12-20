@@ -276,7 +276,8 @@ def ensure_env() -> None:
         try:
             if ENV_EXAMPLE_PATH.exists():
                 for k, v in _parse_env_text(ENV_EXAMPLE_PATH.read_text(encoding="utf-8")).items():
-                    if v and k not in SECRET_KEYS:
+                    # Caminhos de exemplo (SEU_USUARIO) não valem para ninguém: fica o padrão do Pegasus.
+                    if v and k not in SECRET_KEYS and "SEU_USUARIO" not in v.upper():
                         values[k] = v
         except (OSError, UnicodeDecodeError):
             pass
