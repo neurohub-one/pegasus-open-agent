@@ -479,6 +479,12 @@ export interface Autoedicao {
   erro?: string;
 }
 
+export interface RegistroMaos {
+  ts: number;
+  evento: string;
+  [campo: string]: unknown;
+}
+
 export interface MaosStatus {
   modo: string;
   ativo: boolean;
@@ -1115,6 +1121,10 @@ export const api = {
   autoedicaoDescartar: (id: string) => request<{ ok: boolean }>('POST', `/api/autoedicao/${id}/descartar`, {}),
 
   maosStatus: () => request<MaosStatus>('GET', '/api/maos'),
+  liberarPasta: (caminho: string) => request<{ ok: boolean; nome: string; ja_estava: boolean }>('POST', '/api/maos/pastas', { caminho }),
+  removerPasta: (nome: string) => request<{ ok: boolean }>('DELETE', `/api/maos/pastas/${encodeURIComponent(nome)}`),
+  maosRegistro: (limite = 60) =>
+    request<{ registro: RegistroMaos[] }>('GET', `/api/maos/registro?limite=${encodeURIComponent(String(limite))}`).then((d) => d.registro),
   aprovacao: (id: string) =>
     request<{ aprovacao: Aprovacao }>('GET', `/api/maos/aprovacoes/${encodeURIComponent(id)}`).then((d) => d.aprovacao),
   aprovar: (id: string) =>
