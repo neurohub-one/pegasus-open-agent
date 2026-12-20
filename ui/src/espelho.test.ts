@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barras, passos, quando } from './espelho';
+import { barras, leituraFrente, passos, quando, valorFrente } from './espelho';
 
 describe('diário do espelho (Fase 7)', () => {
   it('barras relativas ao maior valor', () => {
@@ -19,5 +19,16 @@ describe('diário do espelho (Fase 7)', () => {
     expect(passos({ comecou: 1, avancou: 0 })).toBe('começou 1 ideia');
     expect(passos({ comecou: 2, avancou: 1 })).toBe('começou 2 ideias · fez 1 ideia andar');
     expect(passos({ comecou: 0, avancou: 0 })).toBe('');
+  });
+
+  it('termômetro em palavras', () => {
+    const base = { id: 'estado_emocional', nome: 'Estado emocional', medida: '', unidade: '%' };
+    expect(valorFrente(null, '%')).toBe('—');
+    expect(leituraFrente({ ...base, semana: 60, normal: 20, fora_do_padrao: true, direcao: 'acima' }))
+      .toBe('acima do seu normal (60% contra 20%)');
+    expect(leituraFrente({ ...base, semana: 20, normal: 25, fora_do_padrao: false, direcao: null })).toBe('no seu normal');
+    expect(leituraFrente({ ...base, semana: 20, normal: null, fora_do_padrao: false, direcao: null })).toBe('sem normal ainda');
+    expect(leituraFrente({ ...base, id: 'temas', semana: 2, normal: null, fora_do_padrao: true, direcao: null }))
+      .toBe('temas novos nesta semana');
   });
 });

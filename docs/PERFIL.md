@@ -7,7 +7,7 @@ A fase vem em 4 partes:
 | Parte | O que faz | Situação |
 |---|---|---|
 | 1. Diário de sinais | Anota sinais de cada mensagem num banco local | **feita** (`perfil.py`, tela Espelho) |
-| 2. Retrato semanal e termômetro | O modelo forte lê o resumo do diário uma vez por semana; o termômetro compara a semana com o normal | a fazer |
+| 2. Retrato semanal e termômetro | O modelo forte lê o resumo do diário uma vez por semana; o termômetro compara a semana com o normal | **feita** (`perfil.termometro`, `perfil.gerar_retrato`) |
 | 3. Espelho na conversa | O perfil aparece só como comentário separado ("Pelo seu padrão: ...") | a fazer |
 | 4. Ciclo de evolução e lembretes | Sugestões que só valem com o seu ok, e lembretes no app | a fazer |
 
@@ -24,6 +24,33 @@ A fase vem em 4 partes:
   É o que as palavras mostram, não um diagnóstico.
 - **Ver e apagar:** a tela **Espelho** (menu lateral, grupo Ferramentas) mostra o resumo do período e cada sinal.
   Dá para apagar um sinal ou o diário inteiro; o arquivo é compactado depois, para o apagado não ficar nele.
+
+## Parte 2: termômetro e retrato semanal
+
+**Termômetro** (contas do Python, sem modelo): compara os últimos 7 dias com o seu normal, que é a média das até
+6 semanas anteriores com pelo menos 3 mensagens. Só aponta "fora do padrão" com 5 mensagens ou mais na semana e
+2 semanas ou mais no normal. Uma medida por frente do plano:
+
+| Frente | O que mede | Fora do padrão quando |
+|---|---|---|
+| Energia e rotina | % das mensagens entre 22h e 6h | muda 20 pontos ou mais |
+| Foco e execução | % das ideias começadas que andaram | muda 20 pontos ou mais |
+| Jeito de decidir | ideias avaliadas ou decididas na semana | muda 2 ou mais e metade do normal |
+| Estado emocional | % das mensagens com cansaço, trava ou ansiedade | muda 20 pontos ou mais |
+| Temas que puxam | temas da semana fora dos 8 do seu normal | 2 ou mais temas novos |
+| Comunicação | palavras por mensagem | muda 5 ou mais e metade do normal |
+| Sinais de autossabotagem | % das mensagens em que você diz estar travado | muda 20 pontos ou mais |
+
+As medidas são aproximações a partir dos sinais. "Jeito de decidir" e "Comunicação", por exemplo, só olham quantas
+ideias andaram e o tamanho das mensagens.
+
+**Retrato semanal:** uma vez por semana (o Pegasus confere a cada 6 horas, e o botão "Atualizar retrato" da tela
+Espelho faz na hora), o Claude ou o Gemini recebe só as contas do diário (8 semanas resumidas, o termômetro e o
+retrato anterior) e escreve de 3 a 6 itens curtos e uma pergunta "Para observar". Vai com o nível de privacidade
+`perfil`, que o cliente de IA recusa mandar ao Groq. Precisa de pelo menos 10 sinais. O retrato fica no mesmo
+`perfil.db` e some quando o diário é apagado.
+
+O texto pede padrões, sem diagnóstico, sem conselho e sem opinar sobre ideias ou projetos.
 
 ## Regras que valem para a fase inteira
 
