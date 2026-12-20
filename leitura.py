@@ -34,10 +34,18 @@ MAX_TEXTO_ANOTACAO = 200_000
 BLOCO_CHARS = 45_000        # texto por chamada ao modelo forte
 PAGINAS_POR_BLOCO = 20      # sem sumário: capítulos artificiais de N páginas
 MIN_CHARS_CAPITULO = 400    # capítulo menor que isso (folha de rosto, índice) é juntado ao próximo
+# Paciência com o provedor: um livro inteiro passa da cota por minuto da camada gratuita.
+ESPERAS_INSTAVEL = (30, 90, 180)  # s entre novas tentativas quando o provedor falha de passagem (504, 429)
+ESPERA_COTA_MAX = 15 * 60          # espera total por trecho enquanto a cota por minuto ou a pausa seguram
+_dormir = time.sleep               # trocado nos testes
 
 
 class LeituraErro(ValueError):
     pass
+
+
+class CotaDoDia(LeituraErro):
+    """A cota do dia acabou: o tratamento para em vez de gerar fichas vazias."""
 
 
 @dataclass
@@ -136,7 +144,14 @@ def ler_pdf(path: Path) -> Documento:
             marcos.insert(0, ("Início", 0))
         for j, (titulo, ini) in enumerate(marcos):
             fim = marcos[j + 1][1] if j + 1 < len(marcos) else len(paginas)
-            if fim > ini:
+            if fim - ini > 2 * PAGINAS_POR_BLOCO:
+                # Capítulo enorme (ex.: um diário inteiro numa seção só) viraria uma ficha só, rasa:
+                # divide em partes de N páginas, cada uma com a própria ficha.
+                for parte, k in enumerate(range(ini, fim, PAGINAS_POR_BLOCO), 1):
+                    bloco = paginas[k:min(k + PAGINAS_POR_BLOCO, fim)]
+                    caps.append(Capitulo(len(caps) + 1, f"{titulo[:180]} (parte {parte}, p. {bloco[0][0]} a "
+                                                        f"{bloco[-1][0]})", bloco))
+            elif fim > ini:
                 caps.append(Capitulo(len(caps) + 1, titulo[:200], paginas[ini:fim]))
     else:
         for ini in range(0, len(paginas), PAGINAS_POR_BLOCO):
@@ -331,7 +346,42 @@ def _fundir(capitulo: dict, parte: dict) -> None:
         capitulo["descricao"] = parte["descricao"].strip()
 
 
-def tratar_capitulo(cfg: dict, cap: Capitulo, conhecidos: dict, chamar=None) -> tuple[dict, list[str]]:
+def _espera_cota(cfg: dict) -> float | None:
+    """Segundos até um modelo forte ter cota de novo; None se só volta amanhã (limite do dia)."""
+    import cota
+    import providers
+    return cota.espera(cfg, [n for n in providers.chat_chain(cfg) if n in providers.STRONG])
+
+
+def _chamar_paciente(cfg: dict, chamar, sistema: str, pedido: str, aviso=None) -> str:
+    """Chama o modelo esperando a cota e repetindo falhas passageiras, em vez de pular o trecho."""
+    instavel, esperado = 0, 0.0
+    while True:
+        try:
+            return chamar(cfg, sistema, pedido)
+        except Exception as e:
+            if getattr(e, "code", "") == "cota_esgotada":
+                seg = _espera_cota(cfg)
+                if seg is None:
+                    raise CotaDoDia("A cota do dia do modelo forte acabou no meio da leitura. O tratamento "
+                                    "parou para não gerar fichas vazias: envie a fonte de novo quando a cota "
+                                    "voltar.") from e
+                if esperado >= ESPERA_COTA_MAX:
+                    raise
+                seg = max(float(seg), 5.0)
+                esperado += seg
+            elif getattr(e, "retryable", False) and instavel < len(ESPERAS_INSTAVEL):
+                seg = ESPERAS_INSTAVEL[instavel]
+                instavel += 1
+            else:
+                raise
+            if aviso:
+                aviso(f"Esperando o provedor ({int(seg)} s)")
+            _dormir(seg)
+
+
+def tratar_capitulo(cfg: dict, cap: Capitulo, conhecidos: dict, chamar=None,
+                    aviso=None) -> tuple[dict, list[str]]:
     """Lê um capítulo com o modelo forte. Devolve (capítulo do rascunho, avisos)."""
     chamar = chamar or _chamar_modelo
     saida = {"numero": cap.numero, "titulo": cap.titulo, "descricao": "", "paginas": cap.intervalo,
@@ -343,7 +393,9 @@ def tratar_capitulo(cfg: dict, cap: Capitulo, conhecidos: dict, chamar=None) -> 
         pedido = (f"Conceitos já conhecidos na biblioteca (com a definição padrão, quando existe):\n{ref}\n\n"
                   f"Capítulo {cap.numero}: {cap.titulo}\n\n{texto}")
         try:
-            parte = _json(chamar(cfg, SISTEMA, pedido))
+            parte = _json(_chamar_paciente(cfg, chamar, SISTEMA, pedido, aviso))
+        except CotaDoDia:
+            raise
         except Exception as e:  # um bloco ruim não derruba o livro: fica o aviso para revisar à mão
             msg = getattr(e, "message", None) or str(e) or type(e).__name__
             avisos.append(f"Capítulo {cap.numero}: não consegui ler um trecho ({msg[:200]}). Revise à mão.")
@@ -416,7 +468,11 @@ def tratar(cfg: dict, doc: Documento, origem: dict, chamar=None, progresso=None)
     for i, cap in enumerate(doc.capitulos, 1):
         if progresso:
             progresso(i - 1, len(doc.capitulos), f"Lendo o capítulo {i} de {len(doc.capitulos)}: {cap.titulo}")
-        saida, av = tratar_capitulo(cfg, cap, conhecidos, chamar)
+        aviso = None
+        if progresso:
+            def aviso(texto, i=i, cap=cap):
+                progresso(i - 1, len(doc.capitulos), f"Capítulo {i} de {len(doc.capitulos)}: {texto}")
+        saida, av = tratar_capitulo(cfg, cap, conhecidos, chamar, aviso)
         capitulos.append(saida)
         avisos += av
         for d in saida["definicoes"]:
