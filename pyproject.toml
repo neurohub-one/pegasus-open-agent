@@ -22,6 +22,9 @@ dependencies = [
     # Fase 5: tratamento de leitura dos livros (PDF com páginas e ePub). O arquivo fica só no computador.
     "pymupdf>=2.3,<3",
     "ebooklib>=0.21,<0.22",
+    # Fase 8: voz natural local (Kokoro em ONNX, roda em CPU). O pacote é leve; o modelo (~340 MB) só é baixado
+    # quando a pessoa pede, em Configurações > Voz. Sem ele, a leitura usa a voz do navegador.
+    "kokoro-onnx>=0.6.1,<0.7",
 ]
 
 [project.optional-dependencies]
