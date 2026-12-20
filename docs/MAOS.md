@@ -158,3 +158,26 @@ Especificação completa em `docs/TERMINAL_POR_CONVERSA.md`. Em resumo:
 - **Proteções novas para a IA:** `.credentials.json` é segredo; `.claude/` e `CLAUDE.md` só podem ser lidos pela
   IA; `~/.claude` nunca vale como pasta permitida. Nenhuma ferramenta da IA escreve no terminal: o que a IA quer
   rodar continua sendo pedido com aprovação.
+
+
+## Liberar uma pasta colando o caminho
+
+Não precisa mais editar a lista de pastas à mão. Em três lugares dá para colar o caminho de uma pasta e
+clicar em **Liberar**:
+
+- no seletor de pasta da conversa ou do projeto ("Pasta: … ▾"): a pasta é liberada e já fica vinculada ali;
+- em Configurações › Mãos no computador;
+- na tela Terminal e editor, quando ainda não há nenhuma pasta.
+
+Vale o caminho do Explorer (botão direito › **Copiar como caminho**, com aspas), um link `file:///` ou um
+caminho com `~`. A pasta precisa existir. Não podem ser liberadas: a raiz de um disco, a pasta do usuário
+inteira, pastas do sistema (Windows, Program Files...), a pasta de dados do Pegasus e o perfil do Claude
+Code. Rotas: `POST /api/maos/pastas` e `DELETE /api/maos/pastas/{nome}`. Pelo celular, nenhuma das duas
+funciona.
+
+## Registro do que foi feito
+
+Em Terminal e editor, **Registro do que foi feito** mostra os últimos eventos de `maos/registro.jsonl`: o
+que a IA pediu, o que você aprovou ou recusou, cada comando com o código de saída e o tempo, as falhas com
+a mensagem, as pastas liberadas e os terminais abertos e fechados. O conteúdo dos arquivos nunca entra no
+registro. O que você mesmo digita no terminal não é registrado (é o seu terminal); o que a IA roda é.

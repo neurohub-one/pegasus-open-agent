@@ -13,6 +13,7 @@ import re
 import assets
 import chat_store
 import conferente
+import curadoria
 import conhecimento
 import contexto
 import evolucao
@@ -903,6 +904,12 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
         else:
             clean = "Não consegui gerar uma resposta agora. Tente de novo."
 
+    # Curadoria (Python, sem custo): citação sem fonte sai do texto; "anotei"/"pesquisei" sem ter feito vira aviso.
+    validas_s = {fid for r in relatorios for fid in r.fonte_por_id()}
+    clean, curadoria_meta = curadoria.revisar(
+        clean, validas_n={p.id for p in ctx.pecas}, validas_s=validas_s,
+        gravou=any(a.get("path") for a in executed), pesquisou=bool(relatorios))
+
     title_seed = re.sub(r"\s+", " ", message)
     auto_title = title_seed[:48] + ("..." if len(title_seed) > 48 else "")
     if not chat:
@@ -915,7 +922,7 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
         maos_aprovacoes.vincular_chat(pedidos_maos, chat["id"])
 
     conf = None
-    if conferente.deve_conferir(cfg, reasoning, mode, ctx):
+    if conferente.deve_conferir(cfg, reasoning, mode, ctx, provider=first.provider):
         conf = conferente.conferir(cfg, clean, ctx, first.provider)
         if conf:
             _add_usage(usage, conf.pop("usage", {}))
@@ -932,6 +939,8 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
             log.warning("Não foi possível registrar o uso das fichas: %s", type(e).__name__)
     meta = {"provider": first.provider, "reasoning": reasoning, "rota": rota["motivo"], "sources": sources,
             "semantica": ctx.semantica, "usage": usage, "conferente": conf}
+    if curadoria_meta["citacoes_removidas"] or curadoria_meta["avisos"]:
+        meta["curadoria"] = curadoria_meta
     if modo is not None:
         meta["modo_conversa"] = modo.id
     if perfil.ativo(cfg):  # Fase 7: espelho fora da resposta e do pedido ao modelo (regra anti-viés)

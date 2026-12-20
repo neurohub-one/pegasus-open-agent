@@ -27,13 +27,27 @@ Responda SOMENTE com JSON, sem texto fora dele:
 Se tudo bate, responda {"ok": true, "problemas": []}."""
 
 
-def deve_conferir(cfg: dict, raciocinio: str, mode: str, ctx) -> bool:
+def deve_conferir(cfg: dict, raciocinio: str, mode: str, ctx, provider: str | None = None) -> bool:
     modo = cfg.get("conferente") or "auto"
     if modo == "desligado":
         return False
     if not any(p.tipo == "nota" for p in ctx.pecas):
         return False  # sem notas no contexto não há o que conferir
-    return modo == "sempre" or raciocinio == "longo" or mode == "avaliar"
+    # Modelo fraco respondendo com notas no contexto: confere sempre que houver um forte para checar.
+    fraco = provider is not None and provider not in providers.STRONG and bool(_fortes(cfg))
+    return modo == "sempre" or raciocinio == "longo" or mode == "avaliar" or fraco
+
+
+def _fortes(cfg: dict) -> list[str]:
+    return [n for n in providers.STRONG if providers.get(n).is_configured(cfg)]
+
+
+def cadeia(cfg: dict, provider: str) -> list[str]:
+    """Quem confere: o mesmo provedor da resposta, ou um forte quando a resposta veio de um modelo fraco
+    (modelo fraco conferindo a si mesmo não pega quase nada)."""
+    if provider in providers.STRONG:
+        return [provider]
+    return _fortes(cfg) or [provider]
 
 
 def _parse(text: str) -> dict | None:
@@ -55,7 +69,7 @@ def conferir(cfg: dict, resposta: str, ctx, provider: str) -> dict | None:
     prompt = f"FONTES:\n{ctx.texto}\n\nRESPOSTA:\n{resposta}"
     try:
         r = providers.chat(cfg, system=SYSTEM, messages=[{"role": "user", "content": prompt}], temperature=0,
-                           reasoning="curto", role="especialista", chain=[provider], nivel=ctx.nivel)
+                           reasoning="curto", role="especialista", chain=cadeia(cfg, provider), nivel=ctx.nivel)
     except ProviderError as e:
         log.warning("Conferente indisponível: %s", e.code)
         return None

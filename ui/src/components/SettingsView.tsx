@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Database, Hand, KeyRound, MessageSquare, Wallet } from 'lucide-react';
 import { Toggle } from './Toggle';
+import { LiberarPasta } from './LiberarPasta';
 import { VozConfig } from './VozConfig';
 import { PesquisaConfig } from './PesquisaConfig';
 import { PendentesConfig } from './PendentesConfig';
@@ -244,6 +245,14 @@ export function SettingsView() {
             onChange={(e) => set('maos_pastas', e.target.value)}
           />
         </div>
+        <LiberarPasta
+          rotulo="Ou cole o caminho de uma pasta para liberar"
+          onLiberada={async () => {
+            const c = await api.getConfig();
+            setCfg(c);
+            setForm((f) => (f ? { ...f, maos_pastas: c.maos_pastas ?? '' } : f));
+          }}
+        />
         <div className="field-row">
           <label htmlFor="maos-tempo">Tempo máximo de um comando (s)</label>
           <input id="maos-tempo" inputMode="numeric" value={form.maos_tempo_limite} onChange={(e) => set('maos_tempo_limite', e.target.value)} />

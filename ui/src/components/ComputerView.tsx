@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, type ItemPasta, type MaosStatus } from '../api';
 import { carregarMonaco, linguagemDe } from '../monaco';
 import { TerminaisAbertos } from './TerminaisAbertos';
+import { LiberarPasta } from './LiberarPasta';
+import { RegistroMaosView } from './RegistroMaosView';
 import { TerminalPanel } from './TerminalPanel';
 
 interface Aberto {
@@ -149,9 +151,10 @@ export function ComputerView() {
       <div className="doc">
         <h2>Terminal e editor</h2>
         <p className="muted">
-          Para usar, liste ao menos uma pasta em Configurações &gt; Mãos no computador. O terminal e o editor só abrem dentro das
-          pastas permitidas.
+          Para usar, libere ao menos uma pasta. O terminal e o editor só abrem dentro das pastas permitidas.
         </p>
+        <LiberarPasta rotulo="Cole o caminho da pasta" onLiberada={() => api.maosStatus().then(setStatus)} />
+        <RegistroMaosView />
       </div>
     );
   const sujo = !!aberto && aberto.atual !== aberto.original;
@@ -179,6 +182,7 @@ export function ComputerView() {
           </button>
         </div>
         <TerminaisAbertos />
+        <RegistroMaosView />
         <div className="computer-editor" ref={host} />
         {mostrarTerm && (
           <div className="computer-term">
