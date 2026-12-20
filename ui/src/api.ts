@@ -339,6 +339,13 @@ export interface Fichas {
   especialistas: Especialista[];
 }
 
+export interface TerminalAberto {
+  chave: string;
+  pasta: string;
+  desde: number;
+  janelas: number;
+}
+
 export interface PastaEfetiva {
   pasta: string;
   origem: 'conversa' | 'projeto' | 'padrao';
@@ -728,6 +735,8 @@ export const api = {
 
   vincularPasta: (id: string, pasta: string) =>
     request<{ chat: Chat }>('PATCH', `/api/chats/${encodeURIComponent(id)}`, { pasta }).then((d) => d.chat),
+  terminais: () => request<{ sessoes: TerminalAberto[] }>('GET', '/api/terminal/sessoes').then((d) => d.sessoes),
+  encerrarTerminal: (chave: string) => request<{ ok: boolean }>('DELETE', `/api/terminal/sessoes/${encodeURIComponent(chave)}`),
   pastaTerminal: (chave: string) => request<PastaEfetiva>('GET', `/api/terminal/pasta?chave=${encodeURIComponent(chave)}`),
   renameChat: (id: string, title: string) =>
     request<{ chat: Chat }>('PATCH', `/api/chats/${encodeURIComponent(id)}`, { title }),

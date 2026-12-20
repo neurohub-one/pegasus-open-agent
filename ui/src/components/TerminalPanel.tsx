@@ -2,25 +2,34 @@ import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { entrada, interpretar, redimensionar, urlTerminal } from '../terminalws';
+import { assumir, entrada, esperaReconexao, interpretar, redimensionar, urlTerminal } from '../terminalws';
+
+export type EstadoTerminal = 'conectando' | 'aberto' | 'reconectando' | 'fechado';
 
 interface Props {
   /** Apelido da pasta permitida onde o terminal começa (ou a pasta efetiva, só para mostrar). */
   pasta: string;
-  /** Fase 6: terminal da conversa ou do projeto (`chat:<id>`, `projeto:<id>`). */
+  /** Fase 6: terminal da conversa ou do projeto (`chat:<id>`, `projeto:<id>`). O shell vive no servidor:
+   * se a conexão cair, a tela reconecta e recebe o histórico. */
   chave?: string;
   /** Sem a barra própria (o painel encaixado tem a dele). */
   semBarra?: boolean;
-  onEstado?: (estado: 'conectando' | 'aberto' | 'fechado', erro: string) => void;
+  onEstado?: (estado: EstadoTerminal, erro: string, escritor: boolean) => void;
   /** Muda para reabrir o terminal. */
   reabrir?: number;
+  /** Muda para esta janela assumir a escrita. */
+  assumirSinal?: number;
+  /** Fase 6 (N4): texto a escrever no terminal por um botão da pessoa (ex.: `claude\r`). */
+  enviar?: { texto: string; n: number } | null;
 }
 
 /** PowerShell real dentro do app. O que você digita roda direto: é o terminal do seu computador. */
-export function TerminalPanel({ pasta, chave, semBarra, onEstado, reabrir: reabrirFora = 0 }: Props) {
+export function TerminalPanel({ pasta, chave, semBarra, onEstado, reabrir: reabrirFora = 0, assumirSinal = 0, enviar }: Props) {
   const host = useRef<HTMLDivElement>(null);
-  const [estado, setEstado] = useState<'conectando' | 'aberto' | 'fechado'>('conectando');
+  const wsRef = useRef<WebSocket | null>(null);
+  const [estado, setEstado] = useState<EstadoTerminal>('conectando');
   const [erro, setErro] = useState('');
+  const [escritor, setEscritor] = useState(true);
   const [reabrir, setReabrir] = useState(0);
 
   useEffect(() => {
@@ -45,50 +54,92 @@ export function TerminalPanel({ pasta, chave, semBarra, onEstado, reabrir: reabr
       }
     };
     ajustar();
-    const ws = new WebSocket(urlTerminal(pasta, window.location, chave));
-    ws.onopen = () => {
-      setEstado('aberto');
-      ws.send(redimensionar(term.cols, term.rows));
-      term.focus();
+    let vivo = true;
+    let tentativa = 0;
+    let timer: number | undefined;
+    let acabou = false; // o servidor mandou `fim` ou `erro`: não reconecta sozinho
+
+    const conectar = () => {
+      const ws = new WebSocket(urlTerminal(pasta, window.location, chave));
+      wsRef.current = ws;
+      ws.onopen = () => {
+        tentativa = 0;
+        setEstado('aberto');
+        setErro('');
+        ws.send(redimensionar(term.cols, term.rows));
+        term.focus();
+      };
+      ws.onmessage = (ev) => {
+        const m = interpretar(String(ev.data));
+        if (m.tipo === 'saida') term.write(m.texto);
+        else if (m.tipo === 'sessao') {
+          term.reset(); // o histórico vem logo depois, inteiro
+          setEscritor(m.escritor);
+        } else if (m.tipo === 'papel') setEscritor(m.escritor);
+        else if (m.tipo === 'erro') {
+          acabou = true;
+          setErro(m.mensagem);
+        } else {
+          acabou = true;
+          setEstado('fechado');
+        }
+      };
+      ws.onclose = () => {
+        if (!vivo) return;
+        if (chave && !acabou) {
+          setEstado('reconectando');
+          timer = window.setTimeout(conectar, esperaReconexao(tentativa++));
+        } else setEstado('fechado');
+      };
+      ws.onerror = () => {
+        if (!chave) setErro('Não foi possível abrir o terminal. O servidor está rodando?');
+      };
     };
-    ws.onmessage = (ev) => {
-      const m = interpretar(String(ev.data));
-      if (m.tipo === 'saida') term.write(m.texto);
-      else if (m.tipo === 'erro') setErro(m.mensagem);
-      else setEstado('fechado');
-    };
-    ws.onclose = () => setEstado('fechado');
-    ws.onerror = () => setErro('Não foi possível abrir o terminal. O servidor está rodando?');
-    const dados = term.onData((d) => ws.readyState === WebSocket.OPEN && ws.send(entrada(d)));
-    const tam = term.onResize(({ cols, rows }) => ws.readyState === WebSocket.OPEN && ws.send(redimensionar(cols, rows)));
+    conectar();
+    const dados = term.onData((d) => wsRef.current?.readyState === WebSocket.OPEN && wsRef.current.send(entrada(d)));
+    const tam = term.onResize(({ cols, rows }) => wsRef.current?.readyState === WebSocket.OPEN && wsRef.current.send(redimensionar(cols, rows)));
     const obs = new ResizeObserver(ajustar);
     obs.observe(host.current);
     return () => {
+      vivo = false;
+      window.clearTimeout(timer);
       obs.disconnect();
       dados.dispose();
       tam.dispose();
-      ws.onclose = null;
-      ws.close();
+      const ws = wsRef.current;
+      if (ws) {
+        ws.onclose = null;
+        ws.close();
+      }
+      wsRef.current = null;
       term.dispose();
     };
   }, [pasta, chave, reabrir, reabrirFora]);
 
-  useEffect(() => onEstado?.(estado, erro), [estado, erro]);
+  useEffect(() => onEstado?.(estado, erro, escritor), [estado, erro, escritor]);
+
+  useEffect(() => {
+    if (assumirSinal && wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.send(assumir());
+  }, [assumirSinal]);
+
+  useEffect(() => {
+    if (enviar && wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.send(entrada(enviar.texto));
+  }, [enviar?.n]);
 
   return (
     <div className="term-wrap">
       {!semBarra && (
-      <div className="term-bar">
-        <span className="muted small">
-          Terminal em <code>{pasta}</code> · {estado === 'aberto' ? 'conectado' : estado === 'conectando' ? 'conectando…' : 'encerrado'}
-        </span>
-        <div className="spacer" />
-        {estado === 'fechado' && (
-          <button type="button" className="btn ghost small" onClick={() => setReabrir((n) => n + 1)}>
-            Abrir de novo
-          </button>
-        )}
-      </div>
+        <div className="term-bar">
+          <span className="muted small">
+            Terminal em <code>{pasta}</code> · {estado === 'aberto' ? 'conectado' : estado === 'conectando' ? 'conectando…' : estado === 'reconectando' ? 'reconectando…' : 'encerrado'}
+          </span>
+          <div className="spacer" />
+          {estado === 'fechado' && (
+            <button type="button" className="btn ghost small" onClick={() => setReabrir((n) => n + 1)}>
+              Abrir de novo
+            </button>
+          )}
+        </div>
       )}
       {erro && <div className="err-text small term-erro">{erro}</div>}
       <div className="term-host" ref={host} />

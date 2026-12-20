@@ -9,15 +9,25 @@ export function urlTerminal(pasta?: string, loc: Pick<Location, 'protocol' | 'ho
 }
 
 export const entrada = (data: string) => JSON.stringify({ type: 'input', data });
+export const assumir = () => JSON.stringify({ type: 'assumir' });
 export const redimensionar = (cols: number, rows: number) => JSON.stringify({ type: 'resize', cols, rows });
 
+export type MensagemTerminal =
+  | { tipo: 'saida'; texto: string }
+  | { tipo: 'erro'; mensagem: string }
+  | { tipo: 'fim' }
+  | { tipo: 'sessao'; nova: boolean; escritor: boolean }
+  | { tipo: 'papel'; escritor: boolean };
+
 /** Mensagens de controle do servidor vêm em JSON; o resto é saída do terminal (texto puro). */
-export function interpretar(texto: string): { tipo: 'saida'; texto: string } | { tipo: 'erro'; mensagem: string } | { tipo: 'fim' } {
+export function interpretar(texto: string): MensagemTerminal {
   if (texto.startsWith('{"type"')) {
     try {
-      const m = JSON.parse(texto) as { type?: string; mensagem?: string };
+      const m = JSON.parse(texto) as { type?: string; mensagem?: string; nova?: boolean; escritor?: boolean };
       if (m.type === 'erro') return { tipo: 'erro', mensagem: m.mensagem || 'Não foi possível abrir o terminal.' };
       if (m.type === 'fim') return { tipo: 'fim' };
+      if (m.type === 'sessao') return { tipo: 'sessao', nova: !!m.nova, escritor: m.escritor !== false };
+      if (m.type === 'papel') return { tipo: 'papel', escritor: !!m.escritor };
     } catch {
       // era saída que só parecia JSON
     }
@@ -61,4 +71,9 @@ export function limitarAltura(h: number, janela: number): number {
 /** Atalho Ctrl+' (como no VS Code). */
 export function eAtalhoDock(e: Pick<KeyboardEvent, 'ctrlKey' | 'metaKey' | 'key' | 'code'>): boolean {
   return (e.ctrlKey || e.metaKey) && (e.key === "'" || e.code === 'Quote' || e.code === 'Backquote');
+}
+
+/** Espera antes de tentar reconectar: 1 s, 2 s, 4 s… até 15 s. */
+export function esperaReconexao(tentativa: number): number {
+  return Math.min(15000, 1000 * 2 ** Math.max(0, tentativa));
 }

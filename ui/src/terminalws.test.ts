@@ -39,3 +39,14 @@ describe('terminal por conversa (Fase 6)', () => {
     expect(eAtalhoDock({ ctrlKey: false, metaKey: false, key: "'", code: 'Quote' })).toBe(false);
   });
 });
+
+describe('sessões que sobrevivem (Fase 6)', () => {
+  it('entende sessao e papel', () => {
+    expect(interpretar('{"type":"sessao","nova":false,"pasta":"p","escritor":false}')).toEqual({ tipo: 'sessao', nova: false, escritor: false });
+    expect(interpretar('{"type":"papel","escritor":true}')).toEqual({ tipo: 'papel', escritor: true });
+  });
+  it('reconecta com espera crescente', async () => {
+    const { esperaReconexao } = await import('./terminalws');
+    expect([0, 1, 2, 3, 4, 5].map(esperaReconexao)).toEqual([1000, 2000, 4000, 8000, 15000, 15000]);
+  });
+});
