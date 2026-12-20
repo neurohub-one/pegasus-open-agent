@@ -2,14 +2,14 @@
 
 O plano (Notas de refinamento, "Espelho e termômetro de perfil" e "Ciclo de evolução") pede que o Pegasus
 trace e atualize o perfil do usuário com o tempo, para autoconhecimento, sem diagnóstico e sem mudar o projeto.
-A fase vem em 4 partes:
+A fase vem em 4 partes, todas feitas. O "pronto quando" do plano é o primeiro retrato semanal e as primeiras sugestões aprovadas, no seu uso:
 
 | Parte | O que faz | Situação |
 |---|---|---|
 | 1. Diário de sinais | Anota sinais de cada mensagem num banco local | **feita** (`perfil.py`, tela Espelho) |
 | 2. Retrato semanal e termômetro | O modelo forte lê o resumo do diário uma vez por semana; o termômetro compara a semana com o normal | **feita** (`perfil.termometro`, `perfil.gerar_retrato`) |
 | 3. Espelho na conversa | O perfil aparece só como comentário separado ("Pelo seu padrão: ...") | **feita** (`perfil.comentario`) |
-| 4. Ciclo de evolução e lembretes | Sugestões que só valem com o seu ok, e lembretes no app | a fazer |
+| 4. Ciclo de evolução e lembretes | Sugestões que só valem com o seu ok, e lembretes no app | **feita** (`evolucao.py`) |
 
 ## Parte 1: diário de sinais
 
@@ -67,6 +67,22 @@ O texto pede padrões, sem diagnóstico, sem conselho e sem opinar sobre ideias 
   - o horário em que 60% ou mais das suas ideias andaram, quando você está escrevendo em outro horário.
 - **Onde fica:** só na mensagem (no campo de metadados), fora do texto da resposta. Não vai para o Vault nem volta
   para a IA no histórico.
+
+## Parte 4: ciclo de evolução e lembretes
+
+O ciclo do plano: observar, propor e aplicar só com a sua aprovação (`evolucao.py`, com o diário ligado).
+
+- **Pedidos que se repetem:** o Python conta, nas suas mensagens dos últimos 30 dias, pedidos de formato
+  ("resumo", "em tópicos", "tabela", "mais curto", "um exemplo", "próximo passo"). Com 5 mensagens ou mais em
+  3 conversas ou mais, a tela Espelho pergunta se vira padrão. Com o seu "Sim", vira uma linha de formato no pedido
+  à IA (por exemplo, "Termine respostas longas com um resumo de 2 ou 3 linhas"). Nunca entra no modo Avaliar.
+- **Ideias paradas:** avaliadas há mais de 14 dias sem uma decisão que as cite, ou no Inbox há mais de 21 dias
+  ainda como "nova". A tela pergunta se você quer um lembrete semanal.
+- **Lembretes:** os aprovados aparecem numa faixa no alto do app quando vencem. "Feito" empurra para a semana
+  seguinte; dá para remover no Espelho.
+- **Recusou ("Agora não"):** a mesma sugestão só volta depois de 60 dias. Remover um padrão ou lembrete faz o
+  mesmo.
+- Fica tudo no `perfil.db`. Mudanças de tela ou de código continuam pelo processo seguro de autoedição.
 
 ## Regras que valem para a fase inteira
 
