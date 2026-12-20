@@ -10,7 +10,6 @@ import {
   type Chat,
   type Message,
   type Mode,
-  type ModoConversa,
   type OcAgent,
   type OcLive,
   type Project,
@@ -31,12 +30,9 @@ import { EspelhoView } from './components/EspelhoView';
 import { MidiaView } from './components/MidiaView';
 import { StatusView } from './components/StatusView';
 import { ErroChat, type ChatErro } from './components/ErroChat';
-import { LembretesAviso } from './components/LembretesAviso';
 import { LixeiraView } from './components/LixeiraView';
 import { AutoedicaoView } from './components/AutoedicaoView';
 import { ComputerView } from './components/ComputerView';
-import { VoiceLiveView } from './components/VoiceLiveView';
-import { VoiceLive, type Phase } from './voicelive';
 import { ProjectView } from './components/ProjectView';
 import { SettingsView } from './components/SettingsView';
 import { SidePanel } from './components/SidePanel';
@@ -95,12 +91,8 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(savedTheme());
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [view, setView] = useState<View>({ kind: 'chat' });
-  const [modosConversa, setModosConversa] = useState<ModoConversa[]>([]);
   const [modoConversa, setModoConversa] = useState('');
   const [pastaVersao, setPastaVersao] = useState(0);
-  useEffect(() => {
-    api.modos().then(setModosConversa).catch(() => setModosConversa([]));
-  }, [view.kind]);
   const [folders, setFolders] = useState<VaultFolder[]>([]);
   const [search, setSearch] = useState('');
   const [projects, setProjects] = useState<Project[]>([]);
@@ -113,9 +105,6 @@ export function App() {
   const [health, setHealth] = useState<Health | null>(null);
   const [offline, setOffline] = useState(false);
   // Conversa por voz mãos-livres
-  const [vlPhase, setVlPhase] = useState<Phase>('idle');
-  const [vlLevel, setVlLevel] = useState(0);
-  const voiceLive = useRef<VoiceLive | null>(null);
   const sendRef = useRef<(text: string, mode: Mode) => Promise<string | null>>(async () => null);
   // Painel lateral: nota aberta ao lado da conversa
   const [side, setSide] = useState<{ kind: 'note'; path: string } | { kind: 'memory' } | null>(null);
@@ -419,26 +408,6 @@ export function App() {
   const chatProject = projects.find((x) => x.id === (activeId ? activeChat?.project_id : draftProjectId)) || null;
   const viewProject = view.kind === 'project' && view.id ? projects.find((x) => x.id === view.id) || null : null;
   sendRef.current = send;
-  const toggleVoiceLive = async () => {
-    if (voiceLive.current?.active) return voiceLive.current.end();
-    if (busy || ocWaiting) return setError('Espere a resposta atual terminar antes de começar a conversa por voz.');
-    const vl = new VoiceLive({
-      onPhase: setVlPhase,
-      onLevel: setVlLevel,
-      send: (text) => sendRef.current(text, 'rapido'),
-      onError: (message, _fatal, code) => {
-        setError(message);
-        if (code === 'groq_key_missing' || code === 'groq_unauthorized') setView({ kind: 'settings', secao: 'modelos' });
-      },
-    });
-    voiceLive.current = vl;
-    setError('');
-    if (!(await vl.start())) voiceLive.current = null;
-  };
-  useEffect(() => () => voiceLive.current?.end(), []);
-  useEffect(() => {
-    if (view.kind !== 'chat') voiceLive.current?.end(); // a conversa por voz vive na tela da conversa
-  }, [view.kind]);
 
   const title =
     view.kind === 'chat'
@@ -477,16 +446,6 @@ export function App() {
     <div className={'app' + (sidebarOpen ? '' : ' sb-closed') + (side && view.kind === 'chat' ? ' has-side' : '')}>
       <Sidebar
         chats={chats}
-        projects={projects}
-        activeProjectId={view.kind === 'project' ? view.id : null}
-        onOpenProject={(id) => setView({ kind: 'project', id })}
-        onNewProject={() => setView({ kind: 'project', id: null })}
-        onMove={(id, projectId) =>
-          void chatAction(async () => {
-            await api.moveChat(id, projectId);
-            void refreshProjects();
-          })
-        }
         folders={folders}
         activeChatId={view.kind === 'chat' ? activeId : null}
         activeNote={view.kind === 'note' ? view.path : null}
@@ -496,20 +455,6 @@ export function App() {
         onSearch={setSearch}
         onSelect={(id) => void openChat(id)}
         onNew={() => newChat(false)}
-        ocAvailable={!!ocAgents}
-        onNewOc={() => newChat(true)}
-        onOcPanel={() => setView({ kind: 'oc-panel', runId: null })}
-        ocPanelActive={view.kind === 'oc-panel'}
-        onAgentes={() => setView({ kind: 'agentes' })}
-        agentesActive={view.kind === 'agentes'}
-        onModos={() => setView({ kind: 'modos' })}
-        modosActive={view.kind === 'modos'}
-        onBiblioteca={() => setView({ kind: 'biblioteca' })}
-        bibliotecaActive={view.kind === 'biblioteca'}
-        onComputador={() => setView({ kind: 'computador' })}
-        computadorActive={view.kind === 'computador'}
-        onAutoedicao={() => setView({ kind: 'autoedicao' })}
-        autoedicaoActive={view.kind === 'autoedicao'}
         onPin={(id, pinned) => void chatAction(() => api.pinChat(id, pinned))}
         onRename={(id, t) => void chatAction(() => api.renameChat(id, t))}
         onDelete={(id) =>
@@ -526,12 +471,6 @@ export function App() {
             if (r.avisos.length) throw new Error(r.avisos.join(' '));
           })
         }
-        onLixeira={() => setView({ kind: 'lixeira' })}
-        lixeiraActive={view.kind === 'lixeira'}
-        onEspelho={() => setView({ kind: 'espelho' })}
-        espelhoActive={view.kind === 'espelho'}
-        onMidia={() => setView({ kind: 'midia' })}
-        midiaActive={view.kind === 'midia'}
         onStatus={() => setView({ kind: 'status' })}
         statusActive={view.kind === 'status'}
         onOpenNote={(path) => setView({ kind: 'note', path })}
@@ -542,7 +481,6 @@ export function App() {
         onTheme={(t) => void changeTheme(t)}
       />
       <main className="main">
-        <LembretesAviso onAbrirEspelho={() => setView({ kind: 'espelho' })} />
         <header className="topbar">
           <button
             type="button"
@@ -579,7 +517,7 @@ export function App() {
               title={
                 health.ai?.chain?.length
                   ? `Conversa com ${health.ai.chain.map((x) => PROVIDER_NAMES[x] || x).join(', depois ')}`
-                  : 'Configure uma chave de IA (Claude, Gemini ou Groq)'
+                  : 'Ligue um modelo de IA em Configurações'
               }
             >
               <span className={'status-dot ' + (health.ai?.chain?.length ? 'done' : 'error')} />
@@ -605,7 +543,7 @@ export function App() {
                         ? 'Descreva a tarefa. O agente escolhido trabalha numa sessão própria do OpenCode e responde aqui.'
                         : chatProject
                           ? 'Conversa dentro do projeto: as instruções, os arquivos e as notas fixas dele já entram no contexto.'
-                          : 'Anote uma ideia, peça uma avaliação ou pergunte sobre o seu Vault.'}
+                          : 'Converse, pesquise na web, anote ideias ou pergunte sobre as suas notas.'}
                     </p>
                     {!ocMode && (
                       <div className="quick">
@@ -626,11 +564,9 @@ export function App() {
                         >
                           Avaliar a Inbox
                         </button>
-                        {openSpec && (
-                          <button type="button" className="btn" onClick={() => openSpec([])}>
-                            Enviar ao OpenCode
-                          </button>
-                        )}
+                        <button type="button" className="btn" onClick={() => putDraft({ text: 'Pesquise na web: ', mode: 'rapido' })}>
+                          Pesquisar na web
+                        </button>
                       </div>
                     )}
                     {!ocMode && !chatProject && (
@@ -671,9 +607,6 @@ export function App() {
                 {error && <div className="error" role="alert">{error}</div>}
               </div>
             </div>
-            {vlPhase !== 'idle' && (
-              <VoiceLiveView phase={vlPhase} level={vlLevel} onSendNow={() => voiceLive.current?.sendNow()} onEnd={() => voiceLive.current?.end()} />
-            )}
             <Composer
               busy={busy || ocWaiting}
               autoSendVoice={autoSendVoice}
@@ -690,23 +623,10 @@ export function App() {
               onThinkMore={setThinkMore}
               draft={draft}
               onDraftUsed={() => setDraft(null)}
-              voiceLive={vlPhase !== 'idle'}
-              onVoiceLive={ocMode ? undefined : () => void toggleVoiceLive()}
-              modos={modosConversa}
-              modoConversa={modoConversa}
-              onModoConversa={setModoConversa}
               provedores={health?.ai?.configured}
               provedor={provedor}
               onProvedor={setProvedor}
-              onAbrirModos={() => setView({ kind: 'modos' })}
             />
-            {!ocMode && (
-              <TerminalDock
-                chave={activeId ? `chat:${activeId}` : null}
-                versao={pastaVersao}
-                onEnviarConversa={(texto) => putDraft({ text: '```\n' + texto.trimEnd() + '\n```\n' })}
-              />
-            )}
           </>
         ) : (
           <div className="messages">

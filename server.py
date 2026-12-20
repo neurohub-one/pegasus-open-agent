@@ -499,12 +499,12 @@ def create_app() -> FastAPI:
         body = await json_body(request)
         name = str(body.get("provider") or "")
         if name not in providers.PROVIDERS:
-            raise HttpError(400, "Provedor inválido. Use claude, gemini ou groq.")
-        key_field = {"claude": "anthropic_api_key", "gemini": "gemini_api_key", "groq": "groq_api_key"}[name]
+            raise HttpError(400, "Provedor inválido.")
+        key_field = providers.CAMPO_CHAVE.get(name, "")
         key = str(body.get("api_key") or "").strip()
         if not key or "•" in key:
             key = None  # usa a chave já salva
-        result = await call(providers.get(name).test_key, config.load_config(), key)
+        result = await call(providers.testar, config.load_config(), name, key)
         if result.get("ok"):
             return json_response(200, {"ok": True, "message": result["message"]})
         return error_response(result.get("status", 400), result.get("error", "Falha ao validar a chave."),

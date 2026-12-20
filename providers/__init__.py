@@ -195,6 +195,25 @@ def _juntar(falhas: list) -> ProviderError:
     return err
 
 
+CAMPO_CHAVE = {"claude": "anthropic_api_key", "gemini": "gemini_api_key", "groq": "groq_api_key",
+               "nvidia": "nvidia_api_key"}
+
+
+def testar(cfg: dict, name: str, key: str | None = None) -> dict:
+    """Teste de verdade: manda "responda só ok" ao modelo e diz se ele respondeu (e qual modelo)."""
+    if key and name in CAMPO_CHAVE:
+        cfg = {**cfg, CAMPO_CHAVE[name]: key}
+    prov = PROVIDERS[name]
+    if not prov.is_configured(cfg):
+        return {"ok": False, "status": 400, "error": f"{NOMES[name]} não está ligado (falta chave ou o programa)."}
+    try:
+        r = prov.chat(cfg, system="Responda só com a palavra ok.", messages=[{"role": "user", "content": "ok?"}],
+                      temperature=0, reasoning="curto")
+    except ProviderError as e:
+        return {"ok": False, "status": e.status if e.status in (400, 401) else 502, "error": e.message}
+    return {"ok": True, "message": f"{NOMES[name]} respondeu ({r.model}, {r.latency_ms / 1000:.1f} s)."}
+
+
 def status(cfg: dict) -> dict:
     """Resumo para a tela de Configurações e o /api/health (sem chaves)."""
     chain = chat_chain(cfg)

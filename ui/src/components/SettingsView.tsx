@@ -9,19 +9,29 @@ import { CelularConfig } from './CelularConfig';
 import { api, configDiff, cotaTexto, type ConfigUpdate, type Custos, type ProviderName, type PublicConfig } from '../api';
 import type { SecaoConfig } from '../primeiroUso';
 
-const PROVIDERS: { id: ProviderName; label: string; field: 'anthropic_api_key' | 'gemini_api_key' | 'groq_api_key' }[] = [
-  { id: 'claude', label: 'Claude', field: 'anthropic_api_key' },
-  { id: 'gemini', label: 'Gemini', field: 'gemini_api_key' },
-  { id: 'groq', label: 'Groq', field: 'groq_api_key' },
+type CampoChave = 'anthropic_api_key' | 'gemini_api_key' | 'groq_api_key' | 'nvidia_api_key';
+const PROVIDERS: { id: ProviderName; label: string; field: CampoChave; dica: string }[] = [
+  { id: 'groq', label: 'Groq', field: 'groq_api_key', dica: 'Grátis em console.groq.com' },
+  { id: 'gemini', label: 'Gemini', field: 'gemini_api_key', dica: 'Grátis no Google AI Studio' },
+  { id: 'nvidia', label: 'NVIDIA', field: 'nvidia_api_key', dica: 'Grátis em build.nvidia.com (nvapi-...)' },
+  { id: 'claude', label: 'Claude', field: 'anthropic_api_key', dica: 'Pago por uso' },
 ];
-const PROVEDOR_LABEL: Record<string, string> = { auto: 'Automático (o mais forte configurado)', claude: 'Claude', gemini: 'Gemini', groq: 'Groq' };
-const CONFERENTE_LABEL: Record<string, string> = { auto: 'Automático', sempre: 'Sempre', desligado: 'Desligado' };
+const SEM_CHAVE: { id: ProviderName; label: string; dica: string }[] = [
+  { id: 'local', label: 'Modelo local', dica: 'Abra o Ollama ou o LM Studio neste PC: o Pegasus acha sozinho.' },
+  { id: 'opencode', label: 'OpenCode', dica: 'Usa os modelos do OpenCode Desktop quando os outros falham.' },
+];
+const PROVEDOR_LABEL: Record<string, string> = {
+  auto: 'Automático (tenta todos em ordem)', claude: 'Claude', gemini: 'Gemini', groq: 'Groq', nvidia: 'NVIDIA',
+  local: 'Modelo local', opencode: 'OpenCode',
+};
 
 function formFrom(cfg: PublicConfig): Required<ConfigUpdate> {
   return {
     anthropic_api_key: '',
     gemini_api_key: '',
     groq_api_key: '',
+    nvidia_api_key: '',
+    modelos_reserva: cfg.modelos_reserva ?? 'todos',
     chat_provedor: cfg.chat_provedor,
     groq_chat_model: cfg.groq_chat_model,
     conferente: cfg.conferente,
@@ -36,18 +46,16 @@ function formFrom(cfg: PublicConfig): Required<ConfigUpdate> {
 
 const usd = (n: number) => `US$ ${n.toFixed(2)}`;
 
+// Só o essencial (pedido do Lucas, 20/12/2026): modelos, pesquisa e dados.
 const SECOES: { id: SecaoConfig; rotulo: string }[] = [
-  { id: 'modelos', rotulo: 'Modelos e custos' },
+  { id: 'modelos', rotulo: 'Modelos' },
   { id: 'pesquisa', rotulo: 'Pesquisa' },
-  { id: 'voz', rotulo: 'Voz' },
-  { id: 'computador', rotulo: 'Computador' },
-  { id: 'celular', rotulo: 'Celular' },
   { id: 'dados', rotulo: 'Dados' },
 ];
 const LS_ABA = 'pegasus.configAba';
 
 function abaInicial(pedida?: SecaoConfig): SecaoConfig {
-  if (pedida) return pedida;
+  if (pedida && SECOES.some((x) => x.id === pedida)) return pedida;
   try {
     const salva = localStorage.getItem(LS_ABA) as SecaoConfig | null;
     if (salva && SECOES.some((x) => x.id === salva)) return salva;
@@ -105,10 +113,10 @@ export function SettingsView({ secao }: { secao?: SecaoConfig } = {}) {
     }
   };
 
-  const test = async (p: (typeof PROVIDERS)[number]) => {
+  const test = async (p: { id: ProviderName; field?: CampoChave }) => {
     setTests((t) => ({ ...t, [p.id]: { ok: true, text: 'Testando…' } }));
     try {
-      const r = await api.testProvider(p.id, form[p.field]);
+      const r = await api.testProvider(p.id, p.field ? form[p.field] : '');
       setTests((t) => ({ ...t, [p.id]: { ok: true, text: r.message } }));
     } catch (e) {
       setTests((t) => ({ ...t, [p.id]: { ok: false, text: (e as Error).message } }));
@@ -116,8 +124,10 @@ export function SettingsView({ secao }: { secao?: SecaoConfig } = {}) {
   };
 
   const configured = (p: ProviderName) =>
-    p === 'claude' ? cfg.claude_key_configured : p === 'gemini' ? cfg.gemini_key_configured : cfg.groq_key_configured;
-  const masked = (p: ProviderName) => (p === 'claude' ? cfg.claude_key_masked : p === 'gemini' ? cfg.gemini_key_masked : cfg.groq_key_masked);
+    p === 'claude' ? cfg.claude_key_configured : p === 'gemini' ? cfg.gemini_key_configured
+      : p === 'nvidia' ? !!cfg.nvidia_key_configured : p === 'groq' ? cfg.groq_key_configured : cfg.ai.configured.includes(p);
+  const masked = (p: ProviderName) => (p === 'claude' ? cfg.claude_key_masked : p === 'gemini' ? cfg.gemini_key_masked
+    : p === 'nvidia' ? cfg.nvidia_key_masked || '' : cfg.groq_key_masked);
 
   return (
     <div className="doc settings">
@@ -125,7 +135,9 @@ export function SettingsView({ secao }: { secao?: SecaoConfig } = {}) {
         <div className="doc-titles">
           <h2>Configurações</h2>
           <span className="doc-path">
-            IA em uso: {cfg.ai.active ? PROVEDOR_LABEL[cfg.ai.active] || cfg.ai.active : 'nenhuma chave configurada'}
+            {cfg.ai.chain.length
+              ? 'Ordem da conversa: ' + cfg.ai.chain.map((n) => PROVEDOR_LABEL[n] || n).join(' › ')
+              : 'Nenhum modelo ligado'}
           </span>
         </div>
         <div className="doc-actions">
@@ -149,10 +161,13 @@ export function SettingsView({ secao }: { secao?: SecaoConfig } = {}) {
       {aba === 'modelos' && (<>
       <section className="card">
         <h3><KeyRound size={16} aria-hidden /> Chaves de IA</h3>
-        <p className="muted">As chaves ficam só no .env deste computador. Deixe em branco para manter a chave salva.</p>
+        <p className="muted">
+          Ligue quantos quiser. A conversa tenta um por um e pula para o próximo se algum falhar. As chaves ficam só
+          no .env deste computador; deixe em branco para manter a chave salva. "Testar" manda uma pergunta de verdade.
+        </p>
         {PROVIDERS.map((p) => (
           <div key={p.id} className="field-row">
-            <label htmlFor={p.field}>{p.label}</label>
+            <label htmlFor={p.field} title={p.dica}>{p.label}</label>
             <input
               id={p.field}
               type="password"
@@ -168,12 +183,20 @@ export function SettingsView({ secao }: { secao?: SecaoConfig } = {}) {
             {tests[p.id] && <span className={tests[p.id]!.ok ? 'ok-text' : 'err-text'}>{tests[p.id]!.text}</span>}
           </div>
         ))}
+        {SEM_CHAVE.map((p) => (
+          <div key={p.id} className="field-row">
+            <label>{p.label}</label>
+            <span className={configured(p.id) ? 'ok-text' : 'muted'}>{configured(p.id) ? 'Encontrado neste PC.' : p.dica}</span>
+            <button type="button" className="btn ghost" onClick={() => void test(p)} disabled={!configured(p.id)}>Testar</button>
+            {tests[p.id] && <span className={tests[p.id]!.ok ? 'ok-text' : 'err-text'}>{tests[p.id]!.text}</span>}
+          </div>
+        ))}
       </section>
 
       <section className="card">
         <h3><MessageSquare size={16} aria-hidden /> Conversa</h3>
         <div className="field-row">
-          <label htmlFor="provedor">IA da conversa</label>
+          <label htmlFor="provedor">Começar por</label>
           <select id="provedor" value={form.chat_provedor} onChange={(e) => set('chat_provedor', e.target.value)}>
             {cfg.chat_providers.map((p) => <option key={p} value={p}>{PROVEDOR_LABEL[p] || p}</option>)}
           </select>
@@ -185,19 +208,11 @@ export function SettingsView({ secao }: { secao?: SecaoConfig } = {}) {
           </select>
         </div>
         <div className="field-row">
-          <label htmlFor="conferente">Conferente de fatos</label>
-          <select id="conferente" value={form.conferente} onChange={(e) => set('conferente', e.target.value)}>
-            {cfg.conferente_modos.map((m) => <option key={m} value={m}>{CONFERENTE_LABEL[m] || m}</option>)}
+          <label htmlFor="reserva">Se um modelo falhar</label>
+          <select id="reserva" value={form.modelos_reserva} onChange={(e) => set('modelos_reserva', e.target.value)}>
+            <option value="todos">Tentar qualquer outro ligado</option>
+            <option value="privados">Só Claude, Gemini ou o modelo local</option>
           </select>
-        </div>
-        <div className="field-row">
-          <label htmlFor="voz-auto">Enviar ao terminar de falar</label>
-          <Toggle id="voz-auto" checked={form.auto_send_voice} onChange={(v) => set('auto_send_voice', v)} />
-        </div>
-        <div className="field-row">
-          <label htmlFor="perfil-ativo">Diário do espelho</label>
-          <Toggle id="perfil-ativo" checked={form.perfil_ativo} onChange={(v) => set('perfil_ativo', v)} />
-          <span className="muted">Anota só sinais (horário, tema, energia) num arquivo local, fora do Vault.</span>
         </div>
         <div className="field-row">
           <label htmlFor="startup">Abrir com o Windows</label>

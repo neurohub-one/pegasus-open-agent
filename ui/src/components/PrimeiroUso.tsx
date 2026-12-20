@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, CircleAlert, CircleMinus, CircleX } from 'lucide-react';
-import { api, type ProviderName } from '../api';
+import { api } from '../api';
 import { montarPassos, resumir, type Passo, type SecaoConfig } from '../primeiroUso';
 
 const ICONE = {
@@ -12,15 +12,17 @@ const ICONE = {
 };
 
 /** Cartão da tela inicial: o que já funciona e o que falta, com o botão que leva direto para resolver. */
-const CAMPO: Record<ProviderName, 'groq_api_key' | 'gemini_api_key' | 'anthropic_api_key'> = {
+type ProvComChave = 'groq' | 'gemini' | 'nvidia' | 'claude';
+const CAMPO: Record<ProvComChave, 'groq_api_key' | 'gemini_api_key' | 'nvidia_api_key' | 'anthropic_api_key'> = {
   groq: 'groq_api_key',
   gemini: 'gemini_api_key',
+  nvidia: 'nvidia_api_key',
   claude: 'anthropic_api_key',
 };
 
 /** Colar a chave aqui mesmo: salva no .env deste PC, testa e atualiza a lista. */
 function ColarChave({ onPronto }: { onPronto: () => void }) {
-  const [prov, setProv] = useState<ProviderName>('groq');
+  const [prov, setProv] = useState<ProvComChave>('groq');
   const [chave, setChave] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; texto: string } | null>(null);
@@ -43,9 +45,10 @@ function ColarChave({ onPronto }: { onPronto: () => void }) {
 
   return (
     <div className="colar-chave">
-      <select aria-label="Qual IA" value={prov} onChange={(e) => setProv(e.target.value as ProviderName)}>
+      <select aria-label="Qual IA" value={prov} onChange={(e) => setProv(e.target.value as ProvComChave)}>
         <option value="groq">Groq (grátis)</option>
         <option value="gemini">Gemini (tem plano grátis)</option>
+        <option value="nvidia">NVIDIA (grátis)</option>
         <option value="claude">Claude</option>
       </select>
       <input

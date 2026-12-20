@@ -17,8 +17,6 @@ const PASSOS: { id: string; titulo: string; essencial: boolean; secao: SecaoConf
   { id: 'conversa', titulo: 'Um modelo de IA para conversar', essencial: true, secao: 'modelos' },
   { id: 'vault', titulo: 'O Vault, onde ficam as suas notas', essencial: true, secao: 'dados' },
   { id: 'pesquisa', titulo: 'Pesquisa na web', essencial: false, secao: 'pesquisa' },
-  { id: 'maos', titulo: 'Mãos no computador (pastas e terminal)', essencial: false, secao: 'computador' },
-  { id: 'leitura', titulo: 'Ler as respostas em voz alta', essencial: false, secao: 'voz' },
 ];
 
 export function montarPassos(itens: DiagnosticoItem[]): Passo[] {

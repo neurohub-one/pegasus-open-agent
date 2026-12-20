@@ -20,7 +20,7 @@ LOOPBACK = "127.0.0.1"
 IS_WINDOWS = os.name == "nt"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if IS_WINDOWS else 0
 
-AVAILABLE_MODELS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"]
+AVAILABLE_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]  # console.groq.com, dez/2026
 CHAT_PROVIDERS = ["auto", "claude", "gemini", "groq", "nvidia", "local", "opencode"]
 MODELOS_RESERVA = ["todos", "privados"]
 CONFERENTE_MODOS = ["auto", "sempre", "desligado"]
