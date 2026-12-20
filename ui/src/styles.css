@@ -47,7 +47,8 @@ button:disabled { cursor: default; opacity: .5; }
   border: 1px solid var(--border); border-radius: calc(var(--radius) - 4px); font: inherit; font-size: .85em;
 }
 .sb-footer a { color: var(--text-faint); font-size: .8em; }
-.sb-footer-row { display: flex; align-items: center; gap: 8px; }
+.sb-footer-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sb-footer-row select { max-width: 100%; }
 /* grupos do menu: cada um separado por uma linha e com respiro em cima e embaixo */
 .sb-group { padding: 16px 0; border-top: 1px solid var(--border); }
 .sb-group:first-child { padding-top: 4px; border-top: 0; }

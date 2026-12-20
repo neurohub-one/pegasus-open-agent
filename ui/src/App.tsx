@@ -23,7 +23,6 @@ import { OcLiveView } from './components/OcLiveView';
 import { OcPanelView } from './components/OcPanelView';
 import { AgentesView } from './components/AgentesView';
 import { ModosView } from './components/ModosView';
-import { PastaPicker } from './components/PastaPicker';
 import { TerminalDock } from './components/TerminalDock';
 import { BibliotecaView } from './components/BibliotecaView';
 import { EspelhoView } from './components/EspelhoView';
@@ -498,17 +497,6 @@ export function App() {
               </button>
             )}
           </h1>
-          {view.kind === 'chat' && activeId && !ocMode && (
-            <PastaPicker
-              atual={activeChat?.pasta || ''}
-              herdada={chatProject?.pasta || ''}
-              onEscolher={async (pasta) => {
-                await api.vincularPasta(activeId, pasta);
-                await refreshChats();
-                setPastaVersao((n) => n + 1);
-              }}
-            />
-          )}
           {health && (
             <button
               type="button"
@@ -586,7 +574,6 @@ export function App() {
                 steps={busy && m.id === DRAFT_ID ? steps : undefined}
                 onOpenNote={openNoteBeside}
                 onVaultChanged={() => void refreshVault(search.trim() || undefined)}
-                onSpec={openSpec}
                 onContinue={busy ? undefined : (t) => void send(t, (m.mode as Mode) === 'avaliar' ? 'avaliar' : 'rapido')}
               />
                 ))}
