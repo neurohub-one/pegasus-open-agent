@@ -21,6 +21,7 @@ const ROTULO: Record<string, string> = {
   autoedicao_iniciada: 'Autoedição iniciada',
   autoedicao_testes: 'Autoedição: testes',
   autoedicao_aplicada: 'Autoedição aplicada',
+  autoedicao_barrada: 'Autoedição barrada (chave ou caminho pessoal)',
   autoedicao_revertida: 'Autoedição revertida',
   autoedicao_descartada: 'Autoedição descartada',
 };

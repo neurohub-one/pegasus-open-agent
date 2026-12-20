@@ -497,6 +497,8 @@ export interface Autoedicao {
   arquivos: { caminho: string; adicionadas: string; removidas: string }[];
   testes: { passou: boolean; em: number; duracao_s: number; resumo: string; saida: string } | null;
   testes_validos: boolean;
+  /** A pessoa já viu o diff deste estado da cópia (os testes só rodam depois disso). */
+  diff_visto?: boolean;
   testes_rodando?: boolean;
   aplicado?: { antes: string; depois: string; em: number } | null;
   erro?: string;
@@ -1183,7 +1185,8 @@ export const api = {
   autoedicoes: () => request<{ sessoes: Autoedicao[] }>('GET', '/api/autoedicao').then((d) => d.sessoes),
   autoedicaoIniciar: (titulo: string) =>
     request<{ sessao: Autoedicao }>('POST', '/api/autoedicao', { titulo }).then((d) => d.sessao),
-  autoedicaoDiff: (id: string) => request<{ diff: string; cortado: boolean }>('GET', `/api/autoedicao/${id}/diff`),
+  autoedicaoDiff: (id: string) =>
+    request<{ diff: string; cortado: boolean; alertas: string[] }>('GET', `/api/autoedicao/${id}/diff`),
   autoedicaoTestar: (id: string) => request<{ sessao: Autoedicao }>('POST', `/api/autoedicao/${id}/testar`, {}),
   autoedicaoObter: (id: string) =>
     request<{ sessao: Autoedicao; testes: Autoedicao['testes'] }>('GET', `/api/autoedicao/${id}`),
