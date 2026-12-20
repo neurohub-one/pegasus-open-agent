@@ -29,6 +29,8 @@ import { TerminalDock } from './components/TerminalDock';
 import { BibliotecaView } from './components/BibliotecaView';
 import { EspelhoView } from './components/EspelhoView';
 import { MidiaView } from './components/MidiaView';
+import { StatusView } from './components/StatusView';
+import { ErroChat, type ChatErro } from './components/ErroChat';
 import { LembretesAviso } from './components/LembretesAviso';
 import { LixeiraView } from './components/LixeiraView';
 import { AutoedicaoView } from './components/AutoedicaoView';
@@ -69,6 +71,7 @@ type View =
   | { kind: 'lixeira' }
   | { kind: 'espelho' }
   | { kind: 'midia' }
+  | { kind: 'status' }
   | { kind: 'autoedicao' }
   | { kind: 'project'; id: string | null };
 
@@ -81,6 +84,7 @@ export function App() {
   const [steps, setSteps] = useState<string[]>([]);
   const [autoSendVoice, setAutoSendVoice] = useState(false);
   const [error, setError] = useState('');
+  const [chatErro, setChatErro] = useState<ChatErro | null>(null);
   const [theme, setTheme] = useState<Theme>(savedTheme());
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [view, setView] = useState<View>({ kind: 'chat' });
@@ -324,6 +328,7 @@ export function App() {
     }
     setBusy(true);
     setError('');
+    setChatErro(null);
     setSteps([]);
     const addStep = (t: string) => setSteps((s) => (t && s[s.length - 1] !== t ? [...s, t] : s));
     const userMsg: Message = { id: `${DRAFT_ID}u`, role: 'user', content: text, mode };
@@ -375,7 +380,11 @@ export function App() {
       return done.assistant_message.content;
     } catch (e) {
       setMessages((m) => m.filter((x) => x.id !== DRAFT_ID || x.content));
-      setError(e instanceof ApiError ? e.message : 'Falha inesperada na resposta.');
+      setChatErro(
+        e instanceof ApiError
+          ? { message: e.message, code: e.code, status: e.status, texto: text, modo: mode }
+          : { message: 'Falha inesperada na resposta.', status: 0, code: 'inesperado', texto: text, modo: mode },
+      );
       return null;
     } finally {
       setBusy(false);
@@ -449,6 +458,8 @@ export function App() {
                         ? 'Espelho'
                       : view.kind === 'midia'
                         ? 'Imagem e vídeo'
+                      : view.kind === 'status'
+                        ? 'Status do Pegasus'
               : view.kind === 'project'
                 ? viewProject?.name || 'Novo projeto'
                 : 'Vault';
@@ -512,6 +523,8 @@ export function App() {
         espelhoActive={view.kind === 'espelho'}
         onMidia={() => setView({ kind: 'midia' })}
         midiaActive={view.kind === 'midia'}
+        onStatus={() => setView({ kind: 'status' })}
+        statusActive={view.kind === 'status'}
         onOpenNote={(path) => setView({ kind: 'note', path })}
         onNewNote={(folder) => setView({ kind: 'new', folder })}
         onMemory={() => setView({ kind: 'memory' })}
@@ -626,6 +639,19 @@ export function App() {
               />
                 ))}
                 {ocWaiting && <OcLiveView live={ocLive} />}
+                {chatErro && !busy && (
+                  <ErroChat
+                    erro={chatErro}
+                    onTentar={() => {
+                      const t = chatErro.texto;
+                      setChatErro(null);
+                      setMessages((m) => m.filter((x) => !(x.id === `${DRAFT_ID}u` && x.content === t)));
+                      void send(t, chatErro.modo === 'avaliar' ? 'avaliar' : 'rapido');
+                    }}
+                    onConfiguracoes={() => setView({ kind: 'settings' })}
+                    onStatus={() => setView({ kind: 'status' })}
+                  />
+                )}
                 {error && <div className="error" role="alert">{error}</div>}
               </div>
             </div>
@@ -725,6 +751,8 @@ export function App() {
               <EspelhoView onConfiguracoes={() => setView({ kind: 'settings' })} />
             ) : view.kind === 'midia' ? (
               <MidiaView />
+            ) : view.kind === 'status' ? (
+              <StatusView onConfiguracoes={() => setView({ kind: 'settings' })} />
             ) : view.kind === 'biblioteca' ? (
               <BibliotecaView
                 onOpenNote={openNote}

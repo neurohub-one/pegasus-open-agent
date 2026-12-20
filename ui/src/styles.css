@@ -547,3 +547,20 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .midia-item { margin: 0; }
 .midia-item img, .midia-item video { width: 100%; border-radius: var(--radius); border: 1px solid var(--border); }
 .midia textarea { width: 100%; box-sizing: border-box; margin: 8px 0; }
+
+/* aviso de erro embaixo da mensagem e tela de status */
+.erro-chat { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--danger); border-radius: var(--radius); background: var(--bg-elevated); }
+.erro-chat-titulo { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--danger); }
+.erro-chat ul { margin: 6px 0 8px 20px; padding: 0; }
+.erro-chat-acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.erro-chat details code { display: block; white-space: pre-wrap; font-size: .82em; color: var(--text-muted); margin-top: 4px; }
+.status-pegasus h2 { display: flex; align-items: center; gap: 8px; }
+.status-item { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.status-item:last-child { border-bottom: 0; }
+.status-item p { margin: 4px 0 0 24px; }
+.status-linha { display: flex; align-items: center; gap: 8px; }
+.status-rotulo { margin-left: auto; font-size: .82em; color: var(--text-muted); }
+.status-ok .status-linha svg { color: var(--success, #3b6); }
+.status-falta .status-linha svg { color: var(--warning, #d90); }
+.status-quebrado .status-linha svg { color: var(--danger); }
+.status-desligado .status-linha svg { color: var(--text-faint); }
