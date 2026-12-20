@@ -227,7 +227,8 @@ class BuscadorReserva:
         except BuscaErro:
             raise
         except Exception as e:  # bloqueio, rede, mudança no site: a pesquisa avisa e o chat segue
-            log.info("Busca reserva falhou: %s", type(e).__name__)
+            from config import redact
+            log.warning("Busca reserva falhou: %s: %s", type(e).__name__, redact(str(e))[:300])
             raise BuscaErro("A busca na web não respondeu agora (os buscadores podem ter bloqueado). "
                             "Tente de novo em instantes; com o SearXNG ligado fica mais estável.",
                             "reserva_falhou") from e
@@ -237,6 +238,116 @@ class BuscadorReserva:
         if resultados:
             cache.gravar("busca", consulta.lower(), resultados)
         return resultados[:n]
+
+
+class BuscadorGemini:
+    """Busca pelo Google, através do Gemini ("google_search" da API). Entra quando a busca reserva falha
+    (no PC do Lucas, em 20/12/2026, o ddgs dava DDGSException em toda busca). Precisa da GEMINI_API_KEY.
+    Só a pergunta limpa da pesquisa vai para o Google; nada das notas."""
+
+    fonte = "gemini"
+    MODELOS = ("gemini-3.5-flash-lite", "gemini-3.8-flash")  # o lite tem cota separada e mais folgada
+
+    def __init__(self, cfg: dict, cache_horas: float = 24, cliente=None):
+        self.cfg = cfg
+        self.cache_horas = cache_horas
+        self._cliente = cliente
+        self.buscas_feitas = 0
+
+    def disponivel(self) -> bool:
+        return bool((self.cfg.get("gemini_api_key") or "").strip())
+
+    def na_geladeira(self) -> list[str]:
+        return []
+
+    def _gerar(self, modelo: str, consulta: str):
+        if self._cliente is not None:
+            return self._cliente(modelo, consulta)
+        from google import genai
+        from google.genai import types
+        cli = genai.Client(api_key=self.cfg["gemini_api_key"], http_options=types.HttpOptions(timeout=30_000))
+        conf = types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())], temperature=0)
+        return cli.models.generate_content(model=modelo, contents=f"Pesquise na web e resuma com fatos: {consulta}",
+                                           config=conf)
+
+    @staticmethod
+    def _resultados(resp) -> list[dict]:
+        cand = (getattr(resp, "candidates", None) or [None])[0]
+        meta = getattr(cand, "grounding_metadata", None) if cand is not None else None
+        chunks = list(getattr(meta, "grounding_chunks", None) or [])
+        trechos: dict[int, list[str]] = {}
+        for sup in getattr(meta, "grounding_supports", None) or []:
+            texto = getattr(getattr(sup, "segment", None), "text", "") or ""
+            for i in getattr(sup, "grounding_chunk_indices", None) or []:
+                trechos.setdefault(int(i), []).append(texto)
+        out = []
+        for i, ch in enumerate(chunks):
+            web = getattr(ch, "web", None)
+            url = str(getattr(web, "uri", "") or "")
+            if not url.startswith(("http://", "https://")):
+                continue
+            out.append({"url": url, "titulo": str(getattr(web, "title", "") or "")[:200],
+                        "trecho": " ".join(trechos.get(i, []))[:2000], "buscador": "google (Gemini)"})
+        return out
+
+    def buscar(self, consulta: str, n: int = 8) -> list[dict]:
+        consulta = " ".join(str(consulta or "").split())[:300]
+        if not consulta:
+            return []
+        if not self.disponivel():
+            raise BuscaErro("Sem chave do Gemini para buscar pelo Google.", "gemini_sem_chave")
+        guardado = cache.ler("busca-gemini", consulta.lower(), self.cache_horas)
+        if guardado is not None:
+            return guardado[:n]
+        ultimo = None
+        for modelo in self.MODELOS:
+            self.buscas_feitas += 1
+            try:
+                resultados = self._resultados(self._gerar(modelo, consulta))
+            except Exception as e:  # limite, rede, modelo: tenta o próximo
+                from config import redact
+                ultimo = e
+                log.warning("Busca pelo Gemini (%s) falhou: %s: %s", modelo, type(e).__name__, redact(str(e))[:200])
+                continue
+            if resultados:
+                cache.gravar("busca-gemini", consulta.lower(), resultados)
+            return resultados[:n]
+        raise BuscaErro("A busca pelo Google (Gemini) também não respondeu agora.", "gemini_falhou") from ultimo
+
+
+class BuscadorEmCadeia:
+    """Tenta cada buscador em ordem; se um falha ou não acha nada, passa para o próximo."""
+
+    fonte = "reserva"
+
+    def __init__(self, buscadores: list):
+        self.buscadores = buscadores
+
+    @property
+    def buscas_feitas(self) -> int:
+        return sum(b.buscas_feitas for b in self.buscadores)
+
+    def disponivel(self) -> bool:
+        return any(b.disponivel() for b in self.buscadores)
+
+    def na_geladeira(self) -> list[str]:
+        return []
+
+    def buscar(self, consulta: str, n: int = 8) -> list[dict]:
+        erro = None
+        for b in self.buscadores:
+            if not b.disponivel():
+                continue
+            try:
+                r = b.buscar(consulta, n)
+            except BuscaErro as e:
+                erro = e
+                continue
+            if r:
+                return r
+        if erro:
+            raise erro
+        return []
 
 
 _instancias: dict[tuple, Buscador] = {}
@@ -273,6 +384,11 @@ def reserva(cfg: dict) -> BuscadorReserva:
         return r
 
 
+def cadeia_reserva(cfg: dict):
+    """ddgs primeiro (sem chave); se falhar ou não achar nada, o Google pelo Gemini (com a chave dele)."""
+    return BuscadorEmCadeia([reserva(cfg), BuscadorGemini(cfg, cache_horas=float(cfg.get("pesquisa_cache_horas") or 0))])
+
+
 def estado(cfg: dict) -> dict:
     """Qual fonte a pesquisa usa agora e, se nenhuma, o que falta. Nunca mostra chave nem endereço externo."""
     if cfg.get("pesquisa", "auto") == "desligado":
@@ -282,9 +398,11 @@ def estado(cfg: dict) -> dict:
     sx = "SearXNG não está rodando (docs/PESQUISA.md)"
     if cfg.get("pesquisa_reserva", "ddgs") == "desligado":
         return {"ativa": False, "fonte": None, "motivo": sx + " e a busca reserva está desligada (PESQUISA_RESERVA)."}
-    if not BuscadorReserva.instalada():
+    gemini = bool((cfg.get("gemini_api_key") or "").strip())
+    if not BuscadorReserva.instalada() and not gemini:
         return {"ativa": False, "fonte": None, "motivo": sx + " e a busca reserva não está instalada: rode `uv sync`."}
-    return {"ativa": True, "fonte": "reserva", "motivo": sx + "; usando a busca reserva (ddgs), sem Docker."}
+    extra = " e, se ela falhar, o Google pelo Gemini" if gemini else ""
+    return {"ativa": True, "fonte": "reserva", "motivo": sx + f"; usando a busca reserva (ddgs){extra}, sem Docker."}
 
 
 def escolher(cfg: dict):
@@ -293,7 +411,7 @@ def escolher(cfg: dict):
     if e["fonte"] == "searxng":
         return obter(cfg)
     if e["fonte"] == "reserva":
-        return reserva(cfg)
+        return cadeia_reserva(cfg)
     raise BuscaErro("Pesquisa na web indisponível: " + e["motivo"], "busca_indisponivel")
 
 

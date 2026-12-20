@@ -212,7 +212,9 @@ class TestBusca(unittest.TestCase):
             # SearXNG fora: entra a busca reserva (ddgs), a não ser que ela esteja desligada ou ausente.
             self.assertTrue(busca.ativa(cfg))
             self.assertEqual(busca.estado(cfg)["fonte"], "reserva")
-            self.assertIsInstance(busca.escolher(cfg), busca.BuscadorReserva)
+            escolhido = busca.escolher(cfg)  # ddgs primeiro e, com chave do Gemini, o Google pelo Gemini
+            self.assertIsInstance(escolhido, busca.BuscadorEmCadeia)
+            self.assertIsInstance(escolhido.buscadores[0], busca.BuscadorReserva)
             self.assertFalse(busca.ativa({**cfg, "pesquisa_reserva": "desligado"}))
             busca._instancias.clear()
             with mock.patch.object(busca.BuscadorReserva, "instalada", return_value=False):

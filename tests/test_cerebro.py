@@ -295,3 +295,87 @@ class TestPesquisaComGroq(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestBuscaQuandoDdgsFalha(unittest.TestCase):
+    """No PC do Lucas (20/12/2026) o ddgs deu DDGSException em toda busca: a pesquisa tem de seguir."""
+
+    def _resp(self):
+        web = lambda u, t: SimpleNamespace(web=SimpleNamespace(uri=u, title=t))  # noqa: E731
+        sup = SimpleNamespace(segment=SimpleNamespace(text="Cuiabá terá máxima de 34 graus e pancadas de chuva à tarde."),
+                              grounding_chunk_indices=[0])
+        meta = SimpleNamespace(grounding_chunks=[web("https://clima.exemplo/cuiaba", "clima.exemplo")],
+                               grounding_supports=[sup])
+        return SimpleNamespace(candidates=[SimpleNamespace(grounding_metadata=meta)])
+
+    def test_cadeia_cai_no_google_pelo_gemini(self):
+        from research import busca
+        ddgs = busca.BuscadorReserva(texto=lambda q, n: (_ for _ in ()).throw(RuntimeError("DDGSException")),
+                                     cache_horas=0)
+        gem = busca.BuscadorGemini({"gemini_api_key": GEMINI_KEY}, cache_horas=0, cliente=lambda m, q: self._resp())
+        r = busca.BuscadorEmCadeia([ddgs, gem]).buscar("clima em Cuiabá hoje")
+        self.assertEqual(r[0]["url"], "https://clima.exemplo/cuiaba")
+        self.assertIn("34 graus", r[0]["trecho"])
+        sem_chave = busca.BuscadorGemini({"gemini_api_key": ""}, cache_horas=0)
+        with self.assertRaises(busca.BuscaErro):
+            busca.BuscadorEmCadeia([ddgs, sem_chave]).buscar("clima em Cuiabá hoje")
+
+    def test_estado_com_gemini_mesmo_sem_ddgs(self):
+        from unittest import mock
+        from research import busca
+        with mock.patch.object(busca.BuscadorReserva, "instalada", staticmethod(lambda: False)):
+            e = busca.estado(cfg_with(gemini_api_key=GEMINI_KEY, searxng_url=""))
+        self.assertTrue(e["ativa"])
+        self.assertIn("Gemini", e["motivo"])
+
+    def test_pagina_que_nao_abre_usa_o_trecho_da_busca(self):
+        from research import hyper
+        trecho = "Cuiabá terá máxima de 34 graus e pancadas de chuva à tarde, segundo a previsão de hoje."
+        buscador = SimpleNamespace(buscas_feitas=0, buscar=lambda q, n=8: [
+            {"url": "https://clima.exemplo/cuiaba", "titulo": "Clima", "trecho": trecho}])
+        hr = hyper.HyperResearch(cfg_with(gemini_api_key=GEMINI_KEY), chain=["gemini"], role="rapido",
+                                 buscador=buscador, ler_varias=lambda urls: {})
+        respostas = iter([
+            json.dumps({"subperguntas": [{"pergunta": "clima hoje", "consultas": ["clima Cuiabá hoje"]}]}),
+            json.dumps({"relevante": True, "trechos": ["máxima de 34 graus"]}),
+            json.dumps({"achados": [{"texto": "Máxima de 34 graus.", "fontes": ["S1"]}], "lacunas": [],
+                        "contradicoes": []}),
+        ])
+        p = Patch(self)
+        p(providers, "chat", lambda cfg, **kw: ChatResult(text=next(respostas), model="m", provider="gemini"))
+        rel = hr.executar("clima em Cuiabá hoje", "rapido", "auxiliar", "teste")
+        self.assertEqual(len(rel.fontes), 1)
+        self.assertEqual(rel.subs[0].achados[0]["fontes"], ["S1"])
+
+
+class TestRodadaQueFalhaDepoisDaPesquisa(unittest.TestCase):
+    def test_504_do_gemini_na_segunda_rodada_ainda_responde_pela_groq(self):
+        import brain
+        import chat_store
+        from research import hyper
+        chat_store.init()
+        vp = Path(tempfile.mkdtemp()) / "Vault"
+        vp.mkdir()
+        p = Patch(self)
+        p(brain, "pesquisa_ativa_para", lambda cfg: True)
+        vazio = hyper.Relatorio("clima", "rapido", "auxiliar", "teste")
+        p(hyper, "pesquisar", lambda cfg, pergunta, **kw: vazio)
+        chamadas = []
+
+        def gem(cfg, **kw):
+            chamadas.append(("gemini", kw.get("tools") is not None))
+            if len(chamadas) == 1:
+                return ChatResult(text="", model="g", provider="gemini",
+                                  tool_calls=[{"id": "t1", "name": "pesquisar_web", "input": {"pergunta": "clima"}}])
+            raise ProviderError("O Gemini demorou demais.", status=504, code="gemini_http_504", upstream_status=504,
+                                provider="gemini")
+        p(gemini, "chat", gem)
+        p(groq, "chat", lambda cfg, **kw: (chamadas.append(("groq", kw.get("tools") is not None)),
+                                           ChatResult(text="Não consegui confirmar na web agora.", model="q",
+                                                      provider="groq"))[1])
+        out = brain.handle_chat(cfg_with(groq_api_key=GROQ_KEY, gemini_api_key=GEMINI_KEY, obsidian_vault_path=str(vp),
+                                         busca_semantica=False, conferente="desligado", notion_vault_path=""),
+                                {"message": "pesquise o clima em Cuiabá hoje"})
+        self.assertEqual(out["assistant_message"]["content"], "Não consegui confirmar na web agora.")
+        self.assertEqual(chamadas[-1], ("groq", False))  # a última foi sem ferramentas, em outro modelo
+        self.assertEqual(len([c for c in chamadas if c[0] == "gemini"]), 2)  # não esperou o Gemini de novo
