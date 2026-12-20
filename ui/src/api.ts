@@ -240,6 +240,9 @@ export interface PublicConfig {
   auto_send_voice: boolean;
   /** Fase 7: diário de sinais do espelho (local), desligado até a pessoa ligar. */
   perfil_ativo?: boolean;
+  voz_motor?: string;
+  voz_kokoro?: string;
+  voz_velocidade?: number;
   startup_enabled: boolean;
   data_dir: string;
   data_dir_cloud_synced: boolean;
@@ -791,6 +794,31 @@ async function enviarArquivo<T>(path: string, file: File): Promise<T> {
 
 const q = (path: string) => `path=${encodeURIComponent(path)}`;
 
+// ---- Fase 8: voz natural local (Kokoro)
+export interface VozStatus {
+  motor: 'kokoro' | 'navegador';
+  configurado: string;
+  instalado: boolean;
+  modelo_baixado: boolean;
+  voz: string;
+  vozes: { id: string; nome: string }[];
+  velocidade: number;
+  download: { rodando: boolean; baixados: number; total: number; erro: string | null };
+  tamanho_mb: number;
+}
+
+/** Áudio WAV do Kokoro para o texto (POST /api/voz/falar). Erro quando a voz local não está pronta. */
+export async function falarKokoro(texto: string, signal?: AbortSignal): Promise<Blob> {
+  const r = await fetch('/api/voz/falar', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ texto }),
+    signal,
+  });
+  if (!r.ok) throw new Error(`voz ${r.status}`);
+  return r.blob();
+}
+
 export const api = {
   listChats: () => request<{ chats: Chat[] }>('GET', '/api/chats').then((d) => d.chats),
   getChat: (id: string) =>
@@ -801,6 +829,10 @@ export const api = {
   /** Guarda a conversa no Vault (resumo, ideias, decisões, notas ligadas) e manda para a lixeira. */
   guardarChat: (id: string, opcoes: { resumir?: boolean; ideias_na_inbox?: boolean } = {}) =>
     request<ConversaGuardada>('POST', `/api/chats/${encodeURIComponent(id)}/guardar`, opcoes),
+  voz: () => request<VozStatus>('GET', '/api/voz'),
+  salvarVoz: (campos: { voz_motor?: string; voz_kokoro?: string; voz_velocidade?: string }) =>
+    request<PublicConfig>('POST', '/api/config', campos),
+  baixarVoz: () => request<{ download: VozStatus['download'] }>('POST', '/api/voz/baixar', {}),
   lixeira: () => request<{ chats: ChatNaLixeira[]; dias: number }>('GET', '/api/lixeira'),
   diario: (dias = 30) => request<Diario>('GET', `/api/perfil?dias=${encodeURIComponent(String(dias))}`),
   apagarSinal: (id: number) => request<{ ok: boolean }>('DELETE', `/api/perfil/sinais/${encodeURIComponent(String(id))}`),

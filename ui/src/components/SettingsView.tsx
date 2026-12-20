@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { VozConfig } from './VozConfig';
 import { api, configDiff, cotaTexto, type ConfigUpdate, type Custos, type ProviderName, type PublicConfig } from '../api';
 
 const PROVIDERS: { id: ProviderName; label: string; field: 'anthropic_api_key' | 'gemini_api_key' | 'groq_api_key' }[] = [
@@ -153,6 +154,8 @@ export function SettingsView() {
           <input id="startup" type="checkbox" checked={form.startup_enabled} onChange={(e) => set('startup_enabled', e.target.checked)} />
         </div>
       </section>
+
+      <VozConfig />
 
       <section className="card">
         <h3>Custos do mês{custos ? ` (${custos.mes})` : ''}</h3>
