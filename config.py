@@ -27,8 +27,8 @@ PESQUISA_MODOS = ["auto", "desligado"]
 LEITORES = ["auto", "crawl4ai", "simples"]
 MAOS_MODOS = ["auto", "desligado"]
 # Chaves de API: nunca aparecem em resposta, log, nota ou commit (só mascaradas).
-SECRET_KEYS = ("groq_api_key", "anthropic_api_key", "gemini_api_key")
-KEY_PREFIX = {"groq_api_key": "gsk_", "anthropic_api_key": "sk-ant-", "gemini_api_key": "AIza"}
+SECRET_KEYS = ("groq_api_key", "anthropic_api_key", "gemini_api_key", "notion_api_token")
+KEY_PREFIX = {"groq_api_key": "gsk_", "anthropic_api_key": "sk-ant-", "gemini_api_key": "AIza", "notion_api_token": "ntn_"}
 AGENT_IDS = ["gerente", "estrategista", "copy", "pesquisador", "dev", "revisor", "video"]
 
 _HOME = Path.home()
@@ -80,6 +80,10 @@ DEFAULTS = {
     "pegasus_host": LOOPBACK,
     "pegasus_port": "4790",
     "obsidian_vault_path": str(_HOME / "Documents" / "Pegasus-Vault"),
+    # Fase 5: importador do Notion (API, só leitura). O cofre do Notion é separado do cofre das ideias.
+    "notion_api_token": "",
+    "notion_workspace_id": "",
+    "notion_vault_path": "",
     "opencode_cli_path": str(_APPDATA / "ai.opencode.desktop" / "cli" / "2.5.1-x64" / "opencode-cli.exe"),
     "opencode_db_path": str(_HOME / ".local" / "share" / "opencode" / "opencode.db"),
     "opencode_agents_dir": str(_HOME / ".config" / "opencode" / "agents"),
