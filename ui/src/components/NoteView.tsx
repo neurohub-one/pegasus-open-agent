@@ -196,9 +196,9 @@ export function NoteView({ target, folders, onChanged, onClosed, onSpec, onSide,
               type="button"
               className="btn ghost"
               onClick={() => onConselho(target.path)}
-              title="Passar esta ideia por vários modos de conversa e salvar o parecer no Obsidian"
+              title="Conselho (vários modos) ou questionamento por óticas, com o resultado salvo no Obsidian"
             >
-              Conselho
+              Conselho e óticas
             </button>
           )}
           {target.kind === 'note' && !editing && !loading && onSpec && (

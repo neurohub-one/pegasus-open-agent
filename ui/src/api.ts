@@ -470,6 +470,26 @@ export interface RodadaConselho {
   avisos: string[];
 }
 
+export interface PerguntaOtica {
+  id: string;
+  pergunta: string;
+  tipo: 'pessoa' | 'dados';
+  resposta: string;
+  fontes: string[];
+}
+export interface SessaoOticas {
+  id: string;
+  situacao: 'rodando' | 'esperando' | 'pronto' | 'erro';
+  etapa: string;
+  nota: string;
+  titulo: string;
+  oticas: { nome: string; por_que: string; perguntas: PerguntaOtica[] }[];
+  conclusao: string;
+  caminho: string;
+  erro: string;
+  avisos: string[];
+}
+
 // ---- Fase 5: biblioteca de conhecimento
 /** O que buscar para tapar uma lacuna (calculado pelo Python; `pesquisa` vai para o chat). */
 export interface SugestaoBusca {
@@ -769,6 +789,11 @@ export const api = {
   rodadaConselho: (id: string) => request<{ rodada: RodadaConselho }>('GET', `/api/conselho/${encodeURIComponent(id)}`).then((d) => d.rodada),
   responderConselho: (id: string, body: { respostas?: string; seguir?: boolean }) =>
     request<{ rodada: RodadaConselho }>('POST', `/api/conselho/${encodeURIComponent(id)}/responder`, body).then((d) => d.rodada),
+
+  oticas: (body: { nota?: string; texto?: string }) => request<{ sessao: SessaoOticas }>('POST', '/api/oticas', body).then((d) => d.sessao),
+  sessaoOticas: (id: string) => request<{ sessao: SessaoOticas }>('GET', `/api/oticas/${encodeURIComponent(id)}`).then((d) => d.sessao),
+  responderOticas: (id: string, respostas: Record<string, string>, concluir = false) =>
+    request<{ sessao: SessaoOticas }>('POST', `/api/oticas/${encodeURIComponent(id)}/responder`, { respostas, concluir }).then((d) => d.sessao),
 
   acervo: () => request<Acervo>('GET', '/api/conhecimento'),
   conceito: (nome: string, lente = 'padrao') =>

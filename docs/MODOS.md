@@ -80,3 +80,22 @@ Rotas: `GET /api/conselho/estimativa?modos=a,b`, `POST /api/conselho` (`nota` ou
 A rodada fica na memória do Pegasus: se ele reiniciar no meio, é só reunir o Conselho de novo.
 
 Na tela: **Modos e Conselho** na barra lateral, ou o botão **Conselho** numa nota.
+
+# Questionamento por óticas (Fase 6)
+
+`oticas.py` faz as perguntas essenciais antes de construir uma ideia.
+
+1. **Escolher as óticas:** o modelo forte escolhe de 2 a 5 olhares para aquela ideia (sem lista fixa) e diz por
+   que cada um importa.
+2. **Perguntar:** até 5 perguntas por ótica, cada uma marcada como **sua** (só você sabe) ou **de dados** (a web
+   responde).
+3. **Buscar fontes:** até 3 perguntas de dados vão para a Hyper Research enquanto você responde as suas.
+4. **Cruzar** e 5. **Concluir:** o modelo forte mostra onde as óticas se reforçam e se chocam, o que ficou em
+   aberto e dá o veredito de viabilidade ("Minha leitura:"), com as fontes [S1].
+
+Você pode guardar respostas aos poucos e concluir quando quiser: o que faltar aparece como **em aberto**, nunca
+como respondido. A nota vai para `08-Conselho/` com as óticas em lista de tarefas (respondida = marcada) e
+ganha link na seção `## Conselho` da nota de origem.
+
+Rotas: `POST /api/oticas` (`nota` ou `texto`), `GET /api/oticas/{id}`, `POST /api/oticas/{id}/responder`
+(`respostas` por id da pergunta, `concluir`).
