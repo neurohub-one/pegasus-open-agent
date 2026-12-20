@@ -34,6 +34,7 @@ log = logging.getLogger("pegasus.importador")
 
 PASTA = vault.CONVERSAS_FOLDER  # "07-Conversas"
 ORIGENS = ("chatgpt", "claude", "gemini")
+NOMES = {"chatgpt": "ChatGPT", "claude": "Claude", "gemini": "Gemini", "pegasus": "Pegasus"}
 MAX_ARQUIVO = 300 * 1024 * 1024
 MAX_JSON = 200 * 1024 * 1024
 MAX_MENSAGEM = 20_000
@@ -246,14 +247,23 @@ def nota(c: Conversa, extra: dict | None = None) -> str:
     fm = {"tipo": "conversa-importada", "titulo": c.titulo, "origem": c.origem, "id_origem": c.id,
           "criado_em": c.criada_em or vault.today(), "importado_em": vault.today(),
           "tags": ["conversa-importada", c.origem] + list((extra or {}).get("temas") or [])}
-    nome = {"chatgpt": "ChatGPT", "claude": "Claude", "gemini": "Gemini"}[c.origem]
-    partes = [f"# {c.titulo}", "", f"Conversa importada do {nome}" + (f", de {c.criada_em}" if c.criada_em else "") + "."]
+    nome = NOMES[c.origem]
+    if c.origem == "pegasus":
+        fm.update({"tipo": "conversa-guardada", "guardado_em": fm.pop("importado_em")})
+        fm["tags"][0] = "conversa-guardada"
+        intro = "Conversa do Pegasus guardada antes de ir para a lixeira"
+    else:
+        intro = f"Conversa importada do {nome}"
+    partes = [f"# {c.titulo}", "", intro + (f", de {c.criada_em}" if c.criada_em else "") + "."]
     if extra:
         if extra.get("resumo"):
             partes += ["", "## Resumo", "", extra["resumo"]]
         for titulo, k in (("Temas", "temas"), ("Ideias", "ideias"), ("Decisões", "decisoes")):
             if extra.get(k):
                 partes += ["", f"## {titulo}", ""] + [f"- {x}" for x in extra[k]]
+        if extra.get("notas_ligadas"):
+            partes += ["", "## Notas que a conversa criou ou mudou", ""] + \
+                      [f"- [[{p[:-3] if p.endswith('.md') else p}]]" for p in extra["notas_ligadas"]]
     partes += ["", "## Conversa", ""]
     for papel, texto in c.mensagens:
         quem = "**Você:**" if papel == "usuario" else f"**{nome}:**"
@@ -264,18 +274,108 @@ def nota(c: Conversa, extra: dict | None = None) -> str:
     return vault.compose_note(fm, corpo)
 
 
-def gravar(cfg: dict, c: Conversa, extra: dict | None = None) -> str:
+def _nota_existente(cfg: dict, c: Conversa):
+    """Nota já gravada desta mesma conversa (mesma origem e id), para regravar em vez de duplicar."""
+    for n in vault.list_notes(cfg["obsidian_vault_path"], [PASTA]):
+        fm = n["frontmatter"]
+        if fm.get("origem") == c.origem and str(fm.get("id_origem")) == c.id:
+            return vault._root(cfg["obsidian_vault_path"]) / n["path"]
+    return None
+
+
+def gravar(cfg: dict, c: Conversa, extra: dict | None = None, regravar: bool = False) -> str:
     vp = cfg["obsidian_vault_path"]
     pasta = vault._root(vp) / PASTA / c.origem
     pasta.mkdir(parents=True, exist_ok=True)
-    base = f"{c.criada_em or vault.today()}-{vault.slugify(c.titulo, 50) or 'conversa'}"
-    alvo = pasta / f"{base}.md"
-    n = 2
-    while alvo.exists():
-        alvo = pasta / f"{base}-{n}.md"
-        n += 1
+    alvo = _nota_existente(cfg, c) if regravar else None
+    if alvo is None:
+        base = f"{c.criada_em or vault.today()}-{vault.slugify(c.titulo, 50) or 'conversa'}"
+        alvo = pasta / f"{base}.md"
+        n = 2
+        while alvo.exists():
+            alvo = pasta / f"{base}-{n}.md"
+            n += 1
     vault._atomic_write(alvo, nota(c, extra))
     return vault.rel_of(vp, alvo)
+
+
+# ------------------------------------------------------------------ guardar uma conversa do Pegasus antes de apagar
+
+def _notas_ligadas(mensagens: list) -> list[str]:
+    """Notas do Vault que a conversa criou ou mudou (vêm das ações guardadas nas mensagens)."""
+    vistas: list[str] = []
+    for m in mensagens:
+        for a in m.get("actions") or []:
+            p = a.get("path") if isinstance(a, dict) else None
+            if isinstance(p, str) and p.endswith(".md") and p not in vistas:
+                vistas.append(p)
+    return vistas[:50]
+
+
+def conversa_do_pegasus(chat: dict, mensagens: list) -> Conversa:
+    criada = _data(mensagens[0]["created_at"] / 1000) if mensagens and mensagens[0].get("created_at") else ""
+    msgs = [("usuario" if m["role"] == "user" else "ia", _texto(m["content"]))
+            for m in mensagens if m.get("role") in ("user", "assistant") and str(m.get("content") or "").strip()]
+    return Conversa(origem="pegasus", id=chat["id"], titulo=chat.get("title") or "Conversa", criada_em=criada,
+                    mensagens=msgs)
+
+
+def guardar_conversa(cfg: dict, chat_id: str, resumir_com_ia: bool = True, ideias_na_inbox: bool = False,
+                     chamar=None) -> dict:
+    """Grava a conversa como nota em `07-Conversas/pegasus/` (resumo, temas, ideias, decisões e as notas
+    ligadas), manda as ideias para a Inbox se pedido, recusa os pedidos de aprovação ainda pendentes e põe a
+    conversa na lixeira. Sem modelo forte, grava sem resumo e avisa. Guardar de novo regrava a mesma nota."""
+    import chat_store
+    chat = chat_store.get_chat(chat_id, incluir_lixeira=True)
+    if not chat:
+        raise FileNotFoundError("Conversa não encontrada.")
+    mensagens = chat_store.get_messages(chat_id)
+    c = conversa_do_pegasus(chat, mensagens)
+    avisos: list[str] = []
+    extra: dict = {}
+    if resumir_com_ia and c.mensagens:
+        try:
+            extra = resumir(cfg, c, chamar)
+        except Exception as e:
+            avisos.append(f"Guardei sem resumo: {getattr(e, 'message', None) or str(e)[:200]}")
+            extra = {}
+    ligadas = _notas_ligadas(mensagens)
+    if ligadas:
+        extra["notas_ligadas"] = ligadas
+    rel = gravar(cfg, c, extra or None, regravar=True)
+    ideias = 0
+    if ideias_na_inbox:
+        for ideia in extra.get("ideias") or []:
+            vault.quick_save_inbox(cfg["obsidian_vault_path"], f"{ideia}\n\nVeio de [[{rel[:-3]}]].",
+                                   source="conversa-guardada")
+            ideias += 1
+    recusados = _recusar_pendentes(chat_id)
+    chat_store.mover_para_lixeira(chat_id)
+    return {"nota": rel, "resumo": bool(extra.get("resumo")), "ideias_na_inbox": ideias,
+            "pedidos_recusados": recusados, "notas_ligadas": ligadas, "avisos": avisos}
+
+
+def _recusar_pendentes(chat_id: str) -> int:
+    """Pedidos de aprovação da conversa que ainda esperam decisão: sem a conversa, ninguém os veria."""
+    from maos import aprovacoes
+    feitos = 0
+    for a in aprovacoes.listar(chat_id=chat_id, status="pendente", limite=500):
+        try:
+            aprovacoes.recusar(a["id"])
+            feitos += 1
+        except aprovacoes.AprovacaoErro:
+            pass  # decidido no meio do caminho
+    return feitos
+
+
+def apagar_conversa(chat_id: str) -> dict:
+    """Põe a conversa na lixeira (sem guardar nota) e recusa os pedidos pendentes dela."""
+    import chat_store
+    if not chat_store.get_chat(chat_id):
+        raise FileNotFoundError("Conversa não encontrada.")
+    recusados = _recusar_pendentes(chat_id)
+    chat_store.mover_para_lixeira(chat_id)
+    return {"pedidos_recusados": recusados}
 
 
 # ------------------------------------------------------------------ sessões de importação (em memória)

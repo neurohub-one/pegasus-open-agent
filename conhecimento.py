@@ -557,6 +557,42 @@ def lacunas(cfg: dict) -> dict:
     }
 
 
+SUGESTOES_MAX = 8
+
+
+def sugestoes_de_busca(cfg: dict) -> list[dict]:
+    """O que buscar para tapar as lacunas, do tema que você mais cita no Vault para o menos citado.
+
+    Calculado pelo Python, sem IA: conceitos sem fonte de autor pedem um livro ou estudo; conceitos só com
+    opinião pedem pesquisa científica. O texto em `pesquisa` vai para o chat, onde a Hyper Research busca
+    candidatos com fonte e você escolhe o que adicionar à Biblioteca.
+    """
+    lac = lacunas(cfg)
+    alvos = [(c, "sem_fonte") for c in lac["sem_fonte"]] + [(c, "so_opiniao") for c in lac["so_opiniao"]]
+    if not alvos:
+        return []
+    textos = _textos_do_vault(cfg)
+    out = []
+    for conceito_, motivo in alvos:
+        termo = _termo_busca(_rotulo(conceito_))
+        mencoes = sum(1 for _, t in textos if termo and termo in t)
+        rot = _rotulo(conceito_)
+        if motivo == "sem_fonte":
+            o_que = f"Um livro ou estudo de referência sobre {rot}"
+            pesquisa = (f"Pesquise livros e estudos bem avaliados sobre {rot}. Quero até 3 candidatos para a minha "
+                        f"Biblioteca, cada um com autor, ano, tipo (livro, artigo, estudo) e se a base é pesquisa "
+                        f"científica ou opinião do autor, com a fonte de onde tirou isso.")
+        else:
+            o_que = f"Pesquisa científica (estudo revisado ou meta-análise) sobre {rot}"
+            pesquisa = (f"Minha Biblioteca só tem fontes de opinião sobre {rot}. Pesquise estudos revisados, "
+                        f"revisões sistemáticas ou meta-análises sobre isso. Quero até 3 candidatos com autor, ano, "
+                        f"onde foi publicado e o que concluiu, com a fonte.")
+        out.append({"conceito": conceito_, "motivo": motivo, "o_que_buscar": o_que, "mencoes": mencoes,
+                    "pesquisa": pesquisa})
+    out.sort(key=lambda x: (-x["mencoes"], x["motivo"] != "sem_fonte", x["conceito"]))
+    return out[:SUGESTOES_MAX]
+
+
 def conflitos(cfg: dict) -> list[dict]:
     out = []
     for c in conceitos(cfg):
@@ -719,6 +755,21 @@ def _rotulo(conceito: str) -> str:
     return conceito.replace("-", " ")
 
 
+def _textos_do_vault(cfg: dict) -> list[tuple[dict, str]]:
+    """Notas e conversas do Vault com o texto normalizado (sem acento, só letras e números)."""
+    try:
+        notas = vault.list_notes(cfg["obsidian_vault_path"], [*vault.FOLDERS, vault.CONVERSAS_FOLDER])
+    except OSError:
+        return []
+    return [(n, " " + re.sub(r"[^a-z0-9]+", " ", vault.normalize_text(n["title"] + " " + n["body"])) + " ")
+            for n in notas]
+
+
+def _termo_busca(rotulo: str) -> str:
+    termo = re.sub(r"[^a-z0-9]+", " ", vault.normalize_text(rotulo)).strip()
+    return f" {termo} " if len(termo) >= 3 else ""
+
+
 def grafo(cfg: dict) -> dict:
     """Como os conceitos se ligam entre fontes, notas e conversas. Tudo calculado pelo Python.
 
@@ -754,16 +805,10 @@ def grafo(cfg: dict) -> dict:
     for (a, b), n in juntos.items():
         ligacoes.append({"de": f"conceito:{a}", "para": f"conceito:{b}", "tipo": "junto", "peso": n})
     # Notas e conversas que mencionam o conceito pelo nome (palavra inteira, sem acento).
-    vp = cfg["obsidian_vault_path"]
-    try:
-        notas = vault.list_notes(vp, [*vault.FOLDERS, vault.CONVERSAS_FOLDER])
-    except OSError:
-        notas = []
-    textos = [(n, " " + re.sub(r"[^a-z0-9]+", " ", vault.normalize_text(n["title"] + " " + n["body"])) + " ")
-              for n in notas]
+    textos = _textos_do_vault(cfg)
     for c in [n for n in nos.values() if n["tipo"] == "conceito"]:
-        termo = " " + re.sub(r"[^a-z0-9]+", " ", vault.normalize_text(c["rotulo"])).strip() + " "
-        if len(termo.strip()) < 3:
+        termo = _termo_busca(c["rotulo"])
+        if not termo:
             continue
         achadas = [n for n, t in textos if termo in t][:GRAFO_NOTAS_POR_CONCEITO]
         for n in achadas:

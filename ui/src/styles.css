@@ -403,3 +403,9 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .biblioteca .bib-mapa { width: 100%; height: 460px; }
 .biblioteca .bib-cartao { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; }
 .biblioteca .bib-aplicacao { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; }
+/* Lixeira de conversas e "Guardar e apagar" */
+.mini-check { display: inline-flex; align-items: center; gap: 4px; font-size: .78em; color: var(--text-muted); }
+.lixeira .lixeira-lista { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.lixeira .lixeira-lista .card { display: flex; flex-direction: column; gap: 6px; }
+.biblioteca .bib-sugestoes { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-direction: column; gap: 6px; }
+.biblioteca .bib-sugestoes li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

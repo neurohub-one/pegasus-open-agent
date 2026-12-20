@@ -50,6 +50,10 @@ Lentes (`/api/conhecimento/conceito?nome=...&lente=...`): `padrao` (só o padrã
 - **Concordâncias e conflitos:** se um autor diverge do padrão e outro não, o conceito fica marcado como
   conflito, com os dois lados.
 - **Lacunas:** conceitos sem definição padrão, sem fonte de autor ou só com fontes de opinião.
+  "Sugerir o que buscar" (`/api/conhecimento/sugestoes`) diz o que procurar para cada lacuna (livro ou estudo
+  de referência; ou pesquisa científica, quando só há opinião), do tema mais citado nas suas notas para o menos.
+  "Pesquisar no chat" leva o pedido para a conversa, onde a Hyper Research busca candidatos com fonte e você
+  escolhe o que adicionar. A ordem e o texto são calculados pelo Python, sem IA.
 - **Medir o uso:** cada ficha citada numa resposta é registrada (`uso_acervo`); `/api/conhecimento/uso`
   mostra as usadas e as que nunca apareceram.
 

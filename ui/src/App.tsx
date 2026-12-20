@@ -23,6 +23,7 @@ import { OcLiveView } from './components/OcLiveView';
 import { OcPanelView } from './components/OcPanelView';
 import { AgentesView } from './components/AgentesView';
 import { BibliotecaView } from './components/BibliotecaView';
+import { LixeiraView } from './components/LixeiraView';
 import { AutoedicaoView } from './components/AutoedicaoView';
 import { ComputerView } from './components/ComputerView';
 import { VoiceLiveView } from './components/VoiceLiveView';
@@ -56,6 +57,7 @@ type View =
   | { kind: 'agentes' }
   | { kind: 'biblioteca' }
   | { kind: 'computador' }
+  | { kind: 'lixeira' }
   | { kind: 'autoedicao' }
   | { kind: 'project'; id: string | null };
 
@@ -419,6 +421,8 @@ export function App() {
                     ? 'Agentes'
                     : view.kind === 'biblioteca'
                       ? 'Biblioteca'
+                      : view.kind === 'lixeira'
+                        ? 'Lixeira'
               : view.kind === 'project'
                 ? viewProject?.name || 'Novo projeto'
                 : 'Vault';
@@ -466,6 +470,16 @@ export function App() {
             if (id === activeId) newChat(false);
           })
         }
+        onGuardar={(id, ideiasNaInbox) =>
+          void chatAction(async () => {
+            const r = await api.guardarChat(id, { ideias_na_inbox: ideiasNaInbox });
+            if (id === activeId) newChat(false);
+            setView({ kind: 'note', path: r.nota });
+            if (r.avisos.length) throw new Error(r.avisos.join(' '));
+          })
+        }
+        onLixeira={() => setView({ kind: 'lixeira' })}
+        lixeiraActive={view.kind === 'lixeira'}
         onOpenNote={(path) => setView({ kind: 'note', path })}
         onNewNote={(folder) => setView({ kind: 'new', folder })}
         onMemory={() => setView({ kind: 'memory' })}
@@ -635,8 +649,16 @@ export function App() {
               <AutoedicaoView />
             ) : view.kind === 'agentes' ? (
               <AgentesView />
+            ) : view.kind === 'lixeira' ? (
+              <LixeiraView onRestaurada={() => void refreshChats()} />
             ) : view.kind === 'biblioteca' ? (
-              <BibliotecaView onOpenNote={openNote} />
+              <BibliotecaView
+                onOpenNote={openNote}
+                onPesquisar={(text) => {
+                  newChat(false);
+                  putDraft({ text, mode: 'rapido' });
+                }}
+              />
             ) : view.kind === 'oc-panel' ? (
               <OcPanelView
                 agents={ocAgents || []}

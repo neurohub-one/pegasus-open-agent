@@ -398,7 +398,30 @@ export function cotaTexto(uso: number, limite: number): string {
   return limite ? `${n(uso)} de ${n(limite)}` : `${n(uso)} (sem limite)`;
 }
 
+// ---- Guardar e apagar conversas (lixeira de 30 dias)
+export interface ConversaGuardada {
+  nota: string;
+  resumo: boolean;
+  ideias_na_inbox: number;
+  pedidos_recusados: number;
+  notas_ligadas: string[];
+  avisos: string[];
+}
+export interface ChatNaLixeira extends Chat {
+  deleted_at: number;
+  apaga_em: number;
+  mensagens: number;
+}
+
 // ---- Fase 5: biblioteca de conhecimento
+/** O que buscar para tapar uma lacuna (calculado pelo Python; `pesquisa` vai para o chat). */
+export interface SugestaoBusca {
+  conceito: string;
+  motivo: 'sem_fonte' | 'so_opiniao';
+  o_que_buscar: string;
+  mencoes: number;
+  pesquisa: string;
+}
 export interface DefinicaoAutor {
   conceito: string;
   definicao: string;
@@ -603,7 +626,16 @@ export const api = {
   listChats: () => request<{ chats: Chat[] }>('GET', '/api/chats').then((d) => d.chats),
   getChat: (id: string) =>
     request<{ chat: Chat; messages: Message[] }>('GET', `/api/chats/${encodeURIComponent(id)}`),
-  deleteChat: (id: string) => request<{ ok: boolean }>('DELETE', `/api/chats/${encodeURIComponent(id)}`),
+  /** Manda para a lixeira (volta em até 30 dias) e recusa os pedidos de aprovação pendentes da conversa. */
+  deleteChat: (id: string) =>
+    request<{ ok: boolean; pedidos_recusados: number }>('DELETE', `/api/chats/${encodeURIComponent(id)}`),
+  /** Guarda a conversa no Vault (resumo, ideias, decisões, notas ligadas) e manda para a lixeira. */
+  guardarChat: (id: string, opcoes: { resumir?: boolean; ideias_na_inbox?: boolean } = {}) =>
+    request<ConversaGuardada>('POST', `/api/chats/${encodeURIComponent(id)}/guardar`, opcoes),
+  lixeira: () => request<{ chats: ChatNaLixeira[]; dias: number }>('GET', '/api/lixeira'),
+  restaurarChat: (id: string) =>
+    request<{ chat: Chat }>('POST', `/api/lixeira/${encodeURIComponent(id)}/restaurar`, {}).then((d) => d.chat),
+  apagarDeVez: (id: string) => request<{ ok: boolean }>('DELETE', `/api/lixeira/${encodeURIComponent(id)}`),
   pinChat: (id: string, pinned: boolean) =>
     request<{ chat: Chat }>('POST', `/api/chats/${encodeURIComponent(id)}/pin`, { pinned }),
 
@@ -663,6 +695,8 @@ export const api = {
   conceito: (nome: string, lente = 'padrao') =>
     request<ConceitoVisto>('GET', `/api/conhecimento/conceito?nome=${encodeURIComponent(nome)}&lente=${encodeURIComponent(lente)}`),
   definirPadrao: (nome: string, definicao: string) => request<{ ok: boolean }>('PUT', '/api/conhecimento/conceito', { nome, definicao }),
+  sugestoesAcervo: () =>
+    request<{ sugestoes: SugestaoBusca[] }>('GET', '/api/conhecimento/sugestoes').then((d) => d.sugestoes),
   usoAcervo: () =>
     request<{ usadas: { ficha: string; vezes: number }[]; nunca_usadas: string[] }>('GET', '/api/conhecimento/uso'),
   fonteAcervo: (slug: string) =>
