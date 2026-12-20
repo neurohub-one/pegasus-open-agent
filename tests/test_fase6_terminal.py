@@ -20,7 +20,7 @@ import chat_store  # noqa: E402
 import config  # noqa: E402
 import projetos  # noqa: E402
 import server  # noqa: E402
-from maos import vinculo  # noqa: E402
+from maos import pty_terminal, registro, sessoes, vinculo  # noqa: E402
 
 IS_POSIX = os.name != "nt"
 
@@ -91,6 +91,161 @@ class TestPastaVinculada(Base):
         chat_store.init()  # rodar de novo não quebra
 
 
+class SessaoFalsa:
+    """Shell falso: `ler` devolve o que foi posto em `saidas`; None encerra."""
+    abertas = 0
+
+    def __init__(self, cwd, limite=None):
+        import queue
+        self.cwd = cwd
+        self.q = queue.Queue()
+        self.escrito = []
+        self.fechada = False
+        SessaoFalsa.abertas += 1
+
+    def ler(self):
+        return self.q.get()
+
+    def escrever(self, t):
+        self.escrito.append(t)
+
+    def redimensionar(self, l, c):
+        self.tam = (l, c)
+
+    def fechar(self):
+        if not self.fechada:
+            self.fechada = True
+            self.q.put(None)
+
+
+def _esperar(cond, limite=5):
+    import time
+    fim = time.time() + limite
+    while time.time() < fim:
+        if cond():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+class TestGerenciador(Base):
+    def setUp(self):
+        super().setUp()
+        self.agora = [1000.0]
+        self.g = sessoes.Gerenciador(relogio=lambda: self.agora[0], fabrica=SessaoFalsa)
+        self.cfg.update(terminal_max_sessoes=2, terminal_ocioso_min=60, terminal_buffer_kb=16)
+
+    def tearDown(self):
+        self.g.encerrar_todas("teste")
+
+    def janela(self):
+        recebidas = []
+        return sessoes.Janela(recebidas.append), recebidas
+
+    def test_reconectar_recebe_o_historico(self):
+        sg, nova = self.g.obter_ou_abrir(self.cfg, "chat:a", "/tmp", "projeto")
+        self.assertTrue(nova)
+        j, rec = self.janela()
+        sg.conectar(j)
+        sg.sessao.q.put("marca\n")
+        self.assertTrue(_esperar(lambda: rec == ["marca\n"]))
+        sg.desconectar(j)
+        sg2, nova = self.g.obter_ou_abrir(self.cfg, "chat:a", "/tmp", "projeto")
+        self.assertIs(sg2, sg)
+        self.assertFalse(nova)
+        hist, escritor = sg.conectar(self.janela()[0])
+        self.assertEqual((hist, escritor), ("marca\n", True))
+
+    def test_buffer_guarda_so_o_final(self):
+        sg, _ = self.g.obter_ou_abrir(self.cfg, "chat:b", "/tmp", "p")
+        for i in range(40):
+            sg.sessao.q.put(f"{i:04d}" + "x" * 1020)
+        self.assertTrue(_esperar(lambda: sg.historico().startswith("0024") or len(sg.historico()) <= 16 * 1024
+                                 and "0039" in sg.historico()))
+        h = sg.historico()
+        self.assertLessEqual(len(h), 16 * 1024)
+        self.assertIn("0039", h)
+        self.assertNotIn("0000", h)
+
+    def test_limite_lista_os_abertos(self):
+        self.g.obter_ou_abrir(self.cfg, "chat:1", "/tmp", "p1")
+        self.g.obter_ou_abrir(self.cfg, "chat:2", "/tmp", "p2")
+        with self.assertRaises(sessoes.LimiteTerminais) as e:
+            self.g.obter_ou_abrir(self.cfg, "chat:3", "/tmp", "p3")
+        self.assertIn("chat:1", str(e.exception))
+        self.assertIn("sem janela", str(e.exception))
+
+    def test_ociosidade_com_relogio_falso(self):
+        sg, _ = self.g.obter_ou_abrir(self.cfg, "chat:o", "/tmp", "p")
+        j, _ = self.janela()
+        sg.conectar(j)
+        self.agora[0] += 3 * 3600
+        self.assertEqual(self.g.limpar_ociosas(self.cfg), [])  # com janela aberta não fecha
+        sg.desconectar(j)
+        self.agora[0] += 59 * 60
+        self.assertEqual(self.g.limpar_ociosas(self.cfg), [])
+        self.agora[0] += 61
+        self.assertEqual(self.g.limpar_ociosas(self.cfg), ["chat:o"])
+        self.assertTrue(sg.sessao.fechada)
+        ev = [x for x in registro.ultimos(20) if x["evento"] == "terminal_fechado" and x.get("chave") == "chat:o"]
+        self.assertEqual(ev[-1]["motivo"], "ocioso")
+
+    def test_uma_janela_escreve_e_outra_assume(self):
+        sg, _ = self.g.obter_ou_abrir(self.cfg, "chat:w", "/tmp", "p")
+        a, rec_a = self.janela()
+        b, rec_b = self.janela()
+        self.assertTrue(sg.conectar(a)[1])
+        self.assertFalse(sg.conectar(b)[1])
+        self.assertFalse(sg.escrever(b, "ls\r"))
+        self.assertTrue(sg.escrever(a, "pwd\r"))
+        sg.assumir(b)
+        self.assertIn({"type": "papel", "escritor": False}, rec_a)
+        self.assertTrue(sg.escrever(b, "ls\r"))
+        self.assertEqual(sg.sessao.escrito, ["pwd\r", "ls\r"])
+        sg.desconectar(b)  # a escritora saiu: a que ficou passa a escrever
+        self.assertIn({"type": "papel", "escritor": True}, rec_a)
+
+    def test_encerrar_avisa_as_janelas_e_registra(self):
+        sg, _ = self.g.obter_ou_abrir(self.cfg, "projeto:x", "/tmp", "p")
+        j, rec = self.janela()
+        sg.conectar(j)
+        sg.escrever(j, "segredo-digitado\r")
+        self.assertTrue(self.g.encerrar("projeto:x", "exclusao"))
+        self.assertIn(None, rec)
+        self.assertFalse(self.g.encerrar("projeto:x"))
+        linhas = registro.caminho().read_text(encoding="utf-8")
+        self.assertIn('"motivo": "exclusao"', linhas)
+        self.assertNotIn("segredo-digitado", linhas)
+
+    def test_shell_que_sai_sozinho(self):
+        sg, _ = self.g.obter_ou_abrir(self.cfg, "chat:s", "/tmp", "p")
+        sg.sessao.q.put(None)
+        self.assertTrue(_esperar(lambda: self.g.obter("chat:s") is None))
+
+
+@unittest.skipUnless(IS_POSIX, "usa bash e pty (no Windows o mesmo código usa pywinpty)")
+class TestShellReal(Base):
+    def test_ambiente_sem_chaves_nem_desvio_do_login(self):
+        nomes = (*pty_terminal.VARIAVEIS_DESVIO, "GROQ_API_KEY", "GEMINI_API_KEY")
+        with mock.patch.dict(os.environ, {n: "valor-secreto-" + n for n in nomes}):
+            env = pty_terminal._ambiente()
+        for n in nomes:
+            self.assertNotIn(n, env)
+
+    def test_encerrar_mata_os_filhos(self):
+        import subprocess
+        import time
+        g = sessoes.Gerenciador()
+        sg, _ = g.obter_ou_abrir(self.cfg, "chat:filhos", str(self.proj), "projeto")
+        marca = f"{int(time.time() * 1000) % 100000 + 900000}"
+        sg.sessao.escrever(f"sleep {marca} &\n")
+        achou = _esperar(lambda: marca in subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout)
+        self.assertTrue(achou)
+        g.encerrar("chat:filhos")
+        self.assertTrue(_esperar(lambda: marca not in subprocess.run(["ps", "-eo", "args"], capture_output=True,
+                                                                     text=True).stdout))
+
+
 class TestRotas(Base):
     @classmethod
     def setUpClass(cls):
@@ -101,6 +256,7 @@ class TestRotas(Base):
 
     @classmethod
     def tearDownClass(cls):
+        sessoes.gerenciador.encerrar_todas("teste")
         cls.httpd.shutdown()
         cls.httpd.server_close()
 
@@ -146,7 +302,10 @@ class TestRotas(Base):
                 while str((self.proj / "src").resolve()) not in acc.replace("\r", ""):
                     msg = await asyncio.wait_for(ws.recv(), 10)
                     if msg.startswith('{"type"'):
-                        return json.loads(msg)
+                        m = json.loads(msg)
+                        if m["type"] == "sessao":
+                            continue
+                        return m
                     acc += msg
                 return acc
 
@@ -164,3 +323,51 @@ class TestRotas(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(IS_POSIX, "usa bash e pty (no Windows o mesmo código usa pywinpty)")
+class TestReconexao(TestRotas):
+    def test_sair_e_voltar_mantem_o_shell(self):
+        import websockets
+        c = chat_store.create_chat("c", pasta="projeto")
+        url = f"ws://127.0.0.1:{self.port}/api/terminal/ws?chave=chat:{c['id']}"
+        hdr = {"Origin": f"http://127.0.0.1:{self.port}"}
+
+        async def primeira():
+            async with websockets.connect(url, additional_headers=hdr) as ws:
+                ini = json.loads(await asyncio.wait_for(ws.recv(), 10))
+                await ws.send(json.dumps({"type": "input", "data": "echo marca-$((40+2))\n"}))
+                acc = ""
+                while "marca-42" not in acc:
+                    acc += await asyncio.wait_for(ws.recv(), 10)
+                return ini
+
+        async def segunda():
+            async with websockets.connect(url, additional_headers=hdr) as ws:
+                ini = json.loads(await asyncio.wait_for(ws.recv(), 10))
+                hist = await asyncio.wait_for(ws.recv(), 10)
+                await ws.send(json.dumps({"type": "encerrar"}))
+                fim = ""
+                while '"fim"' not in fim:
+                    fim = await asyncio.wait_for(ws.recv(), 10)
+                return ini, hist
+
+        with mock.patch.object(config, "load_config", return_value=self.cfg):
+            ini = asyncio.run(primeira())
+            self.assertTrue(ini["nova"])
+            self.assertEqual(sessoes.gerenciador.listar()[0]["chave"], f"chat:{c['id']}")
+            ini2, hist = asyncio.run(segunda())
+        self.assertFalse(ini2["nova"])
+        self.assertIn("marca-42", hist)
+        self.assertEqual(sessoes.gerenciador.listar(), [])
+        eventos = [x["evento"] for x in registro.ultimos(30) if x.get("chave") == f"chat:{c['id']}"]
+        for ev in ("terminal_aberto", "terminal_reconectado", "terminal_fechado"):
+            self.assertIn(ev, eventos)
+
+    def test_excluir_conversa_encerra_o_terminal(self):
+        g = sessoes.gerenciador
+        c = chat_store.create_chat("c", pasta="projeto")
+        g.obter_ou_abrir(self.cfg, f"chat:{c['id']}", str(self.proj), "projeto")
+        st, _ = self.req("DELETE", f"/api/chats/{c['id']}")
+        self.assertEqual(st, 200)
+        self.assertIsNone(g.obter(f"chat:{c['id']}"))

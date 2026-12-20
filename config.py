@@ -92,6 +92,11 @@ DEFAULTS = {
     "maos": "auto",
     "maos_pastas": "",
     "maos_tempo_limite": "120",
+    # Fase 6: terminal por conversa e por projeto (docs/TERMINAL_POR_CONVERSA.md).
+    "terminal_max_sessoes": "6",
+    "terminal_ocioso_min": "60",  # minutos sem nenhuma janela conectada até o shell fechar sozinho
+    "terminal_buffer_kb": "256",  # histórico que volta ao reconectar
+    "claude_code_caminho": "",  # vazio = procurar o `claude` no PATH
 }
 KEYS = list(DEFAULTS.keys())
 
@@ -282,7 +287,10 @@ def load_config() -> dict:
         cfg["pesquisa_leitor"] = "auto"
     for k, padrao, minimo, maximo in (("pesquisa_buscas_por_minuto", 15, 1, 120),
                                       ("pesquisa_cache_horas", 24, 0, 24 * 30),
-                                      ("pesquisa_paginas_por_consulta", 3, 1, 8)):
+                                      ("pesquisa_paginas_por_consulta", 3, 1, 8),
+                                      ("terminal_max_sessoes", 6, 1, 20),
+                                      ("terminal_ocioso_min", 60, 1, 24 * 60),
+                                      ("terminal_buffer_kb", 256, 16, 4096)):
         try:
             cfg[k] = min(max(int(str(raw[k]).strip()), minimo), maximo)
         except ValueError:

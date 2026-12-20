@@ -1,14 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type PastaEfetiva } from '../api';
 import { eAtalhoDock, lerDock, limitarAltura, salvarDock, type DockEstado } from '../terminalws';
-import { TerminalPanel } from './TerminalPanel';
+import { TerminalPanel, type EstadoTerminal } from './TerminalPanel';
 
 /** Fase 6: terminal da conversa ou do projeto, encaixado embaixo (como no VS Code), na pasta vinculada. */
 export function TerminalDock(p: { chave: string | null; versao?: number }) {
   const [dock, setDock] = useState<DockEstado>(() => lerDock());
   const [info, setInfo] = useState<PastaEfetiva | null>(null);
-  const [estado, setEstado] = useState<{ estado: string; erro: string }>({ estado: 'conectando', erro: '' });
+  const [estado, setEstado] = useState<{ estado: EstadoTerminal; erro: string; escritor: boolean }>({ estado: 'conectando', erro: '', escritor: true });
   const [reabrir, setReabrir] = useState(0);
+  const [assumirSinal, setAssumirSinal] = useState(0);
+
+  const encerrar = async (depois?: () => void) => {
+    try {
+      if (p.chave) await api.encerrarTerminal(p.chave);
+    } catch {
+      // já estava encerrado
+    }
+    depois?.();
+  };
   const arrasto = useRef<{ y: number; h: number } | null>(null);
 
   const mudar = useCallback((d: DockEstado) => {
@@ -51,7 +61,16 @@ export function TerminalDock(p: { chave: string | null; versao?: number }) {
   };
 
   const pasta = info?.pasta || '';
-  const rotuloEstado = estado.estado === 'aberto' ? 'conectado' : estado.estado === 'conectando' ? 'conectando…' : 'encerrado';
+  const rotuloEstado =
+    estado.estado === 'aberto'
+      ? estado.escritor
+        ? 'conectado'
+        : 'só olhando (outra janela escreve)'
+      : estado.estado === 'conectando'
+        ? 'conectando…'
+        : estado.estado === 'reconectando'
+          ? 'reconectando…'
+          : 'encerrado';
   const podeAbrir = !!p.chave && !!info && !info.erro;
 
   return (
@@ -86,10 +105,27 @@ export function TerminalDock(p: { chave: string | null; versao?: number }) {
           {dock.aberto && podeAbrir ? ` · ${rotuloEstado}` : ''}
         </span>
         <div className="spacer" />
-        {dock.aberto && podeAbrir && (
-          <button type="button" className="btn ghost small" onClick={() => setReabrir((n) => n + 1)} title="Fecha este shell e abre outro na mesma pasta">
-            Reiniciar
+        {dock.aberto && podeAbrir && estado.estado === 'aberto' && !estado.escritor && (
+          <button type="button" className="btn small" onClick={() => setAssumirSinal((n) => n + 1)} title="Esta janela passa a escrever no terminal">
+            Assumir
           </button>
+        )}
+        {dock.aberto && podeAbrir && (
+          <>
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => void encerrar(() => setReabrir((n) => n + 1))}
+              title="Fecha este shell (e o que rodava nele) e abre outro na mesma pasta"
+            >
+              {estado.estado === 'fechado' ? 'Abrir de novo' : 'Reiniciar'}
+            </button>
+            {estado.estado !== 'fechado' && (
+              <button type="button" className="btn ghost small" onClick={() => void encerrar()} title="Fecha o shell e tudo o que rodava nele">
+                Encerrar
+              </button>
+            )}
+          </>
         )}
       </div>
       {dock.aberto && info?.erro && <div className="err-text small term-erro">{info.erro}</div>}
@@ -100,7 +136,8 @@ export function TerminalDock(p: { chave: string | null; versao?: number }) {
           chave={p.chave!}
           semBarra
           reabrir={reabrir}
-          onEstado={(e, erro) => setEstado({ estado: e, erro })}
+          assumirSinal={assumirSinal}
+          onEstado={(e, erro, escritor) => setEstado({ estado: e, erro, escritor })}
         />
       )}
     </div>

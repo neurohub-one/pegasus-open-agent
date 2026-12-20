@@ -47,6 +47,7 @@ from maos import ferramentas as maos_ferramentas  # noqa: F401  (registra quem e
 from maos import arquivos as maos_arquivos
 from maos import permissoes as maos_permissoes
 from maos import pty_terminal
+from maos import sessoes as maos_sessoes
 from maos import vinculo as maos_vinculo
 from maos import registro as maos_registro
 from providers.base import ProviderError
@@ -299,6 +300,68 @@ def _chat_id(chat_id: str) -> str:
     return chat_id
 
 
+async def _terminal_por_chave(ws: WebSocket, cfg: dict, lista, chave: str) -> None:
+    """Fase 6: terminal da conversa ou do projeto. O shell vive no gerenciador e sobrevive à janela; esta
+    conexão só assiste (e escreve, se for a janela escritora). Host e Origin já foram conferidos."""
+    try:
+        info = await call(maos_vinculo.da_chave, cfg, chave)
+        if info["erro"]:
+            raise maos_permissoes.PermissaoNegada(info["erro"])
+        _, cwd = maos_permissoes.resolver(cfg, info["pasta"], raizes_cache=lista)  # S2: conferida a cada abertura
+        if not cwd.is_dir():
+            raise maos_permissoes.PermissaoNegada("A pasta não existe.")
+        sg, nova = await call(maos_sessoes.gerenciador.obter_ou_abrir, cfg, chave, str(cwd), info["pasta"])
+    except (maos_permissoes.PermissaoNegada, pty_terminal.TerminalIndisponivel, maos_sessoes.LimiteTerminais,
+            LookupError, ValueError) as e:
+        await ws.send_json({"type": "erro", "mensagem": str(e)})
+        await ws.close(code=1000)
+        return
+    except Exception:
+        log.error("Falha ao abrir o terminal\n%s", traceback.format_exc())
+        await ws.send_json({"type": "erro", "mensagem": "Não foi possível abrir o terminal. Detalhes em pegasus.log."})
+        await ws.close(code=1011)
+        return
+    loop = asyncio.get_running_loop()
+    fila: asyncio.Queue = asyncio.Queue()
+    janela = maos_sessoes.Janela(lambda m: loop.call_soon_threadsafe(fila.put_nowait, m))
+    historico, escritor = sg.conectar(janela)
+    if not nova:
+        maos_registro.anotar("terminal_reconectado", chave=chave, pasta=sg.pasta)
+    await ws.send_json({"type": "sessao", "nova": nova, "pasta": sg.pasta, "escritor": escritor})
+    if historico:
+        await ws.send_text(historico)
+
+    async def saida():
+        while True:
+            m = await fila.get()
+            if m is None:
+                await ws.send_json({"type": "fim"})
+                return
+            if isinstance(m, dict):
+                await ws.send_json(m)
+            else:
+                await ws.send_text(m)
+
+    tarefa = asyncio.create_task(saida())
+    try:
+        while True:
+            msg = json.loads(await ws.receive_text())
+            tipo = msg.get("type")
+            if tipo == "input" and isinstance(msg.get("data"), str):
+                sg.escrever(janela, msg["data"][:65536])
+            elif tipo == "resize":
+                sg.redimensionar(janela, int(msg.get("rows") or 24), int(msg.get("cols") or 80))
+            elif tipo == "assumir":
+                sg.assumir(janela)
+            elif tipo == "encerrar":
+                await call(maos_sessoes.gerenciador.encerrar, chave, "pessoa")
+    except (WebSocketDisconnect, ValueError, RuntimeError):
+        pass
+    finally:
+        sg.desconectar(janela)
+        tarefa.cancel()
+
+
 def _patch_chat(chat_id: str, body: dict) -> Response:
     if not chat_store.get_chat(chat_id):
         raise HttpError(404, "Conversa não encontrada.")
@@ -450,6 +513,7 @@ def create_app() -> FastAPI:
             r_ = await call(importador.apagar_conversa, _chat_id(chat_id))
         except FileNotFoundError as e:
             raise HttpError(404, str(e)) from e
+        maos_sessoes.gerenciador.encerrar(f"chat:{_chat_id(chat_id)}", "exclusao")
         return json_response(200, {"ok": True, **r_})
 
     @r.post("/api/chats/{chat_id}/guardar")
@@ -462,6 +526,7 @@ def create_app() -> FastAPI:
                             ideias_na_inbox=bool(body.get("ideias_na_inbox", False)))
         except FileNotFoundError as e:
             raise HttpError(404, str(e)) from e
+        maos_sessoes.gerenciador.encerrar(f"chat:{_chat_id(chat_id)}", "exclusao")
         return json_response(200, {"ok": True, **r_})
 
     @r.get("/api/lixeira")
@@ -519,6 +584,7 @@ def create_app() -> FastAPI:
     @r.delete("/api/projects/{project_id}")
     async def delete_project(project_id: str):
         await call(projetos.delete_project, _chat_id(project_id))
+        maos_sessoes.gerenciador.encerrar(f"projeto:{_chat_id(project_id)}", "exclusao")
         return json_response(200, {"ok": True})
 
     @r.post("/api/projects/{project_id}/files")
@@ -1085,6 +1151,17 @@ def create_app() -> FastAPI:
         return json_response(200, {"ok": True, **await call(maos_vinculo.da_chave, config.load_config(),
                                                             _query(request).get("chave") or "")})
 
+    @r.get("/api/terminal/sessoes")
+    async def terminal_sessoes():
+        """Terminais de conversa e de projeto abertos (chave, pasta, desde quando, quantas janelas)."""
+        return json_response(200, {"ok": True, "sessoes": maos_sessoes.gerenciador.listar()})
+
+    @r.delete("/api/terminal/sessoes/{chave}")
+    async def terminal_encerrar(chave: str):
+        if not await call(maos_sessoes.gerenciador.encerrar, chave, "pessoa"):
+            raise HttpError(404, "Terminal não encontrado.")
+        return json_response(200, {"ok": True})
+
     @r.websocket("/api/terminal/ws")
     async def terminal_ws(ws: WebSocket):
         """PowerShell real. Só aceita a própria janela do Pegasus (Host e Origin) e só com pastas permitidas."""
@@ -1102,19 +1179,16 @@ def create_app() -> FastAPI:
             await ws.send_json({"type": "erro", "mensagem": "Configure ao menos uma pasta permitida em Configurações."})
             await ws.close(code=1000)
             return
+        chave = ws.query_params.get("chave")
+        if chave:
+            await _terminal_por_chave(ws, cfg, lista, chave)
+            return
         try:
-            chave = ws.query_params.get("chave")
-            if chave:  # Fase 6: terminal da conversa ou do projeto, na pasta vinculada (conferida agora)
-                info = await call(maos_vinculo.da_chave, cfg, chave)
-                if info["erro"]:
-                    raise maos_permissoes.PermissaoNegada(info["erro"])
-                alvo = info["pasta"]
-            else:
-                alvo = ws.query_params.get("pasta") or lista[0].nome
+            alvo = ws.query_params.get("pasta") or lista[0].nome
             _, cwd = maos_permissoes.resolver(cfg, alvo, raizes_cache=lista)
             if not cwd.is_dir():
                 raise maos_permissoes.PermissaoNegada("A pasta não existe.")
-            sessao = await call(pty_terminal.Sessao, str(cwd))
+            sessao = await call(pty_terminal.Sessao, str(cwd), limite=cfg.get("terminal_max_sessoes"))
         except (maos_permissoes.PermissaoNegada, pty_terminal.TerminalIndisponivel, LookupError, ValueError) as e:
             await ws.send_json({"type": "erro", "mensagem": str(e)})
             await ws.close(code=1000)
