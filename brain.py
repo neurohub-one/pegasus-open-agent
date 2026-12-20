@@ -754,10 +754,14 @@ def maos_ativas_para(cfg: dict) -> bool:
         return False
 
 
-def _temperatura(mode: str, modo) -> float:
+def _temperatura(mode: str, modo, provedor: str | None = None) -> float:
     if modo is not None:
-        return 0.8 if modo.grupo == "ampliar" else 0.5
-    return 0.3 if mode == "avaliar" else 0.5
+        t = 0.8 if modo.grupo == "ampliar" else 0.5
+    else:
+        t = 0.3 if mode == "avaliar" else 0.5
+    if provedor == "groq":  # modelo menor: menos variação, menos invenção (o modo "ampliar" segue mais solto)
+        t = min(t, 0.6 if modo is not None and modo.grupo == "ampliar" else 0.3)
+    return t
 
 
 def cfg_com_provedor(cfg: dict, provedor) -> dict:
@@ -835,7 +839,8 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     for round_no in range(max_rounds):
         try:
             result = providers.chat(cfg, system=system, messages=convo, tools=tools,
-                                    temperature=_temperatura(mode, modo), reasoning=reasoning,
+                                    temperature=_temperatura(mode, modo, (chain or providers.chat_chain(cfg) or [None])[0]),
+                                    reasoning=reasoning,
                                     on_text=stream.feed if stream else None, chain=chain, nivel=ctx.nivel)
         except ProviderError as err:
             if first is None:
@@ -951,7 +956,7 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
 
     conf = None
     if conferente.deve_conferir(cfg, reasoning, mode, ctx, provider=first.provider):
-        conf = conferente.conferir(cfg, clean, ctx, first.provider)
+        conf = conferente.conferir(cfg, clean, ctx, first.provider, first.model)
         if conf:
             _add_usage(usage, conf.pop("usage", {}))
             if not conf["ok"]:

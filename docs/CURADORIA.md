@@ -30,8 +30,22 @@ fizeram o que não fizeram e se perdem em tarefas longas. O Pegasus não confia 
 4. **Resposta de modelo fraco é conferida por um forte.** Quando quem respondeu foi o Groq e há chave do
    Claude ou do Gemini, o conferente roda mesmo em raciocínio curto (se a resposta usou notas) e usa o
    modelo forte, em vez de o fraco conferir a si mesmo. `CONFERENTE=desligado` continua desligando tudo.
+5. **Só com a Groq, um modelo confere o outro.** Sem chave do Claude nem do Gemini, o conferente usa o outro
+   modelo da Groq (`GROQ_FALLBACK_MODEL` confere o `GROQ_CHAT_MODEL` e vice-versa), que erra em lugares
+   diferentes. Com um modelo só, não confere (o mesmo modelo conferindo a si mesmo não pega quase nada).
+6. **Temperatura menor na Groq.** Na Groq, a resposta usa temperatura até 0,3 (0,6 nos modos de ampliar ideias),
+   para variar e inventar menos.
+7. **O Status sugere a chave grátis do Gemini** quando só a Groq conversa: ela libera as mãos no computador e a
+   conferência por modelo forte. No plano grátis o Google pode usar o que é enviado para melhorar os modelos,
+   e o Status avisa isso.
 
 ## Próximas ideias (não feitas ainda)
+
+- **Prompt enxuto para modelo fraco:** versão curta das regras quando a Groq responde (o prompt tem cerca de
+  5 mil caracteres antes do contexto).
+- **Refazer uma vez:** quando a curadoria corta citação inventada, pedir nova versão ao mesmo modelo antes de
+  mostrar (hoje a resposta já apareceu em streaming, por isso ficou de fora).
+- **Avaliar em JSON com esquema:** notas 1 a 10 por saída estruturada no modo Avaliar.
 
 - **Idioma:** detectar resposta em inglês quando a pergunta foi em português e pedir de novo, uma vez.
 - **Tamanho:** limitar o tamanho da resposta do modelo fraco no modo Rápido e pedir resumo quando passar.

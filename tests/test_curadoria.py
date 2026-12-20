@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -60,10 +61,37 @@ class TestConferente(unittest.TestCase):
         self.assertFalse(conferente.deve_conferir(cfg, "curto", "rapido", self.ctx, provider="claude"))
         self.assertEqual(conferente.cadeia(cfg, "claude"), ["claude"])
 
-    def test_so_groq_nao_tem_quem_confira(self):
-        cfg = cfg_with(groq_api_key=GROQ_KEY, conferente="auto")
-        self.assertFalse(conferente.deve_conferir(cfg, "curto", "rapido", self.ctx, provider="groq"))
+    def test_so_groq_confere_com_o_outro_modelo(self):
+        cfg = cfg_with(groq_api_key=GROQ_KEY, conferente="auto", groq_chat_model="openai/gpt-oss-120b",
+                       groq_fallback_model="qwen/qwen3.8-27b")
+        self.assertTrue(conferente.deve_conferir(cfg, "curto", "rapido", self.ctx, provider="groq"))
         self.assertEqual(conferente.cadeia(cfg, "groq"), ["groq"])
+        self.assertEqual(conferente.outro_groq(cfg, "openai/gpt-oss-120b"), "qwen/qwen3.8-27b")
+        self.assertEqual(conferente.outro_groq(cfg, "qwen/qwen3.8-27b"), "openai/gpt-oss-120b")
+        vistos = []
+
+        def fake_chat(cfg_, **kw):
+            vistos.append((cfg_["groq_chat_model"], cfg_["groq_fallback_model"], kw["chain"]))
+            return SimpleNamespace(text='{"ok": false, "problemas": [{"trecho": "x", "motivo": "y"}]}',
+                                   model=cfg_["groq_chat_model"], usage={})
+        ctx = SimpleNamespace(pecas=self.ctx.pecas, texto="FONTE", nivel="forte")
+        with mock.patch.object(conferente.providers, "chat", fake_chat):
+            out = conferente.conferir(cfg, "resposta", ctx, "groq", "openai/gpt-oss-120b")
+        self.assertEqual(vistos, [("qwen/qwen3.8-27b", "", ["groq"])])  # o outro modelo, sem reserva
+        self.assertFalse(out["ok"])
+
+    def test_so_groq_com_um_modelo_so_nao_confere(self):
+        cfg = cfg_with(groq_api_key=GROQ_KEY, conferente="auto", groq_chat_model="openai/gpt-oss-120b",
+                       groq_fallback_model="")
+        self.assertFalse(conferente.deve_conferir(cfg, "curto", "rapido", self.ctx, provider="groq"))
+        ctx = SimpleNamespace(pecas=self.ctx.pecas, texto="FONTE", nivel="forte")
+        self.assertIsNone(conferente.conferir(cfg, "resposta", ctx, "groq", "openai/gpt-oss-120b"))
+
+    def test_temperatura_menor_na_groq(self):
+        self.assertEqual(brain._temperatura("rapido", None, "groq"), 0.3)
+        self.assertEqual(brain._temperatura("rapido", None, "claude"), 0.5)
+        self.assertEqual(brain._temperatura("avaliar", None, "groq"), 0.3)
+        self.assertEqual(brain._temperatura("rapido", SimpleNamespace(grupo="ampliar"), "groq"), 0.6)
 
     def test_desligado_vale(self):
         cfg = cfg_with(groq_api_key=GROQ_KEY, anthropic_api_key=CLAUDE_KEY, conferente="desligado")

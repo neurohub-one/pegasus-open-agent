@@ -57,8 +57,11 @@ def _modelos(cfg: dict) -> list[dict]:
                                                     "seu perfil.")
         out.append(_item("conversa", "Modelos", "Conversa", OK if st.get("strong_active") else FALTA,
                          detalhe + "." + forte,
-                         "" if st.get("strong_active") else "Cole a chave do Claude ou do Gemini para respostas "
-                         "melhores.", ["CHAT_PROVEDOR"]))
+                         "" if st.get("strong_active") else "Para respostas melhores sem gastar: crie uma chave "
+                         "grátis do Gemini no Google AI Studio e cole em Configurações › Chaves de IA "
+                         "(GEMINI_API_KEY). Ela libera as mãos no computador e a conferência por modelo forte. "
+                         "No plano grátis, o Google pode usar o que você manda para melhorar os modelos dele.",
+                         ["GEMINI_API_KEY", "CHAT_PROVEDOR"]))
     return out
 
 
