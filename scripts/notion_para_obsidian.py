@@ -4,6 +4,8 @@ Uso (na pasta do app):
     python scripts/notion_para_obsidian.py --simular      # só conta o que traria
     python scripts/notion_para_obsidian.py                # importa o que mudou desde a última vez
     python scripts/notion_para_obsidian.py --tudo         # refaz todas as páginas
+    python scripts/notion_para_obsidian.py --contar       # só conta por área, em cerca de 1 min
+    python scripts/notion_para_obsidian.py --so "Central de projetos" --pular DIVERSOS
 Detalhes em notion_sync.py e docs/NOTION.md.
 """
 import sys

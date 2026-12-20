@@ -18,7 +18,10 @@ Regras: só o conector escreve nesse cofre; o cofre do Notion nunca pode ser o c
 a chave vem do `.env` (NOTION_API_TOKEN) e nunca é impressa, registrada nem gravada; as atualizações
 seguintes só refazem as páginas editadas desde a última vez (`--tudo` refaz todas).
 
-Uso: python scripts/notion_para_obsidian.py [--simular] [--tudo] [--limite N]
+Uso: python scripts/notion_para_obsidian.py [--contar] [--simular] [--tudo] [--limite N]
+                                            [--so ÁREA] [--pular ÁREA] [--sem-comentarios-blocos]
+`--so` e `--pular` aceitam o título exato de uma página ou banco (sem diferenciar maiúsculas) ou o seu id/link
+do Notion, e valem para tudo o que está dentro dele. Podem ser repetidos.
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ import logging
 import os
 import re
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -450,6 +454,16 @@ class Conversor:
 # ---------------------------------------------------------------------------------------------
 # Sincronização
 # ---------------------------------------------------------------------------------------------
+def _normalizar(texto) -> str:
+    return unicodedata.normalize("NFC", str(texto)).strip().casefold()
+
+
+def _mmss(segundos: float) -> str:
+    m, seg = divmod(int(segundos), 60)
+    h, m = divmod(m, 60)
+    return f"{h}h{m:02d}min" if h else f"{m}min{seg:02d}s"
+
+
 def _agora() -> str:
     return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -470,8 +484,12 @@ def _gravar(p: Path, texto: str):
 
 class Sincronizador:
     def __init__(self, cliente, cofre: Path, vault_pegasus: str = "", simular: bool = False, tudo: bool = False,
-                 limite: int = 0, comentarios_blocos: bool = True, aviso=print):
+                 limite: int = 0, comentarios_blocos: bool = True, aviso=print, so=(), pular=(),
+                 contar: bool = False):
         self.cliente = cliente
+        self.so = [t for t in (so or ()) if str(t).strip()]
+        self.pular = [t for t in (pular or ()) if str(t).strip()]
+        self.contar = contar
         self.raiz = Path(cofre).expanduser().resolve()
         self.simular, self.tudo, self.limite = simular, tudo, limite
         self.comentarios_blocos = comentarios_blocos
@@ -495,6 +513,9 @@ class Sincronizador:
         if tipo == "workspace":
             return ""
         pid = pai.get("page_id") or pai.get("database_id")
+        if not pid and tipo == "block_id":  # banco dentro de coluna, aviso ou toggle: vale a página do bloco
+            pid = self._pagina_do_bloco(pai.get("block_id", ""))
+            pid = self._por_hex().get(pid.replace("-", "").lower(), pid)
         if pid and pid in self.objetos and profundidade < 30:
             return self._caminho(pid, profundidade + 1)
         return PASTA_SOLTAS
@@ -532,6 +553,81 @@ class Sincronizador:
 
     def _eh_banco(self, oid: str) -> bool:
         return self.objetos.get(oid, {}).get("object") == "database"
+
+    # --- filtro por área ----------------------------------------------------------------
+    def _ancestrais(self, oid: str) -> list[str]:
+        """O próprio item e os seus pais visíveis, do item até o topo."""
+        cadeia, atual = [], oid
+        while atual in self.objetos and atual not in cadeia and len(cadeia) <= PROFUNDIDADE_MAX + 10:
+            cadeia.append(atual)
+            pai = self.objetos[atual].get("parent") or {}
+            pid = pai.get("page_id") or pai.get("database_id")
+            if not pid and pai.get("type") == "block_id":
+                pid = self._pagina_do_bloco(pai.get("block_id", ""))
+            if not pid:
+                break
+            atual = pid if pid in self.objetos else self._por_hex().get(pid.replace("-", ""), pid)
+        return cadeia
+
+    def _pagina_do_bloco(self, bloco_id: str) -> str:
+        """Bancos dentro de colunas ou avisos têm um bloco como pai: sobe até a página (com cache)."""
+        cache = self.__dict__.setdefault("_pais_de_bloco", {})
+        if bloco_id in cache:
+            return cache[bloco_id]
+        achado, atual = "", bloco_id
+        for _ in range(PROFUNDIDADE_MAX):
+            try:
+                pai = (self.cliente.bloco(atual) or {}).get("parent") or {}
+            except NotionErro:
+                break
+            if pai.get("type") == "block_id":
+                atual = pai.get("block_id", "")
+                continue
+            achado = pai.get("page_id") or pai.get("database_id") or ""
+            break
+        cache[bloco_id] = achado
+        return achado
+
+    def _por_hex(self) -> dict:
+        if not hasattr(self, "_hex") or len(self._hex) != len(self.objetos):
+            self._hex = {k.replace("-", "").lower(): k for k in self.objetos}
+        return self._hex
+
+    def _alvos(self, termos: list[str]) -> set[str]:
+        """Ids dos itens cujo título ou id bate com algum termo. Avisa quando um termo não bate com nada."""
+        achados: set[str] = set()
+        for termo in termos:
+            t = _normalizar(termo)
+            hexes = re.findall(r"[0-9a-f]{32}", str(termo).replace("-", "").lower())
+            ids = {self._por_hex()[h] for h in hexes[-1:] if h in self._por_hex()}
+            ids |= {oid for oid, o in self.objetos.items() if _normalizar(titulo_do_objeto(o)) == t}
+            if not ids:
+                self.aviso(f"Aviso: nada com o título ou id \"{termo}\" na lista do Notion.")
+            achados |= ids
+        return achados
+
+    def _no_escopo(self, oid: str, so: set[str], pular: set[str]) -> bool:
+        if not self.so and not self.pular:
+            return True
+        cadeia = set(self._ancestrais(oid))
+        if self.so and not (cadeia & so):
+            return False
+        return not (cadeia & pular)
+
+    def _area(self, oid: str) -> str:
+        cadeia = self._ancestrais(oid)
+        topo = self.objetos[cadeia[-1]]
+        nome = titulo_do_objeto(topo)
+        if (topo.get("parent") or {}).get("type") != "workspace":
+            return f"{nome} (pai fora do acesso)"
+        return nome
+
+    def _contagem(self, escopo: list[str]) -> dict:
+        areas: dict[str, dict] = {}
+        for oid in escopo:
+            a = areas.setdefault(self._area(oid), {"paginas": 0, "bancos": 0})
+            a["bancos" if self._eh_banco(oid) else "paginas"] += 1
+        return dict(sorted(areas.items(), key=lambda kv: -(kv[1]["paginas"] + kv[1]["bancos"])))
 
     # --- comentários -------------------------------------------------------------------
     def _autor(self, c: dict) -> str:
@@ -632,8 +728,19 @@ class Sincronizador:
             return self.resumo
         for oid in list(self.objetos):
             self._caminho(oid)
-        feitos = 0
-        for oid, o in list(self.objetos.items()):
+        so, pular = self._alvos(self.so), self._alvos(self.pular)
+        escopo = [oid for oid in self.objetos if self._no_escopo(oid, so, pular)]
+        if self.so or self.pular:
+            self.aviso(f"{len(escopo)} itens dentro do filtro (--so/--pular).")
+        if self.contar:
+            self.resumo["areas"] = self._contagem(escopo)
+            self.resumo["itens"] = len(escopo)
+            self.resumo["pedidos"] = getattr(self.cliente, "pedidos", 0)
+            return self.resumo
+        total_paginas = sum(1 for oid in escopo if not self._eh_banco(oid))
+        inicio, vistas, feitos = time.monotonic(), 0, 0
+        for oid in escopo:
+            o = self.objetos[oid]
             if self.limite and feitos >= self.limite:
                 break
             try:
@@ -642,6 +749,7 @@ class Sincronizador:
                     if not self.simular:
                         _gravar(self.raiz / (self._caminho(oid) + "/_banco.md"), self._nota_banco(o))
                     continue
+                vistas += 1
                 editado = o.get("last_edited_time", "")
                 rel = self._rel_nota(oid)
                 if (not self.tudo and self.estado["paginas"].get(oid) == editado
@@ -656,14 +764,30 @@ class Sincronizador:
                     self.estado["paginas"][oid] = editado
                     if feitos % 10 == 0:
                         self._salvar_estado()
-                        self.aviso(f"  {feitos} páginas feitas...")
+                if feitos % 10 == 0:
+                    self.aviso(self._progresso(feitos, vistas, total_paginas, inicio))
             except NotionErro as e:
                 self.resumo["erros"].append(f"{titulo_do_objeto(o)}: {_limpar(e)}")
         if not self.simular:
             self._salvar_estado()
         self.resumo["anexos_baixados"] = self.anexador.baixados
         self.resumo["anexos_pendentes"] = len(self.anexador.pendencias)
+        self.resumo["pedidos"] = getattr(self.cliente, "pedidos", 0)
+        self.resumo["minutos"] = round((time.monotonic() - inicio) / 60, 1)
         return self.resumo
+
+    def _progresso(self, feitos: int, vistas: int, total: int, inicio: float) -> str:
+        gasto = time.monotonic() - inicio
+        verbo = "lidas (simulação)" if self.simular else "feitas"
+        linha = f"  {feitos} páginas {verbo} ({vistas} de {total} vistas)"
+        pedidos = getattr(self.cliente, "pedidos", None)
+        if isinstance(pedidos, int):
+            linha += f", {pedidos} pedidos"
+        linha += f", {_mmss(gasto)}"
+        faltam = total - vistas
+        if faltam > 0 and feitos:
+            linha += f", no máximo uns {_mmss(gasto / feitos * faltam)} para o resto"
+        return linha
 
     def _salvar_estado(self):
         _gravar(self.estado_dir / "estado.json", json.dumps(self.estado, ensure_ascii=False))
@@ -679,11 +803,17 @@ def main(argv=None) -> int:
     import argparse
     import config
     ap = argparse.ArgumentParser(description="Importa o Notion (API, só leitura) para um cofre do Obsidian.")
-    ap.add_argument("--simular", action="store_true", help="lê o Notion e conta o que faria, sem gravar nada")
+    ap.add_argument("--simular", action="store_true", help="lê todas as páginas como na importação, sem gravar (lento: para só contar use --contar)")
     ap.add_argument("--tudo", action="store_true", help="refaz todas as páginas, não só as editadas")
     ap.add_argument("--limite", type=int, default=0, help="para de gravar depois de N páginas (teste)")
     ap.add_argument("--sem-comentarios-blocos", action="store_true",
                     help="só comentários da página, não os de cada bloco (bem mais rápido)")
+    ap.add_argument("--contar", action="store_true",
+                    help="só lista e conta por área, sem ler as páginas (cerca de um minuto; não grava nada)")
+    ap.add_argument("--so", action="append", default=[], metavar="ÁREA",
+                    help="só o que está dentro desta página ou banco (título exato ou id/link); pode repetir")
+    ap.add_argument("--pular", action="append", default=[], metavar="ÁREA",
+                    help="deixa de fora o que está dentro desta página ou banco (título ou id/link); pode repetir")
     a = ap.parse_args(argv)
     cfg = config.load_config()
     token = cfg.get("notion_api_token", "")
@@ -693,7 +823,7 @@ def main(argv=None) -> int:
         return 2
     try:
         s = Sincronizador(Cliente(token), Path(cofre), cfg.get("obsidian_vault_path", ""), a.simular, a.tudo,
-                          a.limite, not a.sem_comentarios_blocos)
+                          a.limite, not a.sem_comentarios_blocos, so=a.so, pular=a.pular, contar=a.contar)
         r = s.rodar()
     except NotionErro as e:
         print("Erro:", _limpar(e, token))
