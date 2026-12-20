@@ -300,6 +300,14 @@ export interface MidiaTarefa {
   item: MidiaItem | null;
 }
 
+export interface PesquisaEstado {
+  ativa: boolean;
+  fonte: 'searxng' | 'reserva' | null;
+  motivo: string;
+  pesquisa: string;
+  pesquisa_reserva: string;
+}
+
 export interface PublicConfig {
   groq_key_configured: boolean;
   groq_key_masked: string;
@@ -933,6 +941,8 @@ export const api = {
   diario: (dias = 30) => request<Diario>('GET', `/api/perfil?dias=${encodeURIComponent(String(dias))}`),
   apagarSinal: (id: number) => request<{ ok: boolean }>('DELETE', `/api/perfil/sinais/${encodeURIComponent(String(id))}`),
   apagarDiario: () => request<{ apagados: number }>('DELETE', '/api/perfil/sinais'),
+  pesquisa: () => request<PesquisaEstado>('GET', '/api/pesquisa'),
+  salvarPesquisa: (campos: { pesquisa?: string; pesquisa_reserva?: string }) => request<PublicConfig>('POST', '/api/config', campos),
   celular: () => request<CelularStatus>('GET', '/api/celular'),
   salvarCelular: (campos: { celular_ativo?: string; celular_endereco?: string }) => request<PublicConfig>('POST', '/api/config', campos),
   senhaCelular: (senha: string) => request<CelularStatus>('POST', '/api/celular/senha', { senha }),

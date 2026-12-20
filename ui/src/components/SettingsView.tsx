@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Database, Hand, KeyRound, MessageSquare, Wallet } from 'lucide-react';
 import { Toggle } from './Toggle';
 import { VozConfig } from './VozConfig';
+import { PesquisaConfig } from './PesquisaConfig';
 import { PendentesConfig } from './PendentesConfig';
 import { CelularConfig } from './CelularConfig';
 import { api, configDiff, cotaTexto, type ConfigUpdate, type Custos, type ProviderName, type PublicConfig } from '../api';
@@ -158,6 +159,8 @@ export function SettingsView() {
           <Toggle id="startup" checked={form.startup_enabled} onChange={(v) => set('startup_enabled', v)} />
         </div>
       </section>
+
+      <PesquisaConfig />
 
       <VozConfig />
 

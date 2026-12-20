@@ -226,6 +226,13 @@ PESQUISA_INSTRUCTIONS = """
 """
 
 
+SEM_PESQUISA_INSTRUCTIONS = """
+## Sem pesquisa na web nesta conversa
+- A pesquisa na web está indisponível agora. Não diga que pesquisou nem invente fontes ou links.
+- Se o pedido precisar de fatos atuais ou externos, responda com o que sabe, avise que pode estar desatualizado e diga que a pesquisa pode ser ligada em Configurações.
+"""
+
+
 _THINK_RE = re.compile(r"<think(?:ing)?>.*?</think(?:ing)?>", re.S | re.I)
 _ACTION_RE = re.compile(r"```[ \t]*pegasus_action[ \t]*\r?\n?\s*(\{.*?\})\s*```", re.S | re.I)
 _ACTION_OPEN_RE = re.compile(r"```[ \t]*pegasus_action\b.*\Z", re.S | re.I)
@@ -424,8 +431,7 @@ def build_prompt(history: list, message: str, mode: str, context_text: str, pesq
         system = SYSTEM_PROMPT + (AVALIAR_INSTRUCTIONS if mode == "avaliar" else RAPIDO_INSTRUCTIONS)
     if visual:
         system += VISUAL_INSTRUCTIONS
-    if pesquisa:
-        system += PESQUISA_INSTRUCTIONS
+    system += PESQUISA_INSTRUCTIONS if pesquisa else SEM_PESQUISA_INSTRUCTIONS
     # Parte fixa primeiro (o Claude guarda em cache); data e contexto do Vault mudam a cada mensagem.
     system += providers.base.SYSTEM_SPLIT + f"Data de hoje: {vault.today()}.\n\n{context_text}"
     msgs = []

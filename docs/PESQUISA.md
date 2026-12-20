@@ -6,7 +6,12 @@ A pesquisa usa duas peças que rodam no seu computador:
 2. **Leitor de páginas**: o Crawl4AI (opcional, abre páginas montadas por JavaScript) ou o leitor
    simples que já vem no Pegasus.
 
-Sem o SearXNG rodando, o Pegasus funciona igual, só não pesquisa na web. Como a skill funciona por
+Sem o SearXNG rodando, a pesquisa continua funcionando pela **busca reserva** (`PESQUISA_RESERVA=ddgs`, o
+padrão): a biblioteca `ddgs` busca direto no DuckDuckGo, Bing, Brave e outros, sem Docker e sem chave. Ela é
+menos estável (os buscadores às vezes bloqueiam por alguns minutos), então o SearXNG continua sendo o
+recomendado. Em **Configurações › Pesquisa na web** aparece qual fonte está valendo agora e o que falta. Com
+`PESQUISA_RESERVA=desligado`, a pesquisa só usa o SearXNG, como antes. Quando nenhuma fonte responde, o chat
+avisa que está sem pesquisa e não inventa fontes. Como a skill funciona por
 dentro está em [HYPER_RESEARCH.md](HYPER_RESEARCH.md).
 
 ## 1. SearXNG no Docker

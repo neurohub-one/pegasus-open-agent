@@ -25,6 +25,7 @@ dependencies = [
     # Fase 8: voz natural local (Kokoro em ONNX, roda em CPU). O pacote é leve; o modelo (~340 MB) só é baixado
     # quando a pessoa pede, em Configurações > Voz. Sem ele, a leitura usa a voz do navegador.
     "kokoro-onnx>=0.6.1,<0.7",
+    "ddgs>=9,<10",
 ]
 
 [project.optional-dependencies]

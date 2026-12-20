@@ -215,7 +215,12 @@ class HyperResearch:
         self.cfg = cfg
         self.chain = chain
         self.role = role
-        self.buscador = buscador or busca_mod.obter(cfg)
+        if buscador is None:
+            try:
+                buscador = busca_mod.escolher(cfg)
+            except busca_mod.BuscaErro as e:
+                raise PesquisaErro(e.message, e.code)
+        self.buscador = buscador
         self.ler_varias = ler_varias or (lambda urls: leitor_mod.ler_varias(cfg, urls))
         self.on_progress = on_progress or (lambda texto: None)
         self.relogio = relogio
