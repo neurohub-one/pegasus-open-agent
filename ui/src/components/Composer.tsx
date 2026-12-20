@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import * as Dropdown from '@radix-ui/react-dropdown-menu';
+import { Plus } from 'lucide-react';
 import { PROVIDER_NAMES, type Mode, type OcAgent } from '../api';
 import { findMention, mentionCandidates, removeMention, type NoteRef } from '../mention';
 import { micErrorMessage, startRecording, transcribe, type Recording } from '../voice';
@@ -56,25 +58,7 @@ export function Composer(p: Props) {
   const [text, setText] = useState('');
   const [mode, setMode] = useState<Mode>('rapido');
   const [mention, setMention] = useState<{ start: number; end: number; items: NoteRef[]; index: number } | null>(null);
-  const [menu, setMenu] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!menu) return;
-    const fora = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenu(false);
-    };
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMenu(false);
-    document.addEventListener('mousedown', fora);
-    document.addEventListener('keydown', esc);
-    return () => {
-      document.removeEventListener('mousedown', fora);
-      document.removeEventListener('keydown', esc);
-    };
-  }, [menu]);
-
   const fixarNota = () => {
-    setMenu(false);
     const el = ref.current;
     const pos = el?.selectionStart ?? text.length;
     const antes = text.slice(0, pos);
@@ -282,114 +266,100 @@ export function Composer(p: Props) {
         />
         <div className="composer-row">
           {!agents && (
-            <div className="plus-wrap" ref={menuRef}>
-              <button
-                type="button"
-                className={'plus-btn' + (menu ? ' on' : '')}
-                aria-haspopup="dialog"
-                aria-expanded={menu}
+            <Dropdown.Root>
+              <Dropdown.Trigger
+                className="plus-btn"
                 aria-label="Mais opções da conversa"
                 title="Mais opções: modelo, jeito de responder, olhar, raciocínio"
-                onClick={() => setMenu(!menu)}
               >
-                +
-              </button>
-              {menu && (
-                <div className="plus-pop" role="dialog" aria-label="Opções da conversa">
-                  <div className="plus-sec">
-                    <div className="plus-head">Modelo</div>
+                <Plus size={16} aria-hidden />
+              </Dropdown.Trigger>
+              <Dropdown.Portal>
+                <Dropdown.Content className="plus-pop" side="top" align="start" sideOffset={8} aria-label="Opções da conversa" onCloseAutoFocus={(e) => { e.preventDefault(); ref.current?.focus(); }}>
+                  <Dropdown.Group className="plus-sec">
+                    <Dropdown.Label className="plus-head">Modelo</Dropdown.Label>
                     {MODELOS.map((m) => {
                       const ok = !m.id || (p.provedores || []).includes(m.id);
                       return (
-                        <button
-                          key={m.id || 'auto'}
-                          type="button"
+                        <Dropdown.Item key={m.id || 'auto'}
                           className="plus-item"
                           role="menuitemradio"
                           aria-checked={(p.provedor || '') === m.id}
                           disabled={!ok || !p.onProvedor}
-                          onClick={() => p.onProvedor?.(m.id)}
+                          onSelect={(e) => { e.preventDefault(); p.onProvedor?.(m.id); }}
                         >
                           <span>{m.id ? PROVIDER_NAMES[m.id] || m.id : 'Automático'}</span>
                           <small>{ok ? m.dica : 'sem chave · coloque em Configurações'}</small>
-                        </button>
+                        </Dropdown.Item>
                       );
                     })}
-                  </div>
-                  <div className="plus-sec">
-                    <div className="plus-head">Como responder</div>
-                    <button type="button" className="plus-item" role="menuitemradio" aria-checked={mode === 'rapido'} onClick={() => setMode('rapido')}>
+                  </Dropdown.Group>
+                  <Dropdown.Group className="plus-sec">
+                    <Dropdown.Label className="plus-head">Como responder</Dropdown.Label>
+                    <Dropdown.Item className="plus-item" role="menuitemradio" aria-checked={mode === 'rapido'} onSelect={(e) => { e.preventDefault(); setMode('rapido'); }}>
                       <span>Rápido</span>
                       <small>Conversa, anotações e perguntas ao Vault</small>
-                    </button>
-                    <button
-                      type="button"
-                      className="plus-item"
+                    </Dropdown.Item>
+                    <Dropdown.Item className="plus-item"
                       role="menuitemradio"
                       aria-checked={mode === 'avaliar' && !p.modoConversa}
-                      onClick={() => {
+                      onSelect={(e) => {
+                        e.preventDefault();
                         setMode('avaliar');
                         p.onModoConversa?.('');
                       }}
                     >
                       <span>Avaliar &amp; decidir</span>
                       <small>Dá as notas e o Python calcula o placar</small>
-                    </button>
-                    <button
-                      type="button"
-                      className="plus-item"
+                    </Dropdown.Item>
+                    <Dropdown.Item className="plus-item"
                       role="menuitemcheckbox"
                       aria-checked={p.thinkMore}
-                      onClick={() => p.onThinkMore(!p.thinkMore)}
+                      onSelect={(e) => { e.preventDefault(); p.onThinkMore(!p.thinkMore); }}
                     >
                       <span>Pensar mais</span>
                       <small>Raciocínio mais longo (mais lento e mais caro)</small>
-                    </button>
-                  </div>
+                    </Dropdown.Item>
+                  </Dropdown.Group>
                   {p.modos && p.modos.length > 0 && p.onModoConversa && (
-                    <div className="plus-sec">
-                      <div className="plus-head">Olhar (ângulo, não muda os fatos)</div>
+                    <Dropdown.Group className="plus-sec">
+                      <Dropdown.Label className="plus-head">Olhar (ângulo, não muda os fatos)</Dropdown.Label>
                       {[{ id: '', nome: 'Normal', resumo: 'Secretária de sempre' }, ...p.modos].map((m) => (
-                        <button
-                          key={m.id || 'normal'}
-                          type="button"
+                        <Dropdown.Item key={m.id || 'normal'}
                           className="plus-item"
                           role="menuitemradio"
                           aria-checked={(p.modoConversa || '') === m.id}
-                          onClick={() => {
+                          onSelect={(e) => {
+                            e.preventDefault();
                             p.onModoConversa?.(m.id);
                             if (m.id) setMode('rapido');
                           }}
                         >
                           <span>{m.nome}</span>
                           <small>{m.resumo}</small>
-                        </button>
+                        </Dropdown.Item>
                       ))}
-                    </div>
+                    </Dropdown.Group>
                   )}
-                  <div className="plus-sec">
-                    <div className="plus-head">Mais</div>
-                    <button type="button" className="plus-item" onClick={fixarNota}>
+                  <Dropdown.Group className="plus-sec">
+                    <Dropdown.Label className="plus-head">Mais</Dropdown.Label>
+                    <Dropdown.Item className="plus-item" onSelect={fixarNota}>
                       <span>Fixar nota do Vault</span>
                       <small>Mesmo que digitar @</small>
-                    </button>
+                    </Dropdown.Item>
                     {p.onAbrirModos && (
-                      <button
-                        type="button"
-                        className="plus-item"
-                        onClick={() => {
-                          setMenu(false);
-                          p.onAbrirModos?.();
-                        }}
+                      <Dropdown.Item className="plus-item"
+                        onSelect={() => p.onAbrirModos?.()}
                       >
                         <span>Modos e Conselho</span>
                         <small>Criar, editar e pedir parecer</small>
-                      </button>
+                      </Dropdown.Item>
                     )}
-                  </div>
-                </div>
-              )}
-            </div>
+                  </Dropdown.Group>
+                </Dropdown.Content>
+              </Dropdown.Portal>
+
+            </Dropdown.Root>
           )}
           {!agents && p.provedor && p.onProvedor && (
             <button

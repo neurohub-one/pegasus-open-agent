@@ -1,1 +1,1 @@
-import{t as e}from"./_.contribution.js";import{n as t}from"./index.js";e({id:`markdown`,extensions:[`.md`,`.markdown`,`.mdown`,`.mkdn`,`.mkd`,`.mdwn`,`.mdtxt`,`.mdtext`],aliases:[`Markdown`,`markdown`],loader:()=>t(()=>import(`./markdown.js`),[])});
+import{t as e}from"./_.contribution.js";import{t}from"./index.js";e({id:`markdown`,extensions:[`.md`,`.markdown`,`.mdown`,`.mkdn`,`.mkd`,`.mdwn`,`.mdtxt`,`.mdtext`],aliases:[`Markdown`,`markdown`],loader:()=>t(()=>import(`./markdown.js`),[])});
