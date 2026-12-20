@@ -541,3 +541,9 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 }
 .toggle[data-state='checked'] .toggle-thumb { transform: translateX(16px); background: var(--accent-contrast); }
 .card h3 { display: flex; align-items: center; gap: 8px; }
+
+/* Fase 8: imagem e vídeo */
+.midia-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.midia-item { margin: 0; }
+.midia-item img, .midia-item video { width: 100%; border-radius: var(--radius); border: 1px solid var(--border); }
+.midia textarea { width: 100%; box-sizing: border-box; margin: 8px 0; }

@@ -35,6 +35,7 @@ import config
 import importador
 import conhecimento
 import conselho
+import midia
 import modos
 import oticas
 import evolucao
@@ -423,7 +424,9 @@ def _post_config(body: dict) -> Response:
                                      "maos", "maos_pastas", "maos_tempo_limite", "perfil_ativo",
                                      "voz_motor", "voz_kokoro", "voz_velocidade",
                                      "pendentes_pasta",
-                                     "celular_ativo", "celular_endereco") if k in body}
+                                     "celular_ativo", "celular_endereco",
+                                     "midia_modelo_imagem", "midia_modelo_video", "midia_comfy_url",
+                                     "midia_fluxo_imagem", "midia_fluxo_video") if k in body}
     cfg = config.save_config(updates)
     if body.get("startup_enabled") is not None:
         wanted = bool(body.get("startup_enabled"))
@@ -1467,6 +1470,40 @@ def create_app() -> FastAPI:
     async def celular_encerrar(request: Request):
         await call(celular.encerrar_sessoes)
         return json_response(200, {"ok": True})
+
+    # ---- imagem e vídeo (Fase 8): pago (Gemini) ou local (ComfyUI), com aviso de placa de vídeo
+    def _midia(fn, *a, **k):
+        try:
+            return fn(*a, **k)
+        except midia.MidiaErro as e:
+            raise HttpError(e.status, e.message)
+
+    @r.get("/api/midia")
+    async def midia_status(request: Request):
+        return json_response(200, await call(midia.status, config.load_config()))
+
+    @r.post("/api/midia/gerar")
+    async def midia_gerar(request: Request):
+        body = await json_body(request)
+        cfg = config.load_config()
+        t = await call(_midia, midia.iniciar, cfg, str(body.get("tipo") or ""), str(body.get("modo") or ""),
+                       str(body.get("prompt") or ""), str(body.get("proporcao") or "1:1"),
+                       body.get("confirmar") is True)
+        return json_response(202, {"tarefa": t})
+
+    @r.get("/api/midia/tarefas/{tid}")
+    async def midia_tarefa(tid: str, request: Request):
+        return json_response(200, {"tarefa": _midia(midia.tarefa, tid)})
+
+    @r.get("/api/midia/{mid}/arquivo")
+    async def midia_arquivo(mid: str, request: Request):
+        caminho, mime = await call(_midia, midia.arquivo, mid)
+        dados = await call(caminho.read_bytes)
+        return Response(dados, media_type=mime)
+
+    @r.delete("/api/midia/{mid}")
+    async def midia_apagar(mid: str, request: Request):
+        return json_response(200, {"ok": await call(_midia, midia.apagar, mid)})
 
     # ---- resto: 404 na API, estáticos no GET, 405 nos demais métodos
     @r.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],

@@ -28,6 +28,7 @@ import { PastaPicker } from './components/PastaPicker';
 import { TerminalDock } from './components/TerminalDock';
 import { BibliotecaView } from './components/BibliotecaView';
 import { EspelhoView } from './components/EspelhoView';
+import { MidiaView } from './components/MidiaView';
 import { LembretesAviso } from './components/LembretesAviso';
 import { LixeiraView } from './components/LixeiraView';
 import { AutoedicaoView } from './components/AutoedicaoView';
@@ -67,6 +68,7 @@ type View =
   | { kind: 'computador' }
   | { kind: 'lixeira' }
   | { kind: 'espelho' }
+  | { kind: 'midia' }
   | { kind: 'autoedicao' }
   | { kind: 'project'; id: string | null };
 
@@ -445,6 +447,8 @@ export function App() {
                         ? 'Lixeira'
                       : view.kind === 'espelho'
                         ? 'Espelho'
+                      : view.kind === 'midia'
+                        ? 'Imagem e vídeo'
               : view.kind === 'project'
                 ? viewProject?.name || 'Novo projeto'
                 : 'Vault';
@@ -506,6 +510,8 @@ export function App() {
         lixeiraActive={view.kind === 'lixeira'}
         onEspelho={() => setView({ kind: 'espelho' })}
         espelhoActive={view.kind === 'espelho'}
+        onMidia={() => setView({ kind: 'midia' })}
+        midiaActive={view.kind === 'midia'}
         onOpenNote={(path) => setView({ kind: 'note', path })}
         onNewNote={(folder) => setView({ kind: 'new', folder })}
         onMemory={() => setView({ kind: 'memory' })}
@@ -717,6 +723,8 @@ export function App() {
               <LixeiraView onRestaurada={() => void refreshChats()} />
             ) : view.kind === 'espelho' ? (
               <EspelhoView onConfiguracoes={() => setView({ kind: 'settings' })} />
+            ) : view.kind === 'midia' ? (
+              <MidiaView />
             ) : view.kind === 'biblioteca' ? (
               <BibliotecaView
                 onOpenNote={openNote}

@@ -263,6 +263,43 @@ export interface CelularStatus {
   de_fora: boolean;
 }
 
+export interface MidiaPlaca {
+  encontrada: boolean;
+  nome: string;
+  vram_gb: number;
+  nivel: string;
+  imagem: string;
+  video: string;
+}
+
+export interface MidiaItem {
+  id: string;
+  tipo: 'imagem' | 'video';
+  modo: 'pago' | 'local';
+  prompt: string;
+  modelo: string;
+  arquivo: string;
+  tamanho: number;
+  criado_em: string;
+}
+
+export interface MidiaStatus {
+  placa: MidiaPlaca;
+  pago: { chave: boolean; modelo_imagem: string; modelo_video: string };
+  local: { comfy_url: string; fluxo_imagem: boolean; fluxo_video: boolean };
+  proporcoes: { imagem: string[]; video: string[] };
+  itens: MidiaItem[];
+}
+
+export interface MidiaTarefa {
+  id: string;
+  tipo: string;
+  modo: string;
+  estado: 'gerando' | 'pronto' | 'erro';
+  erro: string;
+  item: MidiaItem | null;
+}
+
 export interface PublicConfig {
   groq_key_configured: boolean;
   groq_key_masked: string;
@@ -293,6 +330,11 @@ export interface PublicConfig {
   maos?: string;
   maos_pastas?: string;
   maos_tempo_limite?: number;
+  midia_modelo_imagem?: string;
+  midia_modelo_video?: string;
+  midia_comfy_url?: string;
+  midia_fluxo_imagem?: string;
+  midia_fluxo_video?: string;
 }
 
 /** Campos que o POST /api/config aceita. Chave vazia ou mascarada = manter a atual. */
@@ -896,6 +938,14 @@ export const api = {
   senhaCelular: (senha: string) => request<CelularStatus>('POST', '/api/celular/senha', { senha }),
   encerrarCelular: () => request<{ ok: boolean }>('POST', '/api/celular/encerrar', {}),
   sairCelular: () => request<{ ok: boolean }>('POST', '/api/celular/sair', {}),
+  midia: () => request<MidiaStatus>('GET', '/api/midia'),
+  gerarMidia: (pedido: { tipo: string; modo: string; prompt: string; proporcao: string; confirmar: boolean }) =>
+    request<{ tarefa: MidiaTarefa }>('POST', '/api/midia/gerar', pedido).then((d) => d.tarefa),
+  midiaTarefa: (id: string) => request<{ tarefa: MidiaTarefa }>('GET', `/api/midia/tarefas/${encodeURIComponent(id)}`).then((d) => d.tarefa),
+  midiaUrl: (id: string) => `/api/midia/${encodeURIComponent(id)}/arquivo`,
+  apagarMidia: (id: string) => request<{ ok: boolean }>('DELETE', `/api/midia/${encodeURIComponent(id)}`),
+  salvarMidia: (campos: { midia_modelo_imagem: string; midia_modelo_video: string; midia_comfy_url: string; midia_fluxo_imagem: string; midia_fluxo_video: string }) =>
+    request<PublicConfig>('POST', '/api/config', campos),
   evolucao: () => request<Evolucao>('GET', '/api/evolucao'),
   decidirSugestao: (id: number, aceitar: boolean) =>
     request<{ situacao: string }>('POST', `/api/evolucao/sugestoes/${encodeURIComponent(String(id))}/${aceitar ? 'aceitar' : 'recusar'}`, {}),

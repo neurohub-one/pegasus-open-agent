@@ -3,7 +3,7 @@ import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import {
   BookOpen, Brain, ChevronDown, ChevronRight, Check, Ellipsis, FolderInput, MessageSquarePlus,
   Pencil, Pin, PinOff, Plus, RefreshCw, Settings, SquareTerminal, Trash2, Users, Layers, Sparkles, Search,
-  type LucideIcon,
+  Image as ImageIcon, type LucideIcon,
 } from 'lucide-react';
 import { OC_ACTIVE, type Chat, type Project, type VaultFolder } from '../api';
 import { chatsByProject } from '../projects';
@@ -31,6 +31,8 @@ interface Props {
   lixeiraActive: boolean;
   onEspelho: () => void;
   espelhoActive: boolean;
+  onMidia?: () => void;
+  midiaActive?: boolean;
   onMove: (id: string, projectId: string | null) => void;
   onNew: () => void;
   ocAvailable: boolean;
@@ -294,6 +296,9 @@ export function Sidebar(p: Props) {
             <NavItem icon={RefreshCw} active={p.autoedicaoActive} onClick={p.onAutoedicao} title="Mudar o código do próprio Pegasus numa cópia, testar e aplicar">Autoedição</NavItem>
             <NavItem icon={Trash2} active={p.lixeiraActive} onClick={p.onLixeira} title="Conversas apagadas: voltam em até 30 dias">Lixeira</NavItem>
             <NavItem icon={Brain} active={p.espelhoActive} onClick={p.onEspelho} title="Diário de sinais: horário, tema e energia, só neste computador">Espelho</NavItem>
+            {p.onMidia && (
+              <NavItem icon={ImageIcon} active={!!p.midiaActive} onClick={p.onMidia} title="Gerar imagem e vídeo: pago (Gemini) ou local (ComfyUI)">Imagem e vídeo</NavItem>
+            )}
           </section>
         </div>
         <div className="sb-group" role="group" aria-label="Vault">
