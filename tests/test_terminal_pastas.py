@@ -38,6 +38,8 @@ class TestNormalizar(Base):
         self.assertEqual(liberar.normalizar("file://" + str(self.proj).replace(" ", "%20")), self.proj)
         self.assertEqual(str(liberar.normalizar("file:///C:/Users/SEU_USUARIO/Projetos")).replace("\\", "/"),
                          "C:/Users/SEU_USUARIO/Projetos")
+        self.assertEqual(str(liberar.normalizar("file://C:\\Users\\SEU_USUARIO\\Meus%20Projetos")).replace("\\", "/"),
+                         "C:/Users/SEU_USUARIO/Meus Projetos")
         for ruim in ("", "   ", "pasta/relativa", "a\nb"):
             with self.assertRaises(liberar.LiberarErro):
                 liberar.normalizar(ruim)

@@ -334,7 +334,8 @@ class TestBridge(unittest.TestCase):
             self.assertEqual(first[first.index("--title") + 1], "[Pegasus] Quais os 3 maiores concorrentes?")
             self.assertNotIn("--session", first)
             self.assertEqual(first.count("--file"), 1)
-            self.assertEqual(Path(first[first.index("--file") + 1]), VAULT / self.idea)
+            # resolve(): no Windows a pasta temporária pode vir com nome curto (RUNNER~1) de um lado e longo do outro.
+            self.assertEqual(Path(first[first.index("--file") + 1]).resolve(), (VAULT / self.idea).resolve())
             self.assertTrue(first[-1].startswith("Quais os 3 maiores concorrentes?"), first[-1])
             if not corta_linha:
                 self.assertTrue(first[-1].startswith("Quais os 3 maiores concorrentes?\n\n[Contexto Pegasus]"), first[-1])

@@ -33,10 +33,12 @@ def normalizar(texto: str) -> Path:
     if len(t) > 1000 or "\n" in t or "\r" in t:
         raise LiberarErro("Caminho inválido.")
     if t.lower().startswith("file:"):
-        u = urllib.parse.urlparse(t)
-        t = urllib.parse.unquote(u.path)
-        if re.match(r"^/[A-Za-z]:[/\\]", t):  # file:///C:/pasta -> C:/pasta
-            t = t[1:]
+        resto = urllib.parse.unquote(t[5:])
+        drive = re.match(r"^/*([A-Za-z]:[/\\].*)$", resto)
+        if drive:  # file:///C:/pasta, file://C:\pasta -> C:/pasta
+            t = drive.group(1)
+        else:
+            t = urllib.parse.unquote(urllib.parse.urlparse(t).path)
     t = t.rstrip("/\\") or t
     if re.match(r"^[A-Za-z]:$", t):
         t += "\\"

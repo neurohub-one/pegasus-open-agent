@@ -48,3 +48,42 @@ jobs:
       # Fase 1: dependências travadas no uv.lock (--locked falha se o lock estiver desatualizado).
       - run: uv sync --locked
       - run: uv run python -m unittest discover -s tests -v
+
+  # Auditoria (W1/T1): o Pegasus roda no Windows; caminhos, PowerShell, pywinpty e nomes de arquivo só aparecem lá.
+  testes-windows:
+    name: Testes no Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+      - run: uv sync --locked
+      - run: uv run python -m unittest discover -s tests -v
+        env:
+          PYTHONIOENCODING: utf-8
+
+  # Auditoria (T2): testes da tela e o build commitado em static/nova batendo com o código de ui/src.
+  tela:
+    name: Tela (testes e build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+        working-directory: ui
+      - run: npx vitest run
+        working-directory: ui
+      - run: npm run build
+        working-directory: ui
+      - name: O build commitado é o do código atual
+        run: |
+          if ! git diff --quiet -- static/nova; then
+            echo "::error::static/nova não bate com ui/src. Rode 'npm run build' em ui/ e faça o commit do resultado."
+            git diff --stat -- static/nova
+            exit 1
+          fi
