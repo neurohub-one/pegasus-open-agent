@@ -109,6 +109,10 @@ DEFAULTS = {
     "voz_velocidade": "1.0",
     # Fase 8: pasta de pendentes (pendentes.py). Vazio = desligado. O celular salva ideias e áudios ali.
     "pendentes_pasta": "",
+    # Fase 8: Pegasus no celular pelo `tailscale serve` (celular.py, docs/CELULAR.md). Desligado por padrão.
+    # A senha não fica aqui: só o hash, em PEGASUS_DATA_DIR/celular.json.
+    "celular_ativo": "false",
+    "celular_endereco": "",
 }
 KEYS = list(DEFAULTS.keys())
 VOZ_MOTORES = ("auto", "kokoro", "navegador")
@@ -320,6 +324,7 @@ def load_config() -> dict:
         cfg["voz_velocidade"] = min(max(float(str(raw["voz_velocidade"]).replace(",", ".")), 0.5), 2.0)
     except ValueError:
         cfg["voz_velocidade"] = 1.0
+    cfg["celular_ativo"] = _as_bool(raw["celular_ativo"])
     cfg["pegasus_host"] = LOOPBACK  # bind exclusivo em loopback, independente do .env
     try:
         cfg["pegasus_port"] = int(str(raw["pegasus_port"]).strip())
@@ -409,7 +414,7 @@ def save_config(updates: dict) -> dict:
                 if not 0.5 <= num <= 2.0:
                     raise ValueError("A velocidade da voz vai de 0,5 a 2.")
                 value = f"{num:g}"
-            elif key in ("groq_reserva_conversa", "busca_semantica", "perfil_ativo"):
+            elif key in ("groq_reserva_conversa", "busca_semantica", "perfil_ativo", "celular_ativo"):
                 value = "true" if _as_bool(value) else "false"
             elif key == "groq_chat_model":
                 value = str(value).strip()
@@ -446,6 +451,11 @@ def save_config(updates: dict) -> dict:
                         raise ValueError("A pasta de pendentes não pode ficar dentro do cofre do Obsidian.")
                 # Vazio é válido aqui: desliga a pasta de pendentes.
                 merged[key] = value
+                changed = True
+                continue
+            elif key == "celular_endereco":
+                import celular
+                merged[key] = celular.validar_endereco(value)  # vazio desliga
                 changed = True
                 continue
             elif key == "maos_tempo_limite":
@@ -575,6 +585,8 @@ def public_config(cfg=None) -> dict:
         "voz_kokoro": cfg["voz_kokoro"],
         "voz_velocidade": cfg["voz_velocidade"],
         "pendentes_pasta": cfg["pendentes_pasta"],
+        "celular_ativo": cfg["celular_ativo"],
+        "celular_endereco": cfg["celular_endereco"],
         "maos": cfg["maos"],
         "maos_pastas": cfg["maos_pastas"],
         "maos_tempo_limite": cfg["maos_tempo_limite"],

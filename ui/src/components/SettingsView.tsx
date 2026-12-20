@@ -3,6 +3,7 @@ import { Database, Hand, KeyRound, MessageSquare, Wallet } from 'lucide-react';
 import { Toggle } from './Toggle';
 import { VozConfig } from './VozConfig';
 import { PendentesConfig } from './PendentesConfig';
+import { CelularConfig } from './CelularConfig';
 import { api, configDiff, cotaTexto, type ConfigUpdate, type Custos, type ProviderName, type PublicConfig } from '../api';
 
 const PROVIDERS: { id: ProviderName; label: string; field: 'anthropic_api_key' | 'gemini_api_key' | 'groq_api_key' }[] = [
@@ -248,6 +249,8 @@ export function SettingsView() {
       </section>
 
       <PendentesConfig />
+
+      <CelularConfig />
 
       <section className="card">
         <h3><Database size={16} aria-hidden /> Dados</h3>
