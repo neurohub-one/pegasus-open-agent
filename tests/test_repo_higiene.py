@@ -1,0 +1,68 @@
+"""Higiene do repositório: todo arquivo do Git precisa caber no Windows, e o Vault nunca nasce num caminho relativo.
+
+Um arquivo com nome inválido no Windows (como `C:\\Users\\...\\MEMORIA.md` criado no Linux) faz o `git pull`
+do Windows parar no meio, com "invalid path".
+"""
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import vault
+
+RAIZ = Path(__file__).resolve().parent.parent
+PROIBIDOS = re.compile(r'[<>:"\\|?*\x00-\x1f]')
+RESERVADOS = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+
+
+def problema_no_windows(caminho: str) -> str | None:
+    for parte in caminho.split("/"):
+        if PROIBIDOS.search(parte):
+            return "caractere proibido no Windows"
+        if parte.endswith((".", " ")):
+            return "termina com ponto ou espaço"
+        if parte.split(".")[0].lower() in RESERVADOS:
+            return "nome reservado do Windows"
+    return None
+
+
+class TestNomesNoWindows(unittest.TestCase):
+    def test_regra(self):
+        self.assertIsNone(problema_no_windows("docs/VOZ.md"))
+        self.assertIsNotNone(problema_no_windows("C:\\Users\\SEU_USUARIO\\OneDrive\\Documentos\\Pegasus/MEMORIA.md"))
+        self.assertIsNotNone(problema_no_windows("pasta/aux.txt"))
+        self.assertIsNotNone(problema_no_windows("pasta/nota."))
+
+    def test_arquivos_do_git_cabem_no_windows(self):
+        if not shutil.which("git") or not (RAIZ / ".git").exists():
+            self.skipTest("fora de um repositório Git")
+        saida = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-z"], cwd=RAIZ,
+                               capture_output=True, check=True).stdout.decode("utf-8")
+        ruins = [f"{c} ({p})" for c in saida.split("\0") if c and (p := problema_no_windows(c))]
+        self.assertEqual(ruins, [], "Arquivos que quebram o git pull no Windows:\n" + "\n".join(ruins))
+
+
+class TestVaultCaminhoCompleto(unittest.TestCase):
+    def test_caminho_relativo_nao_cria_nada(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            import os
+            antes = os.getcwd()
+            os.chdir(tmp)
+            try:
+                rel = "C:\\Users\\SEU_USUARIO\\OneDrive\\Documentos\\Pegasus" if os.sep == "/" else "pasta-relativa"
+                self.assertFalse(vault.ensure_vault(rel))
+                with self.assertRaises(ValueError):
+                    vault.read_memory(rel)
+                self.assertEqual(list(Path(tmp).iterdir()), [])
+            finally:
+                os.chdir(antes)
+
+    def test_caminho_completo_funciona(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertTrue(vault.ensure_vault(str(Path(tmp) / "cofre")))
+
+
+if __name__ == "__main__":
+    unittest.main()

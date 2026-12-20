@@ -78,7 +78,11 @@ def _pesquisa(cfg: dict) -> dict:
 
 def _vault(cfg: dict) -> dict:
     p = Path(cfg.get("obsidian_vault_path") or "").expanduser()
-    if not str(p) or not p.is_dir():
+    if not p.is_absolute():
+        return _item("vault", "Notas", "Vault do Obsidian", QUEBRADO, "O caminho do Vault não está completo.",
+                     "Use o caminho completo em OBSIDIAN_VAULT_PATH no .env (ex.: C:\\Users\\...\\Pegasus-Vault).",
+                     ["OBSIDIAN_VAULT_PATH"])
+    if not p.is_dir():
         return _item("vault", "Notas", "Vault do Obsidian", QUEBRADO, "A pasta do Vault não existe.",
                      "Confira OBSIDIAN_VAULT_PATH no .env.", ["OBSIDIAN_VAULT_PATH"])
     if not os.access(p, os.W_OK):
