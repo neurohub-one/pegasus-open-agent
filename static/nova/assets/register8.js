@@ -1,1 +1,1 @@
-import{t as e}from"./_.contribution.js";import{t}from"./index.js";e({id:`shell`,extensions:[`.sh`,`.bash`],aliases:[`Shell`,`sh`],loader:()=>t(()=>import(`./shell.js`),[])});
+import{t as e}from"./_.contribution.js";import{n as t}from"./index.js";e({id:`shell`,extensions:[`.sh`,`.bash`],aliases:[`Shell`,`sh`],loader:()=>t(()=>import(`./shell.js`),[])});

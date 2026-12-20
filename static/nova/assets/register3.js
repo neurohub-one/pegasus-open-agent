@@ -1,1 +1,1 @@
-import{t as e}from"./_.contribution.js";import{t}from"./index.js";e({id:`ini`,extensions:[`.ini`,`.properties`,`.gitconfig`],filenames:[`config`,`.gitattributes`,`.gitconfig`,`.editorconfig`],aliases:[`Ini`,`ini`],loader:()=>t(()=>import(`./ini.js`),[])});
+import{t as e}from"./_.contribution.js";import{n as t}from"./index.js";e({id:`ini`,extensions:[`.ini`,`.properties`,`.gitconfig`],filenames:[`config`,`.gitattributes`,`.gitconfig`,`.editorconfig`],aliases:[`Ini`,`ini`],loader:()=>t(()=>import(`./ini.js`),[])});
