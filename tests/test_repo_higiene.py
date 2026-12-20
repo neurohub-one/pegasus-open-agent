@@ -3,14 +3,22 @@
 Um arquivo com nome inválido no Windows (como `C:\\Users\\...\\MEMORIA.md` criado no Linux) faz o `git pull`
 do Windows parar no meio, com "invalid path".
 """
+import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-import vault
+if "PEGASUS_DATA_DIR" not in os.environ:
+    _TMP = Path(tempfile.mkdtemp(prefix="pegasus_higiene_"))
+    os.environ["PEGASUS_DATA_DIR"] = str(_TMP / "data")
+    os.environ["PEGASUS_ENV_PATH"] = str(_TMP / ".env")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import vault  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parent.parent
 PROIBIDOS = re.compile(r'[<>:"\\|?*\x00-\x1f]')
@@ -47,7 +55,6 @@ class TestNomesNoWindows(unittest.TestCase):
 class TestVaultCaminhoCompleto(unittest.TestCase):
     def test_caminho_relativo_nao_cria_nada(self):
         with tempfile.TemporaryDirectory() as tmp:
-            import os
             antes = os.getcwd()
             os.chdir(tmp)
             try:
