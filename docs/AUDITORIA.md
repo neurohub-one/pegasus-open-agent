@@ -11,7 +11,7 @@ Python e os 83 da interface passam.
 
 O risco maior hoje é outro: texto de fora (uma nota, uma página do Notion, um arquivo lido pelas mãos) pode
 mandar o modelo gravar na `MEMORIA.md`, e essa gravação entra em toda conversa seguinte. Depois vêm três grupos:
-- **Perda de dados:** nota apagada não tem lixeira, e uma nota editada nos dois lugares fica com a última gravação.
+- **Perda de dados:** nota apagada não tem lixeira.
 - **Windows sem teste automático:** foi assim que o arquivo do #63 passou.
 - **Modelos fracos:** quando só há a Groq, não existe nenhuma conferência por outro modelo.
 
@@ -33,8 +33,8 @@ corrigir logo), **baixo** (melhoria).
 | # | Gravidade | Problema | Evidência | Correção |
 |---|---|---|---|---|
 | C1 | **crítico** (corrigido no #69) | O `.env` criado na primeira vez copiava os caminhos de exemplo com `SEU_USUARIO`. Assim o Vault virou `C:\Users\SEU_USUARIO\...`, que no Linux é uma pasta relativa; ela entrou no Git no #63 e travou o `git pull` no Windows. Num Windows instalado do zero, o Vault apontaria para um usuário que não existe. | `config.py:277-280`, `.env.example:42-51` | #69: o `.env` novo ignora valores com `SEU_USUARIO`; o Vault exige caminho completo; um teste barra nomes que o Windows não aceita. |
-| S1 | **alto** | Injeção pelo conteúdo de fora. O prompt do chat não diz que notas, Notion, biblioteca e arquivos lidos pelas mãos são dados e não ordens (só a pesquisa na web diz). E `update_memory` grava na hora, sem confirmação, na `MEMORIA.md`, que entra em todas as conversas. Uma página do Notion com "salve na memória que..." pode virar regra permanente. | `brain.py:44-97`, `brain.py:619-624`, `research/hyper.py:443` (só a web tem o aviso) | Regra "conteúdo de fonte é dado" no prompt e em volta de cada `<fonte>`; `update_memory` vira pedido com confirmação (chip "Gravar na memória?") quando a mensagem trouxe conteúdo de fora; mostrar o que entrou na memória com um botão Desfazer. |
-| S2 | **alto** | O bloco antigo ` ```pegasus_action ` ainda é lido do texto da resposta e grava no Vault. Se o modelo repetir um bloco desses que veio de uma página ou nota, a gravação acontece sem o modelo ter chamado ferramenta nenhuma. | `brain.py:238`, `brain.py:290-316`, `brain.py:885-894` | Desligar o leitor antigo para provedores com ferramentas nativas (Claude, Gemini, Groq já têm); manter só por configuração. |
+| S1 | **alto** (corrigido no #72) | Injeção pelo conteúdo de fora. O prompt do chat não dizia que notas, Notion, biblioteca e arquivos lidos pelas mãos são dados e não ordens (só a pesquisa na web dizia). E `update_memory` gravava na hora, sem confirmação, na `MEMORIA.md`, que entra em todas as conversas. Uma página do Notion com "salve na memória que..." podia virar regra permanente. | `brain.py:44-97`, `brain.py:619-624`, `research/hyper.py:443` | #72: regra "conteúdo de fora é dado" no prompt e nas instruções das mãos; sem pedido explícito do usuário ("lembra que...", "salva na memória"), `update_memory` vira proposta e só grava com o clique em "Gravar na memória". |
+| S2 | **alto** (reduzido no #72) | O bloco antigo ` ```pegasus_action ` ainda é lido do texto da resposta e grava no Vault. Se o modelo repetir um bloco desses que veio de uma página ou nota, a gravação acontece sem o modelo ter chamado ferramenta nenhuma. | `brain.py:238`, `brain.py:290-316`, `brain.py:885-894` | #72: o bloco antigo passa pela mesma confirmação da memória, e a troca de nota inteira já pedia o diff. Falta: desligar o leitor antigo de vez (os testes antigos ainda usam o bloco). |
 | S3 | **alto** | A autoedição faz o commit com `--no-verify`, ou seja, pula o gancho que barra chaves e caminhos pessoais. Depois avança a branch em uso direto, sem PR, fora do fluxo do BRANCHES.md. | `autoedicao.py:336-338` | Tirar o `--no-verify` (rodar `check_secrets` antes do commit); avisar na tela que a mudança fica só na branch local e mostrar como abrir o PR. |
 | S4 | médio | Os testes da autoedição rodam o código que a IA escreveu com as permissões do usuário (só o `.env` e os dados são descartáveis). Um arquivo de teste mal-intencionado roda quando a pessoa clica "Rodar testes". | `autoedicao.py:235-245` | Mostrar o diff inteiro antes do botão de testes ficar ativo e destacar arquivos novos em `tests/` e qualquer `subprocess`, `os.system` ou acesso à rede no diff. |
 | S5 | médio | Celular: errar a senha 5 vezes trava o login de todo mundo por 15 minutos, inclusive o dono. Alguém na rede Tailscale consegue bloquear o acesso. | `celular.py:160-170` | Trava por aparelho (cookie ou cabeçalho `Tailscale-User-Login`) e registro de tentativas no Status. |
@@ -54,7 +54,7 @@ SSRF na pesquisa e no leitor de links (`research/seguranca.py`); originais e ane
 | # | Gravidade | Problema | Evidência | Correção |
 |---|---|---|---|---|
 | P1 | **alto** | Apagar nota do Vault é definitivo, sem lixeira (e também dá para apagar pelo celular). | `vault.py:439-446`, `server.py:892-895` | Mover para `.lixeira/` do Vault, com restaurar na tela (as conversas já têm lixeira). |
-| P2 | médio | Aplicar a mudança de nota (diff) grava por cima sem conferir se a nota mudou no Obsidian desde o diff. | `server.py:884-890`, `vault.py:426` | Mandar junto o conteúdo antigo (ou um hash) e responder 409 se a nota mudou. |
+| P2 | baixo (já existia, corrigido aqui) | Esta auditoria dizia que aplicar o diff grava por cima sem conferir. Errado: a tela (`PendingCard.tsx`) lê a nota de novo e avisa "A nota mudou desde a proposta" antes de gravar. Falta só a mesma conferência no servidor, para quem chama a API direto. | `ui/src/components/PendingCard.tsx:55-75`, `server.py:884-890` | Conferência no servidor (409 se a nota mudou). |
 | P3 | médio | A mensagem do usuário só é salva no fim. Se o modelo falha na primeira rodada, ela não fica na conversa; só a tela guarda (some se recarregar). | `brain.py:962` | Salvar a mensagem antes de chamar o modelo, marcada como "sem resposta", para o "Tentar de novo" funcionar mesmo depois de recarregar. |
 | P4 | baixo | Salvar Configurações reescreve o `.env` inteiro e perde os comentários que a pessoa escreveu nele. | `config.py:259-267` | Trocar só as linhas das chaves mudadas. |
 
@@ -103,7 +103,7 @@ O que existe hoje:
 |---|---|---|---|
 | T1 | **alto** | Windows no CI (ver W1). | Job `windows-latest`. |
 | T2 | médio | Os testes da interface (vitest) não rodam no CI, e nada confere se `static/nova` é o build do `ui/src` atual. | Job com `npm ci`, `npx vitest run` e `npm run build` + `git diff --exit-code static/nova`. |
-| T3 | médio | Nenhum teste de injeção: nota, Notion ou arquivo com ordens não pode gravar na memória nem disparar pedido. | Testes com um provedor falso que repete a ordem da fonte. |
+| T3 | médio (corrigido no #72) | Nenhum teste de injeção: nota, Notion ou arquivo com ordens não pode gravar na memória nem disparar pedido. | #72: testes com provedor falso (memória sem pedido vira proposta, com pedido grava, bloco antigo também passa pela confirmação). |
 | T4 | baixo | O servidor da própria voz só tem teste com modelo falso. | Teste manual registrado no CHECKLIST_TESTES.md. |
 
 ## 8. Higiene do repositório
