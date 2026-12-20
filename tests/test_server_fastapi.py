@@ -37,6 +37,8 @@ EXPECTED_ROUTES = {
 
 # Rotas novas da Fase 1.
 NEW_ROUTES = {("GET", "/api/pendentes"), ("POST", "/api/pendentes/processar"),
+              ("POST", "/api/celular/sair"),
+              ("GET", "/api/celular"), ("POST", "/api/celular/senha"), ("POST", "/api/celular/encerrar"),
               ("GET", "/api/midia"), ("POST", "/api/midia/gerar"), ("GET", "/api/midia/tarefas/{tid}"),
               ("GET", "/api/midia/{mid}/arquivo"), ("DELETE", "/api/midia/{mid}"),
               ("POST", "/api/chat/stream"), ("POST", "/api/config/test-provider"), ("GET", "/api/custos"),

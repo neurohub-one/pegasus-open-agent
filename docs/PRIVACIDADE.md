@@ -49,7 +49,9 @@ Pontos para o Lucas decidir (não alteram o plano, só a regra):
    local para quem preferir, quando a voz for refeita (Fase 8).
    **Fase 8, pasta de pendentes:** os áudios gravados no celular seguem a mesma regra do ditado: vão para o
    Groq Whisper só com a chave Groq configurada. Sem a chave, ficam parados na pasta (docs/PENDENTES.md).
-3. **Vault no OneDrive:** as notas já ficam na nuvem da Microsoft por escolha (leitura no celular).
+3. **Celular (Fase 8):** o Pegasus chega ao celular só pela rede Tailscale (`tailscale serve`), com senha e
+   sem abrir porta para a internet. Configurações, mãos no computador e terminal ficam só no PC (docs/CELULAR.md).
+4. **Vault no OneDrive:** as notas já ficam na nuvem da Microsoft por escolha (leitura no celular).
    O perfil e o banco ficam fora dele.
 
 ## Quem recebe a conversa (Fase 1, `providers/__init__.py`)
