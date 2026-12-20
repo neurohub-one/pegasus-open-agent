@@ -21,7 +21,20 @@ python scripts/notion_para_obsidian.py --simular    # só conta o que traria
 python scripts/notion_para_obsidian.py              # importa (as vezes seguintes só trazem o que mudou)
 python scripts/notion_para_obsidian.py --tudo       # refaz todas as páginas
 python scripts/notion_para_obsidian.py --sem-comentarios-blocos   # mais rápido: só comentários da página
+python scripts/notion_para_obsidian.py --contar     # cerca de 1 min: só lista e conta por área, não lê as páginas
+python scripts/notion_para_obsidian.py --so "Central de projetos"  # só o que está dentro desta página ou banco
+python scripts/notion_para_obsidian.py --pular DIVERSOS            # tudo, menos o que está dentro de DIVERSOS
 ```
+
+- `--so` e `--pular` aceitam o título exato da página ou do banco (maiúsculas não importam) ou o link/id do
+  Notion, e podem ser repetidos. Valem para tudo o que está dentro daquele item. A estrutura de pastas continua a
+  mesma; links para páginas que ficaram de fora só passam a abrir quando elas forem importadas.
+- `--contar` mostra quantas páginas e bancos cada área de topo tem, sem gravar nada. Bom para decidir o escopo.
+- A cada 10 páginas aparece o progresso (páginas, pedidos, tempo e quanto falta, no máximo), também no
+  `--simular`. O `--simular` lê todas as páginas como a importação de verdade, só não grava: para só contar,
+  use `--contar`.
+- Comentários de blocos custam um pedido por parágrafo, título, item de lista, tabela ou imagem. Num Notion
+  grande eles multiplicam o tempo: deixe para uma execução de madrugada ou use `--sem-comentarios-blocos`.
 
 ## Como o Pegasus usa o cofre do Notion
 
@@ -38,6 +51,7 @@ python scripts/notion_para_obsidian.py --sem-comentarios-blocos   # mais rápido
 ## O que vem e como
 
 - **Estrutura:** pastas por página-mãe e por banco de dados; cada banco ganha `_banco.md` com as propriedades e as linhas.
+  Bancos que ficam dentro de colunas, avisos ou toggles vão para a pasta da página onde estão (antes iam para `Soltas/`).
 - **Propriedades** dos bancos vão para o frontmatter com o prefixo `p_`; menções e relações viram `[[wikilinks]]`.
 - **Imagens e arquivos** vão para `Anexos/<página>/`. O link do Notion vale 1 hora: o arquivo é baixado na mesma
   passada em que o bloco é lido, e, se o link vencer, o bloco é lido de novo. O que falhar vai para

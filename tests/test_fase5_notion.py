@@ -203,6 +203,94 @@ class Sincronizacao(unittest.TestCase):
         self.assertTrue(any("Acesso" in a for a in avisos))
 
 
+ID_C = "eeeeeeee-0000-0000-0000-000000000005"
+ID_DB2 = "ffffffff-0000-0000-0000-000000000006"
+ID_ROW2 = "99999999-0000-0000-0000-000000000007"
+
+
+class FiltroEProgresso(unittest.TestCase):
+    """--so, --pular, --contar e o progresso também no --simular."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cofre = Path(self.tmp.name) / "Notion Central"
+        self.cli = Falso()
+        # Uma segunda área no topo, com um banco dentro de uma coluna (pai = bloco) e uma linha nele.
+        self.cli.objetos += [
+            pagina(ID_C, "Arquivo Antigo", {"type": "workspace", "workspace": True}),
+            {"object": "database", "id": ID_DB2, "title": [rt("Livros")], "url": "u",
+             "parent": {"type": "block_id", "block_id": "col1"}, "properties": {}, "created_time": "",
+             "last_edited_time": ""},
+            pagina(ID_ROW2, "Um livro", {"type": "database_id", "database_id": ID_DB2}),
+        ]
+        self.pais_bloco = {"col1": {"type": "block_id", "block_id": "lista1"},
+                           "lista1": {"type": "page_id", "page_id": ID_C}}
+        self.cli.bloco = lambda i: {"id": i, "type": "column", "parent": self.pais_bloco.get(i, {})}
+        self.avisos = []
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def sync(self, **kw):
+        return ns.Sincronizador(self.cli, self.cofre, aviso=self.avisos.append, **kw)
+
+    def titulos_gravados(self):
+        return sorted(p.stem for p in self.cofre.rglob("*.md") if p.stem != "_banco")
+
+    def test_so_traz_so_a_area_e_tudo_dentro_dela(self):
+        r = self.sync(so=["estudos"]).rodar()
+        self.assertEqual(r["paginas"], 2)
+        self.assertEqual(self.titulos_gravados(), sorted([ns.nome_seguro("Direito/Constitucional: *teste*"),
+                                                          "Estudos"]))
+
+    def test_so_pelo_link_e_banco_dentro_de_coluna(self):
+        link = "https://www.notion.so/Arquivo-Antigo-" + ID_C.replace("-", "") + "?pvs=4"
+        r = self.sync(so=[link]).rodar()
+        self.assertEqual((r["paginas"], r["bancos"]), (2, 1))
+        self.assertIn("Um livro", self.titulos_gravados())
+        # o banco dentro da coluna fica na pasta da página, não em Soltas
+        self.assertTrue((self.cofre / "Arquivo Antigo" / "Livros" / "Um livro.md").exists())
+
+    def test_pular_deixa_a_area_de_fora(self):
+        r = self.sync(pular=["Arquivo Antigo"]).rodar()
+        self.assertEqual(r["paginas"], 3)
+        self.assertNotIn("Um livro", self.titulos_gravados())
+
+    def test_termo_sem_resultado_avisa(self):
+        r = self.sync(so=["Não existe"]).rodar()
+        self.assertEqual(r["paginas"], 0)
+        self.assertTrue(any("Não existe" in a for a in self.avisos))
+
+    def test_contar_nao_le_paginas_nem_grava(self):
+        lidas = []
+        filhos = self.cli.filhos
+        self.cli.filhos = lambda i: (lidas.append(i), filhos(i))[1]
+        r = self.sync(contar=True).rodar()
+        self.assertEqual(lidas, [])
+        self.assertFalse(self.cofre.exists())
+        self.assertEqual(r["itens"], 7)
+        self.assertEqual(r["areas"]["Arquivo Antigo"], {"paginas": 2, "bancos": 1})
+        self.assertEqual(r["areas"]["Estudos"], {"paginas": 2, "bancos": 0})
+
+    def test_simular_mostra_progresso(self):
+        for n in range(12):
+            pid = f"12345678-0000-0000-0000-{n:012d}"
+            self.cli.objetos.append(pagina(pid, f"Nota {n}", {"type": "page_id", "page_id": ID_A}))
+        self.cli.pedidos = 0
+        self.sync(simular=True).rodar()
+        prog = [a for a in self.avisos if "páginas lidas (simulação)" in a]
+        self.assertTrue(prog, self.avisos)
+        self.assertIn("pedidos", prog[0])
+        self.assertFalse(self.cofre.exists())
+
+    def test_bloco_pai_consultado_uma_vez(self):
+        chamados = []
+        orig = self.cli.bloco
+        self.cli.bloco = lambda i: (chamados.append(i), orig(i))[1]
+        self.sync(simular=True, comentarios_blocos=False, so=["Arquivo Antigo"]).rodar()
+        self.assertEqual(sorted(chamados), ["col1", "lista1"])
+
+
 class ClienteHttp(unittest.TestCase):
     class Resp(io.BytesIO):
         def __enter__(self):
