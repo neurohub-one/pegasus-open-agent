@@ -6,6 +6,8 @@
 - A atualização é incremental: só notas novas ou alteradas são reprocessadas; notas apagadas saem.
 - Sem o modelo (primeira vez offline, erro), a busca por significado fica desligada e o Pegasus usa a
   busca por palavra-chave de sempre (`vault.relevant_notes`).
+- O cofre do Notion (`NOTION_VAULT_PATH`, Fase 5) tem um índice próprio, em `PEGASUS_DATA_DIR/indice-notion`.
+  Ele só lê esse cofre: nada é criado nem gravado lá (quem escreve é só o importador, `notion_sync.py`).
 """
 from __future__ import annotations
 
@@ -101,8 +103,11 @@ def _note_hash(meta: dict) -> str:
 # ------------------------------------------------------------------ índice
 
 class NoteIndex:
-    def __init__(self, vault_path: str, directory: Path, embedder):
+    def __init__(self, vault_path: str, directory: Path, embedder, folders=None):
+        """`folders`: pastas lidas, relativas ao cofre ("" = o cofre inteiro). Sem elas, as do Vault de
+        ideias, e o Vault é criado se faltar. Com elas (cofre do Notion), o cofre só é lido."""
         self.vault_path = vault_path
+        self.folders = list(folders) if folders is not None else None
         self.dir = Path(directory)
         self.embedder = embedder
         self._lock = threading.RLock()
@@ -171,6 +176,8 @@ class NoteIndex:
 
     # ---- sincronização
     def _current_notes(self) -> list[dict]:
+        if self.folders is not None:  # cofre só de leitura (Notion): não cria pasta nenhuma
+            return vault.list_notes(self.vault_path, self.folders)
         vault.ensure_vault(self.vault_path)
         # Conversas importadas (Fase 5) entram na busca por significado: "isso tem a ver com aquela conversa".
         return vault.list_notes(self.vault_path, [*vault.FOLDERS, vault.CONVERSAS_FOLDER, vault.CONSELHO_FOLDER])
@@ -260,16 +267,36 @@ class NoteIndex:
 # ------------------------------------------------------------------ instância do app
 
 _instance: NoteIndex | None = None
+_notion_instance: NoteIndex | None = None
 _instance_lock = threading.Lock()
 _embedder_override = None
+NOTION_FOLDERS = [""]  # o cofre do Notion inteiro (pastas que começam com ponto, como .notion, ficam de fora)
 
 
 def set_embedder(embedder) -> None:
-    """Para testes: troca o modelo de embeddings (e descarta o índice aberto)."""
-    global _embedder_override, _instance
+    """Para testes: troca o modelo de embeddings (e descarta os índices abertos)."""
+    global _embedder_override, _instance, _notion_instance
     with _instance_lock:
         _embedder_override = embedder
         _instance = None
+        _notion_instance = None
+
+
+def notion_vault(cfg: dict) -> str:
+    """Pasta do cofre do Notion, se configurada, existente e diferente do Vault de ideias; senão ""."""
+    np = str(cfg.get("notion_vault_path") or "").strip()
+    if not np:
+        return ""
+    try:
+        root = Path(np).expanduser()
+        if not root.is_dir():
+            return ""
+        ideias = str(cfg.get("obsidian_vault_path") or "").strip()
+        if ideias and root.resolve() == Path(ideias).expanduser().resolve():
+            return ""
+    except OSError:
+        return ""
+    return np
 
 
 def get_index(cfg: dict) -> NoteIndex | None:
@@ -288,9 +315,25 @@ def get_index(cfg: dict) -> NoteIndex | None:
         return _instance
 
 
-def search(cfg: dict, query: str, limit: int = 8) -> list[dict]:
-    """Busca por significado; em qualquer falha devolve [] e registra o erro (a palavra-chave assume)."""
-    idx = get_index(cfg)
+def get_notion_index(cfg: dict) -> NoteIndex | None:
+    """Índice do cofre do Notion (só leitura), ou None sem cofre ou com a busca por significado desligada."""
+    global _notion_instance
+    if not cfg.get("busca_semantica", True):
+        return None
+    np = notion_vault(cfg)
+    if not np:
+        return None
+    with _instance_lock:
+        model = cfg.get("embeddings_modelo") or DEFAULT_MODEL
+        if _notion_instance is not None and _notion_instance.vault_path == np and \
+                (_embedder_override is not None or _notion_instance.embedder.name == model):
+            return _notion_instance
+        embedder = _embedder_override or LocalEmbedder(model, config.DATA_DIR / "modelos")
+        _notion_instance = NoteIndex(np, config.DATA_DIR / "indice-notion", embedder, folders=NOTION_FOLDERS)
+        return _notion_instance
+
+
+def _search_in(idx: NoteIndex | None, query: str, limit: int) -> list[dict]:
     if idx is None:
         return []
     try:
@@ -302,17 +345,29 @@ def search(cfg: dict, query: str, limit: int = 8) -> list[dict]:
         return []
 
 
+def search(cfg: dict, query: str, limit: int = 8) -> list[dict]:
+    """Busca por significado; em qualquer falha devolve [] e registra o erro (a palavra-chave assume)."""
+    return _search_in(get_index(cfg), query, limit)
+
+
+def search_notion(cfg: dict, query: str, limit: int = 8) -> list[dict]:
+    """Busca por significado no cofre do Notion; mesmas regras de falha de `search`."""
+    return _search_in(get_notion_index(cfg), query, limit)
+
+
 def sync_in_background(cfg: dict) -> None:
-    idx = get_index(cfg)
-    if idx is None:
+    indices = [i for i in (get_index(cfg), get_notion_index(cfg)) if i is not None]
+    if not indices:
         return
 
     def run():
-        try:
-            idx.sync(force=True)
-        except Exception as e:
-            idx.error = str(e)[:300]
-            log.warning("Não foi possível montar o índice das notas: %s", e)
+        for idx in indices:  # um de cada vez: o modelo de embeddings é o mesmo
+            try:
+                idx.sync(force=True)
+            except Exception as e:
+                idx.error = str(e)[:300]
+                log.warning("Não foi possível montar o índice de %s: %s",
+                            "notas do Notion" if idx.folders is not None else "notas", e)
 
     threading.Thread(target=run, name="pegasus-indice", daemon=True).start()
 
@@ -321,4 +376,8 @@ def status(cfg: dict) -> dict:
     idx = get_index(cfg)
     if idx is None:
         return {"ativo": False, "desligado": True}
-    return idx.stats()
+    out = idx.stats()
+    notion = get_notion_index(cfg)
+    if notion is not None:
+        out["notion"] = notion.stats()
+    return out

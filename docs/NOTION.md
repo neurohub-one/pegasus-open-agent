@@ -23,6 +23,18 @@ python scripts/notion_para_obsidian.py --tudo       # refaz todas as páginas
 python scripts/notion_para_obsidian.py --sem-comentarios-blocos   # mais rápido: só comentários da página
 ```
 
+## Como o Pegasus usa o cofre do Notion
+
+- A cada mensagem, as páginas do Notion mais ligadas ao assunto (busca por significado + palavra-chave, como no
+  Vault) entram numa camada própria, `<notion>`, até 3 páginas e cerca de 6 mil caracteres.
+- A resposta cita a página como as notas do Vault; a fonte aparece como "Notion: título" e não abre no painel,
+  porque o cofre do Notion fica fora do Vault de ideias.
+- **Só leitura:** o Pegasus nunca cria pasta nem grava nota nesse cofre. Quem escreve lá é só o importador.
+- O índice do Notion fica separado, em `PEGASUS_DATA_DIR/indice-notion`, e é montado em segundo plano ao abrir
+  o Pegasus. Pastas que começam com ponto (como `.notion/`, o estado do importador) ficam de fora.
+- Privacidade: o conteúdo tem o mesmo nível das notas (só modelos fortes), como em `docs/PRIVACIDADE.md`.
+- Sem `NOTION_VAULT_PATH`, ou com a mesma pasta do `OBSIDIAN_VAULT_PATH`, nada muda.
+
 ## O que vem e como
 
 - **Estrutura:** pastas por página-mãe e por banco de dados; cada banco ganha `_banco.md` com as propriedades e as linhas.
