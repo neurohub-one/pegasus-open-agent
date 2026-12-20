@@ -43,6 +43,8 @@ import { SidePanel } from './components/SidePanel';
 import { PanelLeft } from 'lucide-react';
 import { Sidebar } from './components/Sidebar';
 import { SpecView, type SpecSource } from './components/SpecView';
+import { PrimeiroUso } from './components/PrimeiroUso';
+import type { SecaoConfig } from './primeiroUso';
 import { chaveConversa, guardarErro, lerErro, limparErro } from './rascunho';
 import { clampSide, savedSideWidth } from './side';
 import { applyTheme, savedTheme, type Theme } from './theme';
@@ -61,7 +63,7 @@ function savedOcAgent(): string {
 
 type View =
   | { kind: 'chat' }
-  | { kind: 'settings' }
+  | { kind: 'settings'; secao?: SecaoConfig }
   | NoteTarget
   | ({ kind: 'spec' } & SpecSource)
   | { kind: 'oc-panel'; runId: string | null }
@@ -426,7 +428,7 @@ export function App() {
       send: (text) => sendRef.current(text, 'rapido'),
       onError: (message, _fatal, code) => {
         setError(message);
-        if (code === 'groq_key_missing' || code === 'groq_unauthorized') setView({ kind: 'settings' });
+        if (code === 'groq_key_missing' || code === 'groq_unauthorized') setView({ kind: 'settings', secao: 'modelos' });
       },
     });
     voiceLive.current = vl;
@@ -573,7 +575,7 @@ export function App() {
             <button
               type="button"
               className={'ai-status' + (health.ai?.chain?.length ? '' : ' warn')}
-              onClick={() => setView({ kind: 'settings' })}
+              onClick={() => setView({ kind: 'settings', secao: 'modelos' })}
               title={
                 health.ai?.chain?.length
                   ? `Conversa com ${health.ai.chain.map((x) => PROVIDER_NAMES[x] || x).join(', depois ')}`
@@ -631,6 +633,13 @@ export function App() {
                         )}
                       </div>
                     )}
+                    {!ocMode && !chatProject && (
+                      <PrimeiroUso
+                        onConfigurar={(secao) => setView({ kind: 'settings', secao })}
+                        onStatus={() => setView({ kind: 'status' })}
+                        onMudou={() => void api.health().then(setHealth).catch(() => undefined)}
+                      />
+                    )}
                   </div>
                 )}
                 {messages.map((m) => (
@@ -655,7 +664,7 @@ export function App() {
                       setMessages((m) => m.filter((x) => !(x.id === `${DRAFT_ID}u` && x.content === t)));
                       void send(t, chatErro.modo === 'avaliar' ? 'avaliar' : 'rapido');
                     }}
-                    onConfiguracoes={() => setView({ kind: 'settings' })}
+                    onConfiguracoes={() => setView({ kind: 'settings', secao: 'modelos' })}
                     onStatus={() => setView({ kind: 'status' })}
                   />
                 )}
@@ -702,7 +711,7 @@ export function App() {
         ) : (
           <div className="messages">
             {view.kind === 'settings' ? (
-              <SettingsView />
+              <SettingsView secao={view.secao} />
             ) : view.kind === 'spec' ? (
               <SpecView
                 key={view.notePaths.join('|') + view.excerpt.length}

@@ -7,6 +7,7 @@ import { PesquisaConfig } from './PesquisaConfig';
 import { PendentesConfig } from './PendentesConfig';
 import { CelularConfig } from './CelularConfig';
 import { api, configDiff, cotaTexto, type ConfigUpdate, type Custos, type ProviderName, type PublicConfig } from '../api';
+import type { SecaoConfig } from '../primeiroUso';
 
 const PROVIDERS: { id: ProviderName; label: string; field: 'anthropic_api_key' | 'gemini_api_key' | 'groq_api_key' }[] = [
   { id: 'claude', label: 'Claude', field: 'anthropic_api_key' },
@@ -35,7 +36,40 @@ function formFrom(cfg: PublicConfig): Required<ConfigUpdate> {
 
 const usd = (n: number) => `US$ ${n.toFixed(2)}`;
 
-export function SettingsView() {
+const SECOES: { id: SecaoConfig; rotulo: string }[] = [
+  { id: 'modelos', rotulo: 'Modelos e custos' },
+  { id: 'pesquisa', rotulo: 'Pesquisa' },
+  { id: 'voz', rotulo: 'Voz' },
+  { id: 'computador', rotulo: 'Computador' },
+  { id: 'celular', rotulo: 'Celular' },
+  { id: 'dados', rotulo: 'Dados' },
+];
+const LS_ABA = 'pegasus.configAba';
+
+function abaInicial(pedida?: SecaoConfig): SecaoConfig {
+  if (pedida) return pedida;
+  try {
+    const salva = localStorage.getItem(LS_ABA) as SecaoConfig | null;
+    if (salva && SECOES.some((x) => x.id === salva)) return salva;
+  } catch {
+    // sem localStorage: começa em Modelos
+  }
+  return 'modelos';
+}
+
+export function SettingsView({ secao }: { secao?: SecaoConfig } = {}) {
+  const [aba, setAbaState] = useState<SecaoConfig>(() => abaInicial(secao));
+  useEffect(() => {
+    if (secao) setAbaState(secao);
+  }, [secao]);
+  const setAba = (a: SecaoConfig) => {
+    setAbaState(a);
+    try {
+      localStorage.setItem(LS_ABA, a);
+    } catch {
+      // ignora
+    }
+  };
   const [cfg, setCfg] = useState<PublicConfig | null>(null);
   const [form, setForm] = useState<Required<ConfigUpdate> | null>(null);
   const [custos, setCustos] = useState<Custos | null>(null);
@@ -103,6 +137,16 @@ export function SettingsView() {
       {error && <div className="error" role="alert">{error}</div>}
       {info && <div className="info" role="status">{info}</div>}
 
+      <div className="settings-abas" role="tablist" aria-label="Seções das Configurações">
+        {SECOES.map((x) => (
+          <button key={x.id} type="button" role="tab" aria-selected={aba === x.id} onClick={() => setAba(x.id)}>
+            {x.rotulo}
+            {x.id === 'modelos' && !cfg.ai.active && <span className="aba-alerta" title="Falta uma chave de IA" />}
+          </button>
+        ))}
+      </div>
+
+      {aba === 'modelos' && (<>
       <section className="card">
         <h3><KeyRound size={16} aria-hidden /> Chaves de IA</h3>
         <p className="muted">As chaves ficam só no .env deste computador. Deixe em branco para manter a chave salva.</p>
@@ -160,10 +204,6 @@ export function SettingsView() {
           <Toggle id="startup" checked={form.startup_enabled} onChange={(v) => set('startup_enabled', v)} />
         </div>
       </section>
-
-      <PesquisaConfig />
-
-      <VozConfig />
 
       <section className="card">
         <h3><Wallet size={16} aria-hidden /> Custos do mês{custos ? ` (${custos.mes})` : ''}</h3>
@@ -228,6 +268,13 @@ export function SettingsView() {
         )}
       </section>
 
+      </>)}
+
+      {aba === 'pesquisa' && <PesquisaConfig />}
+
+      {aba === 'voz' && <VozConfig />}
+
+      {aba === 'computador' && (<>
       <section className="card">
         <h3><Hand size={16} aria-hidden /> Mãos no computador</h3>
         <p className="muted">
@@ -261,15 +308,22 @@ export function SettingsView() {
       </section>
 
       <PendentesConfig />
+      </>)}
 
-      <CelularConfig />
+      {aba === 'celular' && <CelularConfig />}
 
+      {aba === 'dados' && (
       <section className="card">
         <h3><Database size={16} aria-hidden /> Dados</h3>
         <p className="muted">Vault: <code>{cfg.vault_path}</code></p>
+        <p className="muted">
+          O Vault é a pasta do Obsidian onde o Pegasus guarda as suas notas. Para trocar, mude OBSIDIAN_VAULT_PATH no
+          .env (caminho completo) e reinicie o Pegasus.
+        </p>
         <p className="muted">Conversas e banco: <code>{cfg.data_dir}</code></p>
         {cfg.data_dir_cloud_synced && <p className="err-text">A pasta de dados está numa pasta sincronizada (ex.: OneDrive). Mova para fora dela.</p>}
       </section>
+      )}
     </div>
   );
 }
