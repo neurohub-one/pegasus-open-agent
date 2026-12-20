@@ -520,3 +520,10 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .sb-search-wrap > svg { position: absolute; left: 9px; top: 50%; transform: translateY(-50%); color: var(--text-faint); pointer-events: none; }
 .sb-search-wrap .sb-search { width: 100%; margin: 0; padding-left: 28px; box-sizing: border-box; }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; }
+
+/* menu + do compositor (Radix): destaque por teclado e itens desativados */
+.plus-item[data-highlighted] { background: var(--bg-hover); outline: none; }
+.plus-item[data-disabled] { opacity: .5; cursor: default; pointer-events: none; }
+.plus-pop { z-index: 50; }
+.plus-pop { position: static; bottom: auto; left: auto; max-height: min(60vh, var(--radix-dropdown-menu-content-available-height)); }
+.plus-btn[data-state='open'] { color: var(--text); border-color: var(--border-hover); }

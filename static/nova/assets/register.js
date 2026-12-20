@@ -1,1 +1,1 @@
-import{t as e}from"./_.contribution.js";import{n as t}from"./index.js";e({id:`css`,extensions:[`.css`],aliases:[`CSS`,`css`],mimetypes:[`text/css`],loader:()=>t(()=>import(`./css.js`),[])});
+import{t as e}from"./_.contribution.js";import{t}from"./index.js";e({id:`css`,extensions:[`.css`],aliases:[`CSS`,`css`],mimetypes:[`text/css`],loader:()=>t(()=>import(`./css.js`),[])});
