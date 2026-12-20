@@ -5,12 +5,19 @@ import '@xterm/xterm/css/xterm.css';
 import { entrada, interpretar, redimensionar, urlTerminal } from '../terminalws';
 
 interface Props {
-  /** Apelido da pasta permitida onde o terminal começa. */
+  /** Apelido da pasta permitida onde o terminal começa (ou a pasta efetiva, só para mostrar). */
   pasta: string;
+  /** Fase 6: terminal da conversa ou do projeto (`chat:<id>`, `projeto:<id>`). */
+  chave?: string;
+  /** Sem a barra própria (o painel encaixado tem a dele). */
+  semBarra?: boolean;
+  onEstado?: (estado: 'conectando' | 'aberto' | 'fechado', erro: string) => void;
+  /** Muda para reabrir o terminal. */
+  reabrir?: number;
 }
 
 /** PowerShell real dentro do app. O que você digita roda direto: é o terminal do seu computador. */
-export function TerminalPanel({ pasta }: Props) {
+export function TerminalPanel({ pasta, chave, semBarra, onEstado, reabrir: reabrirFora = 0 }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const [estado, setEstado] = useState<'conectando' | 'aberto' | 'fechado'>('conectando');
   const [erro, setErro] = useState('');
@@ -38,7 +45,7 @@ export function TerminalPanel({ pasta }: Props) {
       }
     };
     ajustar();
-    const ws = new WebSocket(urlTerminal(pasta));
+    const ws = new WebSocket(urlTerminal(pasta, window.location, chave));
     ws.onopen = () => {
       setEstado('aberto');
       ws.send(redimensionar(term.cols, term.rows));
@@ -64,10 +71,13 @@ export function TerminalPanel({ pasta }: Props) {
       ws.close();
       term.dispose();
     };
-  }, [pasta, reabrir]);
+  }, [pasta, chave, reabrir, reabrirFora]);
+
+  useEffect(() => onEstado?.(estado, erro), [estado, erro]);
 
   return (
     <div className="term-wrap">
+      {!semBarra && (
       <div className="term-bar">
         <span className="muted small">
           Terminal em <code>{pasta}</code> · {estado === 'aberto' ? 'conectado' : estado === 'conectando' ? 'conectando…' : 'encerrado'}
@@ -79,6 +89,7 @@ export function TerminalPanel({ pasta }: Props) {
           </button>
         )}
       </div>
+      )}
       {erro && <div className="err-text small term-erro">{erro}</div>}
       <div className="term-host" ref={host} />
     </div>

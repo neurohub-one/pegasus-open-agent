@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type Chat, type Project, type VaultFolder } from '../api';
 import { fmtChars, PROJECT_FILE_ACCEPT, projectFileError } from '../projects';
+import { PastaPicker } from './PastaPicker';
 
 interface Props {
   /** null = criar um projeto novo */
@@ -133,6 +134,18 @@ export function ProjectView({ project, chats, folders, onSaved, onDeleted, onOpe
       </div>
       {error && <div className="error" role="alert">{error}</div>}
       {info && !dirty && <div className="info" role="status">{info}</div>}
+
+      {project && (
+        <section className="spec-block" aria-label="Pasta do projeto">
+          <h3>Pasta do projeto</h3>
+          <p className="muted small">O terminal do projeto e das conversas dele abre aqui (cada conversa pode ter a própria).</p>
+          <PastaPicker
+            atual={project.pasta || ''}
+            rotulo="Pasta do projeto"
+            onEscolher={async (pasta) => onSaved(await api.updateProject(project.id, { pasta }))}
+          />
+        </section>
+      )}
 
       <section className="spec-block" aria-label="Instruções">
         <h3>Instruções</h3>

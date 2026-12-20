@@ -47,6 +47,7 @@ from maos import ferramentas as maos_ferramentas  # noqa: F401  (registra quem e
 from maos import arquivos as maos_arquivos
 from maos import permissoes as maos_permissoes
 from maos import pty_terminal
+from maos import vinculo as maos_vinculo
 from maos import registro as maos_registro
 from providers.base import ProviderError
 
@@ -316,8 +317,10 @@ def _patch_chat(chat_id: str, body: dict) -> Response:
         if pid is not None and not (isinstance(pid, str) and projetos.get_project(pid)):
             raise HttpError(404, "Projeto não encontrado.")
         updates["project_id"] = pid
+    if "pasta" in body:  # Fase 6: pasta vinculada (só dentro das pastas permitidas)
+        updates["pasta"] = maos_vinculo.validar(config.load_config(), body["pasta"])
     if not updates:
-        raise HttpError(400, "Nada para atualizar: envie 'pinned', 'title' e/ou 'project_id'.")
+        raise HttpError(400, "Nada para atualizar: envie 'pinned', 'title', 'project_id' e/ou 'pasta'.")
     return json_response(200, {"ok": True, "chat": chat_store.update_chat(chat_id, **updates)})
 
 
@@ -508,6 +511,8 @@ def create_app() -> FastAPI:
     @r.patch("/api/projects/{project_id}")
     async def patch_project(project_id: str, request: Request):
         body = await json_body(request)
+        if "pasta" in body:
+            body["pasta"] = await call(maos_vinculo.validar, config.load_config(), body["pasta"])
         vp = config.load_config()["obsidian_vault_path"]
         return json_response(200, {"ok": True, "project": await call(projetos.update_project, vp, _chat_id(project_id), body)})
 
@@ -1074,6 +1079,12 @@ def create_app() -> FastAPI:
                                              str(body.get("caminho") or ""), body["conteudo"], hash_antigo,
                                              body.get("criar") is True))
 
+    @r.get("/api/terminal/pasta")
+    async def terminal_pasta(request: Request):
+        """Fase 6: onde o terminal de uma conversa ou projeto abre (com herança e o motivo se não abrir)."""
+        return json_response(200, {"ok": True, **await call(maos_vinculo.da_chave, config.load_config(),
+                                                            _query(request).get("chave") or "")})
+
     @r.websocket("/api/terminal/ws")
     async def terminal_ws(ws: WebSocket):
         """PowerShell real. Só aceita a própria janela do Pegasus (Host e Origin) e só com pastas permitidas."""
@@ -1092,12 +1103,19 @@ def create_app() -> FastAPI:
             await ws.close(code=1000)
             return
         try:
-            alvo = ws.query_params.get("pasta") or lista[0].nome
+            chave = ws.query_params.get("chave")
+            if chave:  # Fase 6: terminal da conversa ou do projeto, na pasta vinculada (conferida agora)
+                info = await call(maos_vinculo.da_chave, cfg, chave)
+                if info["erro"]:
+                    raise maos_permissoes.PermissaoNegada(info["erro"])
+                alvo = info["pasta"]
+            else:
+                alvo = ws.query_params.get("pasta") or lista[0].nome
             _, cwd = maos_permissoes.resolver(cfg, alvo, raizes_cache=lista)
             if not cwd.is_dir():
                 raise maos_permissoes.PermissaoNegada("A pasta não existe.")
             sessao = await call(pty_terminal.Sessao, str(cwd))
-        except (maos_permissoes.PermissaoNegada, pty_terminal.TerminalIndisponivel) as e:
+        except (maos_permissoes.PermissaoNegada, pty_terminal.TerminalIndisponivel, LookupError, ValueError) as e:
             await ws.send_json({"type": "erro", "mensagem": str(e)})
             await ws.close(code=1000)
             return

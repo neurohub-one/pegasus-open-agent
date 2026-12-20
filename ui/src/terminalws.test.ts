@@ -17,3 +17,25 @@ describe('terminal', () => {
     expect(JSON.parse(redimensionar(100, 30))).toEqual({ type: 'resize', cols: 100, rows: 30 });
   });
 });
+
+describe('terminal por conversa (Fase 6)', () => {
+  it('monta ?chave=chat:<id>', () => {
+    expect(urlTerminal(undefined, { protocol: 'http:', host: 'h' }, 'chat:chat_1')).toBe('ws://h/api/terminal/ws?chave=chat%3Achat_1');
+    expect(urlTerminal('p', { protocol: 'http:', host: 'h' }, 'projeto:x')).toBe('ws://h/api/terminal/ws?chave=projeto%3Ax');
+  });
+  it('guarda altura e estado do painel', async () => {
+    const { lerDock, salvarDock, limitarAltura, DOCK_MIN } = await import('./terminalws');
+    const mem: Record<string, string> = {};
+    const st = { getItem: (k: string) => mem[k] ?? null, setItem: (k: string, v: string) => void (mem[k] = v) };
+    expect(lerDock(st)).toEqual({ aberto: false, altura: 260 });
+    salvarDock({ aberto: true, altura: 50 }, st);
+    expect(lerDock(st)).toEqual({ aberto: true, altura: DOCK_MIN });
+    expect(limitarAltura(5000, 1000)).toBe(700);
+    expect(limitarAltura(10, 1000)).toBe(DOCK_MIN);
+  });
+  it('reconhece o atalho Ctrl+\'', async () => {
+    const { eAtalhoDock } = await import('./terminalws');
+    expect(eAtalhoDock({ ctrlKey: true, metaKey: false, key: "'", code: 'Quote' })).toBe(true);
+    expect(eAtalhoDock({ ctrlKey: false, metaKey: false, key: "'", code: 'Quote' })).toBe(false);
+  });
+});

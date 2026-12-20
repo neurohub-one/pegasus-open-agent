@@ -430,3 +430,15 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .cons-rodada { margin-top: 12px; display: grid; gap: 8px; }
 .cons-perguntas { border: 1px solid var(--accent); border-radius: 8px; padding: 10px; }
 .otica h4 { margin: 8px 0 4px; }
+
+/* Fase 6: terminal encaixado embaixo da conversa e seletor de pasta */
+.term-dock { border-top: 1px solid var(--border); display: flex; flex-direction: column; flex: 0 0 auto; position: relative; }
+.term-dock.aberto .term-wrap { flex: 1; min-height: 0; }
+.term-dock .term-bar { padding: 2px 10px; }
+.term-dock-alca { position: absolute; top: -3px; left: 0; right: 0; height: 6px; cursor: ns-resize; z-index: 2; }
+.pasta-picker { position: relative; display: inline-block; }
+.pasta-pop { position: absolute; z-index: 20; top: 110%; left: 0; min-width: 280px; max-height: 320px; overflow: auto;
+  background: var(--bg, #111); border: 1px solid var(--border); border-radius: 8px; padding: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+.pasta-pop ul { list-style: none; margin: 6px 0; padding: 0; }
+.pasta-pop-head { display: flex; gap: 8px; align-items: center; }
+.chat-pasta { padding: 2px 12px; }
