@@ -36,6 +36,7 @@ import conhecimento
 import conselho
 import modos
 import oticas
+import perfil
 import leitura
 import groq_client
 import indice
@@ -400,7 +401,7 @@ def _post_config(body: dict) -> Response:
                                      "opencode_default_agent", "opencode_workdir",
                                      "anthropic_api_key", "gemini_api_key", "chat_provedor",
                                      "groq_reserva_conversa", "limite_mensal_usd", "conferente",
-                                     "maos", "maos_pastas", "maos_tempo_limite") if k in body}
+                                     "maos", "maos_pastas", "maos_tempo_limite", "perfil_ativo") if k in body}
     cfg = config.save_config(updates)
     if body.get("startup_enabled") is not None:
         wanted = bool(body.get("startup_enabled"))
@@ -556,6 +557,28 @@ def create_app() -> FastAPI:
         if not await call(chat_store.get_chat, chat_id, True) or await call(chat_store.get_chat, chat_id):
             raise HttpError(404, "Conversa não está na lixeira.")
         await call(chat_store.delete_chat, chat_id)
+        return json_response(200, {"ok": True})
+
+    # ---- Fase 7: diário de sinais do espelho (local; nada daqui vai para a IA nem para o Vault)
+    @r.get("/api/perfil")
+    async def perfil_diario(request: Request):
+        try:
+            dias = min(max(int(_query(request).get("dias") or 30), 1), perfil.MAX_DIAS)
+        except ValueError:
+            raise HttpError(400, "Período inválido.")
+        cfg = config.load_config()
+        return json_response(200, {"ok": True, "ativo": perfil.ativo(cfg),
+                                   "resumo": await call(perfil.resumo, dias),
+                                   "sinais": await call(perfil.listar, dias, 200)})
+
+    @r.delete("/api/perfil/sinais")
+    async def perfil_apagar_tudo():
+        return json_response(200, {"ok": True, "apagados": await call(perfil.apagar_tudo)})
+
+    @r.delete("/api/perfil/sinais/{sid}")
+    async def perfil_apagar(sid: str):
+        if not sid.isdigit() or not await call(perfil.apagar, int(sid)):
+            raise HttpError(404, "Sinal não encontrado.")
         return json_response(200, {"ok": True})
 
     @r.patch("/api/chats/{chat_id}")
