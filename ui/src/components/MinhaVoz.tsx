@@ -78,6 +78,14 @@ export function MinhaVoz({ onMudou }: { onMudou?: () => void }) {
           Para ligar, abra um terminal na pasta do Pegasus e rode (detalhes em docs/VOZ.md):
           <br />
           <code>{s.comando}</code>
+          {s.comando_docker && (
+            <>
+              <br />
+              Se o Windows bloquear o torch ("política de Controle de Aplicativo"), use o Docker:
+              <br />
+              <code>{s.comando_docker}</code>
+            </>
+          )}
         </p>
       )}
       <p className="muted small">Depois escolha "Minha voz" em "Voz para ler as respostas". Gravações em: <code>{s.pasta}</code></p>

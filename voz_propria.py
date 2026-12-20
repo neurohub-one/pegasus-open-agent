@@ -223,20 +223,27 @@ def servidor(cfg: dict, http=_http) -> dict:
 
 
 def comando() -> str:
-    return ("uv run --with \"coqui-tts>=0.24,<1\" python scripts/voz_propria_servidor.py --amostras "
+    return ("uv run --with \"coqui-tts[cpu]>=0.24,<1\" python scripts/voz_propria_servidor.py --amostras "
             f"\"{pasta()}\"")
+
+
+def comando_docker() -> str:
+    """Alternativa quando o Windows bloqueia o torch (Controle Inteligente de Aplicativos): o servidor no Docker."""
+    return "docker compose -f docker/voz/compose.yml up -d voz"
 
 
 def status(cfg: dict, http=_http) -> dict:
     lista = amostras()
     return {"amostras": [{k: v for k, v in a.items() if k != "wav"} for a in lista], "prontidao": prontidao(lista),
-            "servidor": servidor(cfg, http), "comando": comando(), "ffmpeg": bool(_ffmpeg()),
+            "servidor": servidor(cfg, http), "comando": comando(), "comando_docker": comando_docker(), "ffmpeg": bool(_ffmpeg()),
             "pasta": str(pasta())}
 
 
 def falar(cfg: dict, texto: str, http=_http) -> bytes:
     """Manda o texto ao servidor da voz e devolve o WAV."""
-    boas = [a["wav"] for a in amostras() if a["ok"]]
+    base = pasta()
+    # Nome relativo à pasta das gravações: vale para o servidor no PC e no Docker (onde a pasta tem outro caminho).
+    boas = [Path(a["wav"]).relative_to(base).as_posix() for a in amostras() if a["ok"]]
     if not boas:
         raise VozPropriaErro("Ainda não há gravação boa da sua voz. Veja Configurações › Voz › Minha voz.", status=409)
     corpo = json.dumps({"texto": texto, "amostras": boas, "idioma": "pt"}).encode("utf-8")

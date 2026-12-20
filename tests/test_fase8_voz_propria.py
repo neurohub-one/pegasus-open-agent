@@ -124,6 +124,60 @@ class FakeTTS:
         return [0.0, 0.5, -0.5] * 100
 
 
+class FakeXtts:
+    """Imita o modelo XTTS por baixo da API: latentes calculados uma vez e inferência com eles."""
+    def __init__(self):
+        self.latentes, self.falas = [], []
+
+    def get_conditioning_latents(self, audio_path):
+        self.latentes.append(list(audio_path))
+        return ("gpt", "falante")
+
+    def inference(self, texto, idioma, gpt, falante, enable_text_splitting=False):
+        self.falas.append((texto, idioma, gpt, falante, enable_text_splitting))
+        return {"wav": [0.0, 0.25] * 50}
+
+
+class FakeTTSComModelo:
+    def __init__(self):
+        self.synthesizer = type("S", (), {"output_sample_rate": 24000, "tts_model": FakeXtts()})()
+
+    def tts(self, **_):  # não deve ser usado quando o modelo expõe os latentes
+        raise AssertionError("usou o caminho lento")
+
+
+class TestServidorDocker(Base):
+    def test_nome_relativo_vale_e_sair_da_pasta_nao(self):
+        voz_propria.guardar("voz-01.wav", gravacao())
+        v = servidor_mod.Voz(voz_propria.pasta(), "cpu", fabrica=FakeTTSComModelo)
+        self.assertEqual(len(v.amostras_validas(["voz-01.wav"])), 1)
+        self.assertEqual(v.amostras_validas(["../voz-01.wav", "..\\voz-01.wav", "C:\\Users\\SEU_USUARIO\\voz-01.wav"]), [])
+
+    def test_latentes_calculados_uma_vez(self):
+        voz_propria.guardar("voz-01.wav", gravacao())
+        v = servidor_mod.Voz(voz_propria.pasta(), "cpu", fabrica=FakeTTSComModelo)
+        for frase in ("Oi.", "Tudo bem?"):
+            with wave.open(io.BytesIO(v.falar(frase, ["voz-01.wav"]))) as w:
+                self.assertEqual(w.getnframes(), 100)
+        modelo = v._tts.synthesizer.tts_model
+        self.assertEqual(len(modelo.latentes), 1)
+        self.assertEqual([f[0] for f in modelo.falas], ["Oi.", "Tudo bem?"])
+        voz_propria.guardar("voz-02.wav", gravacao())
+        v.falar("De novo.", ["voz-01.wav", "voz-02.wav"])
+        self.assertEqual(len(modelo.latentes), 2)  # gravações mudaram: recalcula
+
+    def test_pegasus_manda_nome_relativo_e_status_tem_docker(self):
+        voz_propria.guardar("voz-01.wav", gravacao())
+        pedidos = []
+
+        def http(endereco, dados=None, timeout=3):
+            pedidos.append(json.loads(dados))
+            return b"RIFF"
+        voz_propria.falar({"voz_propria_url": "http://127.0.0.1:8020"}, "Oi", http=http)
+        self.assertEqual(pedidos[0]["amostras"], ["voz-01.wav"])
+        self.assertIn("docker compose", voz_propria.status({"voz_propria_url": "http://127.0.0.1:1"})["comando_docker"])
+
+
 class TestServidor(Base):
     def setUp(self):
         super().setUp()
@@ -144,7 +198,7 @@ class TestServidor(Base):
             self.assertEqual((w.getframerate(), w.getnframes()), (24000, 300))
         texto, amostras, idioma = self.fake.pedidos[0]
         self.assertEqual((texto, idioma), ("Olá, Lucas.", "pt"))
-        self.assertTrue(amostras[0].endswith("voz-01.wav"))
+        self.assertTrue(amostras[0].endswith("voz-01.wav") and Path(amostras[0]).is_absolute())
 
     def test_motor_propria_no_voz(self):
         self.assertEqual(voz.motor_escolhido(self.cfg), "kokoro" if voz.instalado() and voz.modelo_baixado() else "navegador")

@@ -638,6 +638,22 @@ def _touch_memory_date(text: str) -> str:
     return compose_note(fm, body)
 
 
+def _memory_appended(current: str, append: str) -> str:
+    line = re.sub(r"\s+", " ", append).strip()[:MEMORY_APPEND_MAX]
+    if not re.match(r"^[-*+]\s", line):
+        line = "- " + line
+    return _touch_memory_date(current.rstrip("\n") + "\n" + line + "\n")
+
+
+def memory_proposal(vault_path, append: str) -> tuple[str, str]:
+    """(conteúdo atual, conteúdo com a linha nova) sem gravar: para a pessoa confirmar antes."""
+    if not isinstance(append, str) or not append.strip():
+        raise ValueError("Nada para gravar na memória.")
+    target = _ensure_memory(vault_path)
+    current = target.read_text(encoding="utf-8", errors="replace")
+    return current, _memory_appended(current, append)
+
+
 def update_memory(vault_path, content=None, append=None, base: str | None = None) -> str:
     """Substitui (`content`) ou acrescenta uma linha (`append`) em MEMORIA.md. Escrita atômica UTF-8."""
     target = _ensure_memory(vault_path)
@@ -647,11 +663,7 @@ def update_memory(vault_path, content=None, append=None, base: str | None = None
                 raise NotaMudou("A memória mudou desde a proposta. Abra a memória e confira antes de gravar.")
             text = content
         elif isinstance(append, str) and append.strip():
-            line = re.sub(r"\s+", " ", append).strip()[:MEMORY_APPEND_MAX]
-            if not re.match(r"^[-*+]\s", line):
-                line = "- " + line
-            current = target.read_text(encoding="utf-8", errors="replace").rstrip("\n")
-            text = _touch_memory_date(current + "\n" + line + "\n")
+            text = _memory_appended(target.read_text(encoding="utf-8", errors="replace"), append)
         else:
             raise ValueError("Nada para gravar na memória.")
         if len(text.encode("utf-8")) > MAX_NOTE_BYTES:

@@ -940,6 +940,7 @@ export interface MinhaVozStatus {
   prontidao: { nivel: 'falta' | 'pouco' | 'bom' | 'otimo'; texto: string; segundos_bons: number; gravacoes_boas: number; gravacoes: number };
   servidor: { rodando: boolean; dispositivo: string; carregado: boolean };
   comando: string;
+  comando_docker?: string;
   ffmpeg: boolean;
   pasta: string;
 }
