@@ -18,7 +18,7 @@ import importador as imp  # noqa: E402
 import vault  # noqa: E402
 
 CHATGPT = [{
-    "id": "c1", "title": "Ideia de app de café", "create_time": 1767225600,
+    "id": "c1", "title": "Ideia de app de café", "create_time": 1767268800,  # 2026-01-01 12:00 UTC: mesma data em qualquer fuso do Brasil
     "current_node": "n3",
     "mapping": {
         "n0": {"message": None, "parent": None, "children": ["n1"]},

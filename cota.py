@@ -113,6 +113,23 @@ def filtrar(cfg: dict, chain: list[str]) -> tuple[list[str], dict]:
     return livres, fora
 
 
+def espera(cfg: dict, chain: list[str], agora: float | None = None) -> float | None:
+    """Segundos até algum provedor da cadeia voltar, se o bloqueio é passageiro (pausa por 429 ou limite
+    por minuto). None quando todos estão parados pelo limite do dia: aí não adianta esperar."""
+    agora = time.time() if agora is None else agora
+    menor = None
+    for n in chain:
+        e = estado(cfg, n, agora)
+        if e["disponivel"]:
+            return 0.0
+        lim, uso = e["limites"], e["uso"]
+        if any(lim[c] and uso[c] >= lim[c] for c in ("por_dia", "tokens_dia")):
+            continue
+        seg = e["pausa_segundos"] or 60.0
+        menor = seg if menor is None else min(menor, seg)
+    return menor
+
+
 def pausar(provedor: str, agora: float | None = None) -> float:
     """Registra um 429 do provedor. Devolve quantos segundos ele fica de fora."""
     agora = time.time() if agora is None else agora

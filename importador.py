@@ -67,7 +67,8 @@ def _data(valor) -> str:
     try:
         if isinstance(valor, (int, float)):
             return _dt.datetime.fromtimestamp(float(valor)).strftime("%Y-%m-%d")
-        return _dt.datetime.fromisoformat(str(valor).replace("Z", "+00:00")).strftime("%Y-%m-%d")
+        d = _dt.datetime.fromisoformat(str(valor).replace("Z", "+00:00"))
+        return (d.astimezone() if d.tzinfo else d).strftime("%Y-%m-%d")  # data local, como o epoch acima
     except (ValueError, OSError, OverflowError):
         m = re.match(r"\d{4}-\d{2}-\d{2}", str(valor))
         return m.group(0) if m else ""

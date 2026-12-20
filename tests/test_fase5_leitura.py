@@ -172,5 +172,88 @@ class TestTratar(Base):
         self.assertTrue(any("modelo forte" in a for a in r["avisos"]))
 
 
+class ErroProvedor(Exception):
+    def __init__(self, code, retryable):
+        super().__init__(code)
+        self.code, self.retryable, self.message = code, retryable, code
+
+
+class TestPaciencia(Base):
+    """Cota e falhas passageiras: o tratamento espera e tenta de novo, em vez de pular o trecho."""
+
+    def setUp(self):
+        super().setUp()
+        self.esperas = []
+        self._dormir, self._espera = leitura._dormir, leitura._espera_cota
+        leitura._dormir = self.esperas.append
+        self.cota = 60.0
+        leitura._espera_cota = lambda cfg: self.cota
+
+    def tearDown(self):
+        leitura._dormir, leitura._espera_cota = self._dormir, self._espera
+
+    def doc(self):
+        return leitura.ler_texto(f"# A\n\n{FRASE} {ENCHIMENTO}", "Notas")
+
+    def falha_antes(self, erros):
+        def chamar(cfg, s, pedido):
+            if erros:
+                raise erros.pop(0)
+            return resposta_modelo("")(cfg, s, pedido)
+        return chamar
+
+    def test_instavel_e_cota_por_minuto_esperam(self):
+        erros = [ErroProvedor("gemini_http_504", True), ErroProvedor("cota_esgotada", False)]
+        r = leitura.tratar(self.cfg, self.doc(), {"tipo": "anotacoes", "base": "opiniao", "autor": "Eu"},
+                           chamar=self.falha_antes(erros))
+        self.assertEqual(self.esperas, [leitura.ESPERAS_INSTAVEL[0], 60.0])
+        self.assertFalse(any("Revise à mão" in a for a in r["avisos"]))
+        self.assertEqual(r["fonte"]["capitulos"][0]["descricao"], "Como hábitos pequenos se acumulam.")
+
+    def test_instavel_demais_vira_aviso(self):
+        erros = [ErroProvedor("gemini_http_504", True) for _ in range(len(leitura.ESPERAS_INSTAVEL) + 1)]
+        r = leitura.tratar(self.cfg, self.doc(), {"tipo": "anotacoes", "base": "opiniao", "autor": "Eu"},
+                           chamar=self.falha_antes(erros))
+        self.assertEqual(self.esperas, list(leitura.ESPERAS_INSTAVEL))
+        self.assertTrue(any("Revise à mão" in a for a in r["avisos"]))
+
+    def test_cota_do_dia_para_sem_rascunho(self):
+        self.cota = None
+        antes = len(ac.listar_rascunhos())
+        with self.assertRaises(leitura.CotaDoDia):
+            leitura.tratar(self.cfg, self.doc(), {"tipo": "anotacoes", "base": "opiniao", "autor": "Eu"},
+                           chamar=self.falha_antes([ErroProvedor("cota_esgotada", False)]))
+        self.assertEqual(self.esperas, [])
+        self.assertEqual(len(ac.listar_rascunhos()), antes)
+
+    def test_capitulo_enorme_dividido(self):
+        import pymupdf
+        p = self.tmp / "diario.pdf"
+        doc = pymupdf.open()
+        for _ in range(3 + 2 * leitura.PAGINAS_POR_BLOCO + 5):
+            doc.new_page().insert_textbox(pymupdf.Rect(40, 40, 560, 800), ENCHIMENTO, fontsize=10)
+        doc.set_toc([[1, "Apresentação", 1], [1, "O Diário", 4]])
+        doc.save(str(p))
+        doc.close()
+        lido = leitura.ler_original(leitura.guardar_original("d.pdf", p.read_bytes()))
+        titulos = [c.titulo for c in lido.capitulos]
+        self.assertEqual(titulos[0], "Apresentação")
+        self.assertEqual(len(titulos), 4)
+        self.assertTrue(titulos[1].startswith("O Diário (parte 1, p. 4 a 23)"))
+        self.assertEqual(sum(len(c.paginas) for c in lido.capitulos), 48)
+
+
+class TestCotaEspera(unittest.TestCase):
+    def test_espera(self):
+        import cota
+        cota.limpar_pausas()
+        cfg = {"cota_gemini_por_minuto": "0", "cota_gemini_por_dia": "0"}
+        self.assertEqual(cota.espera(cfg, ["gemini"]), 0.0)
+        agora = time.time()
+        cota.pausar("gemini", agora)
+        self.assertEqual(cota.espera(cfg, ["gemini"], agora), cota.PAUSA_INICIAL)
+        cota.limpar_pausas()
+
+
 if __name__ == "__main__":
     unittest.main()
