@@ -3,6 +3,9 @@
 Secretária pessoal local (Windows) de brainstorm, memória no Obsidian e decisões.
 Python 3.11 + FastAPI/Uvicorn (versões travadas no `uv.lock`) + HTML/CSS/JS vanilla.
 
+**Como usar no dia a dia:** [docs/GUIA.md](docs/GUIA.md) (caminho de um pedido, modos, qual modelo entra
+quando, e o que é diferencial do Pegasus em relação ao Claude).
+
 ## Instalação (1 vez)
 1. Extraia esta pasta em `C:\Users\SEU_USUARIO\OneDrive\Documentos\Pegasus\app\`.
    Instale o [uv](https://docs.astral.sh/uv/) e rode `uv sync` dentro dela (cria a `.venv` com as dependências; repita depois de cada atualização).
