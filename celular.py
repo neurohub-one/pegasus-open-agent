@@ -51,6 +51,7 @@ BLOQUEADO_DE_FORA = (
     ("/api/opencode", None),
     ("/api/autoedicao", None),
     ("/api/system", None),
+    ("/api/vault/lixeira", {"DELETE"}),  # apagar de vez: só no PC (mandar para a lixeira e restaurar pode)
 )
 LIVRE_SEM_SESSAO = {("GET", LOGIN_PATH), ("HEAD", LOGIN_PATH), ("POST", LOGIN_PATH), ("GET", "/favicon.ico")}
 

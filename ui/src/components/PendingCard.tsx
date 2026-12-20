@@ -68,8 +68,18 @@ export function PendingCard({ messageId, pending, onOpenNote, onApplied }: Props
         setConflict(true);
         return;
       }
-      if (pending.memoria) await api.saveMemory(pending.new_content);
-      else await api.updateNote(pending.path, pending.new_content);
+      try {
+        // O servidor confere de novo: se a nota (ou a memória) mudou entre a leitura acima e agora, recusa.
+        const base = force ? undefined : pending.old_content;
+        if (pending.memoria) await api.saveMemory(pending.new_content, base);
+        else await api.updateNote(pending.path, pending.new_content, base);
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409 && !force) {
+          setConflict(true);
+          return;
+        }
+        throw e;
+      }
       settle('applied');
       onApplied();
     } catch (e) {
