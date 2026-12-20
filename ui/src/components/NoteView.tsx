@@ -18,6 +18,8 @@ interface Props {
   onStart?: (path: string, title: string, mode: Mode, text: string) => void;
   /** Mostra "Exportar PDF" (só na área principal). */
   printable?: boolean;
+  /** Fase 6: passar a nota pelo Conselho. */
+  onConselho?: (path: string) => void;
 }
 
 /** Próximo passo sugerido por pasta, igual à tela antiga. */
@@ -47,7 +49,7 @@ function printNote(title: string) {
   window.print();
 }
 
-export function NoteView({ target, folders, onChanged, onClosed, onSpec, onSide, onStart, printable }: Props) {
+export function NoteView({ target, folders, onChanged, onClosed, onSpec, onSide, onStart, printable, onConselho }: Props) {
   const isNew = target.kind === 'new';
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
@@ -187,6 +189,16 @@ export function NoteView({ target, folders, onChanged, onClosed, onSpec, onSide,
           {onSide && !isNew && !editing && (
             <button type="button" className="btn ghost" onClick={onSide} title="Ver esta nota ao lado da conversa">
               Ao lado da conversa
+            </button>
+          )}
+          {target.kind === 'note' && !editing && !loading && onConselho && (
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => onConselho(target.path)}
+              title="Conselho (vários modos) ou questionamento por óticas, com o resultado salvo no Obsidian"
+            >
+              Conselho e óticas
             </button>
           )}
           {target.kind === 'note' && !editing && !loading && onSpec && (

@@ -295,6 +295,11 @@ def _reiniciar_processo() -> None:
         kw["start_new_session"] = True
     subprocess.Popen([sys.executable, "-c", ajudante, *cmd], **kw)
     time.sleep(0.5)
+    try:  # Fase 6: os._exit pula o atexit; fecha os terminais (e o que rodava neles) antes
+        from maos import sessoes
+        sessoes.gerenciador.encerrar_todas("desligamento")
+    except Exception:
+        pass
     os._exit(0)
 
 

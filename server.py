@@ -33,6 +33,9 @@ import chat_store
 import config
 import importador
 import conhecimento
+import conselho
+import modos
+import oticas
 import leitura
 import groq_client
 import indice
@@ -44,6 +47,9 @@ from maos import ferramentas as maos_ferramentas  # noqa: F401  (registra quem e
 from maos import arquivos as maos_arquivos
 from maos import permissoes as maos_permissoes
 from maos import pty_terminal
+from maos import claude_code as maos_claude
+from maos import sessoes as maos_sessoes
+from maos import vinculo as maos_vinculo
 from maos import registro as maos_registro
 from providers.base import ProviderError
 
@@ -295,6 +301,73 @@ def _chat_id(chat_id: str) -> str:
     return chat_id
 
 
+async def _terminal_por_chave(ws: WebSocket, cfg: dict, lista, chave: str) -> None:
+    """Fase 6: terminal da conversa ou do projeto. O shell vive no gerenciador e sobrevive à janela; esta
+    conexão só assiste (e escreve, se for a janela escritora). Host e Origin já foram conferidos."""
+    try:
+        info = await call(maos_vinculo.da_chave, cfg, chave)
+        if info["erro"]:
+            raise maos_permissoes.PermissaoNegada(info["erro"])
+        _, cwd = maos_permissoes.resolver(cfg, info["pasta"], raizes_cache=lista)  # S2: conferida a cada abertura
+        if not cwd.is_dir():
+            raise maos_permissoes.PermissaoNegada("A pasta não existe.")
+        sg, nova = await call(maos_sessoes.gerenciador.obter_ou_abrir, cfg, chave, str(cwd), info["pasta"])
+    except (maos_permissoes.PermissaoNegada, pty_terminal.TerminalIndisponivel, maos_sessoes.LimiteTerminais,
+            LookupError, ValueError) as e:
+        await ws.send_json({"type": "erro", "mensagem": str(e)})
+        await ws.close(code=1000)
+        return
+    except Exception:
+        log.error("Falha ao abrir o terminal\n%s", traceback.format_exc())
+        await ws.send_json({"type": "erro", "mensagem": "Não foi possível abrir o terminal. Detalhes em pegasus.log."})
+        await ws.close(code=1011)
+        return
+    loop = asyncio.get_running_loop()
+    fila: asyncio.Queue = asyncio.Queue()
+    janela = maos_sessoes.Janela(lambda m: loop.call_soon_threadsafe(fila.put_nowait, m))
+    historico, escritor = sg.conectar(janela)
+    if not nova:
+        maos_registro.anotar("terminal_reconectado", chave=chave, pasta=sg.pasta)
+    await ws.send_json({"type": "sessao", "nova": nova, "pasta": sg.pasta, "escritor": escritor})
+    if historico:
+        await ws.send_text(historico)
+
+    async def saida():
+        while True:
+            m = await fila.get()
+            if m is None:
+                await ws.send_json({"type": "fim"})
+                return
+            if isinstance(m, dict):
+                await ws.send_json(m)
+            else:
+                await ws.send_text(m)
+
+    tarefa = asyncio.create_task(saida())
+    try:
+        while True:
+            msg = json.loads(await ws.receive_text())
+            tipo = msg.get("type")
+            if tipo == "input" and isinstance(msg.get("data"), str):
+                sg.escrever(janela, msg["data"][:65536])
+            elif tipo == "resize":
+                sg.redimensionar(janela, int(msg.get("rows") or 24), int(msg.get("cols") or 80))
+            elif tipo == "assumir":
+                sg.assumir(janela)
+            elif tipo == "encerrar":
+                await call(maos_sessoes.gerenciador.encerrar, chave, "pessoa")
+            elif tipo == "claude" and sg.escritora == janela.id:  # botão da pessoa: vale como digitado por ela
+                cmd = await call(maos_claude.comando, cfg, msg.get("continuar") is True)
+                if cmd and sg.escrever(janela, cmd):
+                    maos_registro.anotar("claude_code_iniciado", chave=chave, pasta=sg.pasta,
+                                         continuar=msg.get("continuar") is True)
+    except (WebSocketDisconnect, ValueError, RuntimeError):
+        pass
+    finally:
+        sg.desconectar(janela)
+        tarefa.cancel()
+
+
 def _patch_chat(chat_id: str, body: dict) -> Response:
     if not chat_store.get_chat(chat_id):
         raise HttpError(404, "Conversa não encontrada.")
@@ -313,8 +386,10 @@ def _patch_chat(chat_id: str, body: dict) -> Response:
         if pid is not None and not (isinstance(pid, str) and projetos.get_project(pid)):
             raise HttpError(404, "Projeto não encontrado.")
         updates["project_id"] = pid
+    if "pasta" in body:  # Fase 6: pasta vinculada (só dentro das pastas permitidas)
+        updates["pasta"] = maos_vinculo.validar(config.load_config(), body["pasta"])
     if not updates:
-        raise HttpError(400, "Nada para atualizar: envie 'pinned', 'title' e/ou 'project_id'.")
+        raise HttpError(400, "Nada para atualizar: envie 'pinned', 'title', 'project_id' e/ou 'pasta'.")
     return json_response(200, {"ok": True, "chat": chat_store.update_chat(chat_id, **updates)})
 
 
@@ -444,6 +519,7 @@ def create_app() -> FastAPI:
             r_ = await call(importador.apagar_conversa, _chat_id(chat_id))
         except FileNotFoundError as e:
             raise HttpError(404, str(e)) from e
+        maos_sessoes.gerenciador.encerrar(f"chat:{_chat_id(chat_id)}", "exclusao")
         return json_response(200, {"ok": True, **r_})
 
     @r.post("/api/chats/{chat_id}/guardar")
@@ -456,6 +532,7 @@ def create_app() -> FastAPI:
                             ideias_na_inbox=bool(body.get("ideias_na_inbox", False)))
         except FileNotFoundError as e:
             raise HttpError(404, str(e)) from e
+        maos_sessoes.gerenciador.encerrar(f"chat:{_chat_id(chat_id)}", "exclusao")
         return json_response(200, {"ok": True, **r_})
 
     @r.get("/api/lixeira")
@@ -505,12 +582,15 @@ def create_app() -> FastAPI:
     @r.patch("/api/projects/{project_id}")
     async def patch_project(project_id: str, request: Request):
         body = await json_body(request)
+        if "pasta" in body:
+            body["pasta"] = await call(maos_vinculo.validar, config.load_config(), body["pasta"])
         vp = config.load_config()["obsidian_vault_path"]
         return json_response(200, {"ok": True, "project": await call(projetos.update_project, vp, _chat_id(project_id), body)})
 
     @r.delete("/api/projects/{project_id}")
     async def delete_project(project_id: str):
         await call(projetos.delete_project, _chat_id(project_id))
+        maos_sessoes.gerenciador.encerrar(f"projeto:{_chat_id(project_id)}", "exclusao")
         return json_response(200, {"ok": True})
 
     @r.post("/api/projects/{project_id}/files")
@@ -807,6 +887,89 @@ def create_app() -> FastAPI:
         await json_body(request)
         return json_response(200, await call(agentes.exportar_para_opencode, config.load_config(), _esp_id(aid)))
 
+    # ---- Fase 6: modos de conversa (molde, referências oficiais e fontes da biblioteca)
+    @r.get("/api/modos")
+    async def modos_lista():
+        return json_response(200, {"ok": True, "modos": await call(modos.resumo, config.load_config())})
+
+    @r.post("/api/modos/{mid}/referencias")
+    async def modos_ref_nova(mid: str, request: Request):
+        body = await json_body(request)
+        novas = await call(modos.adicionar_referencias, mid, [body], "manual")
+        if not novas:
+            raise HttpError(409, "Essa referência já está na lista do modo.")
+        return json_response(200, {"ok": True, "referencia": novas[0]})
+
+    @r.post("/api/modos/{mid}/referencias/pesquisar")
+    async def modos_ref_pesquisar(mid: str, request: Request):
+        body = await json_body(request)
+        modo_pesquisa = body.get("modo") if body.get("modo") in ("rapido", "profundo") else "profundo"
+        return json_response(200, {"ok": True, **await call(modos.pesquisar_referencias, config.load_config(),
+                                                            mid, modo_pesquisa)})
+
+    @r.patch("/api/modos/{mid}/referencias/{rid}")
+    async def modos_ref_mudar(mid: str, rid: str, request: Request):
+        body = await json_body(request)
+        situacao = body.get("situacao") if "situacao" in body else None
+        fonte = str(body.get("fonte") or "") if "fonte" in body else None
+        return json_response(200, {"ok": True, "referencia": await call(
+            modos.atualizar_referencia, mid, rid, situacao, fonte, config.load_config())})
+
+    @r.delete("/api/modos/{mid}/referencias/{rid}")
+    async def modos_ref_apagar(mid: str, rid: str):
+        if not await call(modos.remover_referencia, mid, rid):
+            raise HttpError(404, "Referência não encontrada.")
+        return json_response(200, {"ok": True})
+
+    # ---- Fase 6: Conselho (rodada por vários modos, parecer salvo em 08-Conselho)
+    @r.get("/api/conselho/estimativa")
+    async def conselho_estimativa(request: Request):
+        q = _query(request)
+        ids = [x for x in (q.get("modos") or "").split(",") if x]
+        cfg = config.load_config()
+        n = len(conselho.ordenar(ids)) if ids else len(conselho.PADRAO)
+        pesquisa = await call(brain.pesquisa_ativa_para, cfg)
+        return json_response(200, {"ok": True, **conselho.estimativa(n, not ids, pesquisa)})
+
+    @r.post("/api/conselho")
+    async def conselho_iniciar(request: Request):
+        body = await json_body(request)
+        escolhidos = body.get("modos") if isinstance(body.get("modos"), list) else None
+        rid = await call(conselho.iniciar, config.load_config(), str(body.get("nota") or "") or None,
+                         str(body.get("texto") or "") or None, escolhidos, body.get("perguntar") is not False)
+        return json_response(200, {"ok": True, "rodada": await call(conselho.rodada, rid)})
+
+    @r.get("/api/conselho/{rid}")
+    async def conselho_ver(rid: str):
+        return json_response(200, {"ok": True, "rodada": await call(conselho.rodada, rid)})
+
+    @r.post("/api/conselho/{rid}/responder")
+    async def conselho_responder(rid: str, request: Request):
+        body = await json_body(request)
+        if body.get("seguir") is True:
+            return json_response(200, {"ok": True, "rodada": await call(conselho.seguir_sem_responder, rid)})
+        return json_response(200, {"ok": True, "rodada": await call(conselho.responder, rid,
+                                                                    str(body.get("respostas") or ""))})
+
+    # ---- Fase 6: questionamento por óticas
+    @r.post("/api/oticas")
+    async def oticas_iniciar(request: Request):
+        body = await json_body(request)
+        sid = await call(oticas.iniciar, config.load_config(), str(body.get("nota") or "") or None,
+                         str(body.get("texto") or "") or None)
+        return json_response(200, {"ok": True, "sessao": await call(oticas.sessao, sid)})
+
+    @r.get("/api/oticas/{sid}")
+    async def oticas_ver(sid: str):
+        return json_response(200, {"ok": True, "sessao": await call(oticas.sessao, sid)})
+
+    @r.post("/api/oticas/{sid}/responder")
+    async def oticas_responder(sid: str, request: Request):
+        body = await json_body(request)
+        respostas = body.get("respostas") if isinstance(body.get("respostas"), dict) else {}
+        return json_response(200, {"ok": True, "sessao": await call(oticas.responder, sid, respostas,
+                                                                    body.get("concluir") is True)})
+
     # ---- Fase 5: biblioteca de conhecimento (acervo curado)
     @r.get("/api/conhecimento")
     async def conhecimento_resumo():
@@ -988,6 +1151,36 @@ def create_app() -> FastAPI:
                                              str(body.get("caminho") or ""), body["conteudo"], hash_antigo,
                                              body.get("criar") is True))
 
+    @r.get("/api/terminal/pasta")
+    async def terminal_pasta(request: Request):
+        """Fase 6: onde o terminal de uma conversa ou projeto abre (com herança e o motivo se não abrir)."""
+        return json_response(200, {"ok": True, **await call(maos_vinculo.da_chave, config.load_config(),
+                                                            _query(request).get("chave") or "")})
+
+    @r.get("/api/terminal/claude")
+    async def terminal_claude():
+        """Fase 6: Claude Code instalado? Com qual login (assinatura, sem login, chave de API)?"""
+        return json_response(200, {"ok": True, **await call(maos_claude.status, config.load_config())})
+
+    @r.post("/api/terminal/trecho")
+    async def terminal_trecho(request: Request):
+        """N5: trecho que a pessoa selecionou no terminal, sem chaves, para ela revisar no campo de mensagem.
+        Nada da saída do terminal vai para um modelo sem esse clique."""
+        body = await json_body(request)
+        texto = str(body.get("texto") or "")[:20000]
+        return json_response(200, {"ok": True, "texto": config.redact(texto)})
+
+    @r.get("/api/terminal/sessoes")
+    async def terminal_sessoes():
+        """Terminais de conversa e de projeto abertos (chave, pasta, desde quando, quantas janelas)."""
+        return json_response(200, {"ok": True, "sessoes": maos_sessoes.gerenciador.listar()})
+
+    @r.delete("/api/terminal/sessoes/{chave}")
+    async def terminal_encerrar(chave: str):
+        if not await call(maos_sessoes.gerenciador.encerrar, chave, "pessoa"):
+            raise HttpError(404, "Terminal não encontrado.")
+        return json_response(200, {"ok": True})
+
     @r.websocket("/api/terminal/ws")
     async def terminal_ws(ws: WebSocket):
         """PowerShell real. Só aceita a própria janela do Pegasus (Host e Origin) e só com pastas permitidas."""
@@ -1005,13 +1198,17 @@ def create_app() -> FastAPI:
             await ws.send_json({"type": "erro", "mensagem": "Configure ao menos uma pasta permitida em Configurações."})
             await ws.close(code=1000)
             return
+        chave = ws.query_params.get("chave")
+        if chave:
+            await _terminal_por_chave(ws, cfg, lista, chave)
+            return
         try:
             alvo = ws.query_params.get("pasta") or lista[0].nome
             _, cwd = maos_permissoes.resolver(cfg, alvo, raizes_cache=lista)
             if not cwd.is_dir():
                 raise maos_permissoes.PermissaoNegada("A pasta não existe.")
-            sessao = await call(pty_terminal.Sessao, str(cwd))
-        except (maos_permissoes.PermissaoNegada, pty_terminal.TerminalIndisponivel) as e:
+            sessao = await call(pty_terminal.Sessao, str(cwd), limite=cfg.get("terminal_max_sessoes"))
+        except (maos_permissoes.PermissaoNegada, pty_terminal.TerminalIndisponivel, LookupError, ValueError) as e:
             await ws.send_json({"type": "erro", "mensagem": str(e)})
             await ws.close(code=1000)
             return

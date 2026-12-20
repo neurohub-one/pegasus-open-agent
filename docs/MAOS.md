@@ -141,3 +141,20 @@ rodam; mudanças em `ui/` não são recompiladas pela autoedição. Se o app nã
 pelo git (`git reset --hard <commit anterior>`).
 
 Limite: 5 cópias ativas.
+
+## Terminal por conversa e por projeto (Fase 6)
+
+Especificação completa em `docs/TERMINAL_POR_CONVERSA.md`. Em resumo:
+
+- Cada conversa e cada projeto tem uma **pasta vinculada** (escolhida no topo da conversa ou na tela do projeto,
+  só dentro de `MAOS_PASTAS`). A conversa herda a pasta do projeto.
+- O **terminal fica embaixo da conversa** (Ctrl+' abre e fecha). Ele continua vivo quando você troca de tela ou
+  fecha a aba e volta com o histórico. Fecha sozinho depois de `TERMINAL_OCIOSO_MIN` (60) minutos sem nenhuma
+  janela aberta, e sempre que o Pegasus fecha. Encerrar mata o shell e tudo o que rodava nele.
+- **Claude Code pela assinatura:** os botões escrevem `claude` ou `claude --continue` no terminal. O terminal não
+  leva as chaves do Pegasus nem `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` e as variáveis
+  de Bedrock, Vertex e Foundry. O selo mostra se o Claude Code está na assinatura, sem login ou com chave de API.
+- **Enviar para a conversa:** o trecho selecionado vai para o campo de mensagem, sem chaves, para você revisar.
+- **Proteções novas para a IA:** `.credentials.json` é segredo; `.claude/` e `CLAUDE.md` só podem ser lidos pela
+  IA; `~/.claude` nunca vale como pasta permitida. Nenhuma ferramenta da IA escreve no terminal: o que a IA quer
+  rodar continua sendo pedido com aprovação.

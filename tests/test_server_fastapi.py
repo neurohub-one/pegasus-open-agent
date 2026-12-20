@@ -68,7 +68,17 @@ NEW_ROUTES = {("POST", "/api/chat/stream"), ("POST", "/api/config/test-provider"
               # Guardar e apagar conversas (lixeira de 30 dias) e sugestões para as lacunas
               ("POST", "/api/chats/{chat_id}/guardar"), ("GET", "/api/lixeira"),
               ("POST", "/api/lixeira/{chat_id}/restaurar"), ("DELETE", "/api/lixeira/{chat_id}"),
-              ("GET", "/api/conhecimento/sugestoes")}
+              ("GET", "/api/conhecimento/sugestoes"),
+              # Fase 6: modos de conversa
+              ("GET", "/api/modos"), ("POST", "/api/modos/{mid}/referencias"),
+              ("POST", "/api/modos/{mid}/referencias/pesquisar"), ("PATCH", "/api/modos/{mid}/referencias/{rid}"),
+              ("DELETE", "/api/modos/{mid}/referencias/{rid}"),
+              ("GET", "/api/conselho/estimativa"), ("POST", "/api/conselho"), ("GET", "/api/conselho/{rid}"),
+              ("POST", "/api/conselho/{rid}/responder"),
+              ("POST", "/api/oticas"), ("GET", "/api/oticas/{sid}"), ("POST", "/api/oticas/{sid}/responder"),
+              ("GET", "/api/terminal/pasta"), ("GET", "/api/terminal/sessoes"),
+              ("DELETE", "/api/terminal/sessoes/{chave}"),
+              ("GET", "/api/terminal/claude"), ("POST", "/api/terminal/trecho")}
 
 
 class TestFastApiServer(unittest.TestCase):

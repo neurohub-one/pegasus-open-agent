@@ -10,6 +10,7 @@ import {
   type Chat,
   type Message,
   type Mode,
+  type ModoConversa,
   type OcAgent,
   type OcLive,
   type Project,
@@ -22,6 +23,9 @@ import { NoteView, type NoteTarget } from './components/NoteView';
 import { OcLiveView } from './components/OcLiveView';
 import { OcPanelView } from './components/OcPanelView';
 import { AgentesView } from './components/AgentesView';
+import { ModosView } from './components/ModosView';
+import { PastaPicker } from './components/PastaPicker';
+import { TerminalDock } from './components/TerminalDock';
 import { BibliotecaView } from './components/BibliotecaView';
 import { LixeiraView } from './components/LixeiraView';
 import { AutoedicaoView } from './components/AutoedicaoView';
@@ -55,6 +59,7 @@ type View =
   | ({ kind: 'spec' } & SpecSource)
   | { kind: 'oc-panel'; runId: string | null }
   | { kind: 'agentes' }
+  | { kind: 'modos'; nota?: string }
   | { kind: 'biblioteca' }
   | { kind: 'computador' }
   | { kind: 'lixeira' }
@@ -73,6 +78,12 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(savedTheme());
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [view, setView] = useState<View>({ kind: 'chat' });
+  const [modosConversa, setModosConversa] = useState<ModoConversa[]>([]);
+  const [modoConversa, setModoConversa] = useState('');
+  const [pastaVersao, setPastaVersao] = useState(0);
+  useEffect(() => {
+    api.modos().then(setModosConversa).catch(() => setModosConversa([]));
+  }, [view.kind]);
   const [folders, setFolders] = useState<VaultFolder[]>([]);
   const [search, setSearch] = useState('');
   const [projects, setProjects] = useState<Project[]>([]);
@@ -323,6 +334,7 @@ export function App() {
           project_id: activeId ? undefined : draftProjectId,
           pinned_notes: pinned.map((n) => n.path),
           ...(thinkMore ? { raciocinio: 'longo' as const } : {}),
+          ...(modoConversa ? { modo_conversa: modoConversa } : {}),
         },
         {
           onDelta: (t) => patchDraft((d) => ({ ...d, content: d.content + t })),
@@ -419,6 +431,8 @@ export function App() {
                   ? 'Autoedição'
                   : view.kind === 'agentes'
                     ? 'Agentes'
+                    : view.kind === 'modos'
+                      ? 'Modos e Conselho'
                     : view.kind === 'biblioteca'
                       ? 'Biblioteca'
                       : view.kind === 'lixeira'
@@ -456,6 +470,8 @@ export function App() {
         ocPanelActive={view.kind === 'oc-panel'}
         onAgentes={() => setView({ kind: 'agentes' })}
         agentesActive={view.kind === 'agentes'}
+        onModos={() => setView({ kind: 'modos' })}
+        modosActive={view.kind === 'modos'}
         onBiblioteca={() => setView({ kind: 'biblioteca' })}
         bibliotecaActive={view.kind === 'biblioteca'}
         onComputador={() => setView({ kind: 'computador' })}
@@ -505,6 +521,17 @@ export function App() {
               </button>
             )}
           </h1>
+          {view.kind === 'chat' && activeId && !ocMode && (
+            <PastaPicker
+              atual={activeChat?.pasta || ''}
+              herdada={chatProject?.pasta || ''}
+              onEscolher={async (pasta) => {
+                await api.vincularPasta(activeId, pasta);
+                await refreshChats();
+                setPastaVersao((n) => n + 1);
+              }}
+            />
+          )}
           {health && (
             <button
               type="button"
@@ -606,7 +633,17 @@ export function App() {
               onDraftUsed={() => setDraft(null)}
               voiceLive={vlPhase !== 'idle'}
               onVoiceLive={ocMode ? undefined : () => void toggleVoiceLive()}
+              modos={modosConversa}
+              modoConversa={modoConversa}
+              onModoConversa={setModoConversa}
             />
+            {!ocMode && (
+              <TerminalDock
+                chave={activeId ? `chat:${activeId}` : null}
+                versao={pastaVersao}
+                onEnviarConversa={(texto) => putDraft({ text: '```\n' + texto.trimEnd() + '\n```\n' })}
+              />
+            )}
           </>
         ) : (
           <div className="messages">
@@ -631,6 +668,7 @@ export function App() {
                 chats={chats.filter((c) => view.id && c.project_id === view.id)}
                 folders={folders}
                 onSaved={(p) => {
+                  setPastaVersao((n) => n + 1);
                   setProjects((ps) => [p, ...ps.filter((x) => x.id !== p.id)]);
                   setView({ kind: 'project', id: p.id });
                 }}
@@ -649,6 +687,17 @@ export function App() {
               <AutoedicaoView />
             ) : view.kind === 'agentes' ? (
               <AgentesView />
+            ) : view.kind === 'modos' ? (
+              <ModosView
+                key={view.nota || ''}
+                nota={view.nota}
+                notes={allNotes}
+                onOpenNote={openNote}
+                onUsar={(id) => {
+                  setModoConversa(id);
+                  setView({ kind: 'chat' });
+                }}
+              />
             ) : view.kind === 'lixeira' ? (
               <LixeiraView onRestaurada={() => void refreshChats()} />
             ) : view.kind === 'biblioteca' ? (
@@ -678,6 +727,7 @@ export function App() {
                 onClosed={() => setView({ kind: 'chat' })}
                 onSpec={openSpec && ((path) => openSpec([path]))}
                 onStart={(path, title, mode, text) => startFromNote(path, title, mode, text)}
+                onConselho={(path) => setView({ kind: 'modos', nota: path })}
                 printable
                 onSide={
                   view.kind === 'note' || view.kind === 'memory'
@@ -691,6 +741,7 @@ export function App() {
             )}
           </div>
         )}
+        {view.kind === 'project' && view.id && <TerminalDock chave={`projeto:${view.id}`} versao={pastaVersao} />}
       </main>
       {side && view.kind === 'chat' && (
         <SidePanel

@@ -11,6 +11,8 @@ export interface Chat {
   oc_status?: string | null;
   opencode_agent?: string | null;
   project_id?: string | null;
+  /** Fase 6: pasta vinculada (apelido/sub); vazio = herda do projeto ou usa a primeira permitida. */
+  pasta?: string;
 }
 
 export interface ProjectFile {
@@ -28,6 +30,7 @@ export interface Project {
   notes: string[];
   files: ProjectFile[];
   chat_count: number;
+  pasta?: string;
   created_at: number;
   updated_at: number;
 }
@@ -336,6 +339,27 @@ export interface Fichas {
   especialistas: Especialista[];
 }
 
+export interface ClaudeCodeStatus {
+  instalado: boolean;
+  selo: 'assinatura' | 'sem_login' | 'api' | 'desconhecido' | 'nao_instalado';
+  texto: string;
+  doc?: string;
+}
+
+export interface TerminalAberto {
+  chave: string;
+  pasta: string;
+  desde: number;
+  janelas: number;
+}
+
+export interface PastaEfetiva {
+  pasta: string;
+  origem: 'conversa' | 'projeto' | 'padrao';
+  vinculada: boolean;
+  erro: string;
+}
+
 export interface ItemPasta {
   nome: string;
   tipo: 'pasta' | 'arquivo';
@@ -411,6 +435,83 @@ export interface ChatNaLixeira extends Chat {
   deleted_at: number;
   apaga_em: number;
   mensagens: number;
+}
+
+// ---- Fase 6: modos de conversa
+export type GrupoModo = 'entender' | 'ampliar' | 'questionar' | 'livre';
+export interface ReferenciaModo {
+  id: string;
+  titulo: string;
+  autor: string;
+  ano: string;
+  tipo: 'livro' | 'artigo' | 'estudo' | 'outro';
+  base: 'cientifica' | 'mista' | 'opiniao';
+  motivo: string;
+  url: string;
+  situacao: 'sugerida' | 'aprovada' | 'recusada';
+  origem: 'hyper' | 'manual';
+  fonte: string;
+  criada: string;
+}
+export interface ModoConversa {
+  id: string;
+  nome: string;
+  grupo: GrupoModo;
+  resumo: string;
+  proposito: string;
+  quando_usar: string;
+  perguntas: string[];
+  temas_referencia: string[];
+  formato: string;
+  limites: string[];
+  referencias: ReferenciaModo[];
+  aprovadas: number;
+  sugeridas: number;
+  fontes: string[];
+}
+
+export interface LeituraConselho {
+  modo: string;
+  nome: string;
+  etapa: 'entender' | 'ampliar' | 'questionar';
+  texto: string;
+}
+export interface RodadaConselho {
+  id: string;
+  situacao: 'rodando' | 'esperando' | 'pronto' | 'erro';
+  etapa: string;
+  nota: string;
+  titulo: string;
+  modos: string[];
+  motivo: string;
+  leituras: LeituraConselho[];
+  perguntas: string[];
+  respostas: string;
+  verificar: string[];
+  parecer: string;
+  caminho: string;
+  erro: string;
+  avisos: string[];
+}
+
+export interface PerguntaOtica {
+  id: string;
+  pergunta: string;
+  tipo: 'pessoa' | 'dados';
+  resposta: string;
+  fontes: string[];
+}
+export interface SessaoOticas {
+  id: string;
+  situacao: 'rodando' | 'esperando' | 'pronto' | 'erro';
+  etapa: string;
+  nota: string;
+  titulo: string;
+  oticas: { nome: string; por_que: string; perguntas: PerguntaOtica[] }[];
+  conclusao: string;
+  caminho: string;
+  erro: string;
+  avisos: string[];
 }
 
 // ---- Fase 5: biblioteca de conhecimento
@@ -639,6 +740,13 @@ export const api = {
   pinChat: (id: string, pinned: boolean) =>
     request<{ chat: Chat }>('POST', `/api/chats/${encodeURIComponent(id)}/pin`, { pinned }),
 
+  vincularPasta: (id: string, pasta: string) =>
+    request<{ chat: Chat }>('PATCH', `/api/chats/${encodeURIComponent(id)}`, { pasta }).then((d) => d.chat),
+  terminais: () => request<{ sessoes: TerminalAberto[] }>('GET', '/api/terminal/sessoes').then((d) => d.sessoes),
+  encerrarTerminal: (chave: string) => request<{ ok: boolean }>('DELETE', `/api/terminal/sessoes/${encodeURIComponent(chave)}`),
+  claudeCode: () => request<ClaudeCodeStatus>('GET', '/api/terminal/claude'),
+  trechoTerminal: (texto: string) => request<{ texto: string }>('POST', '/api/terminal/trecho', { texto }).then((d) => d.texto),
+  pastaTerminal: (chave: string) => request<PastaEfetiva>('GET', `/api/terminal/pasta?chave=${encodeURIComponent(chave)}`),
   renameChat: (id: string, title: string) =>
     request<{ chat: Chat }>('PATCH', `/api/chats/${encodeURIComponent(id)}`, { title }),
   quickSave: (content: string) =>
@@ -672,7 +780,7 @@ export const api = {
   listProjects: () => request<{ projects: Project[] }>('GET', '/api/projects').then((d) => d.projects),
   createProject: (body: { name: string; instructions?: string; notes?: string[] }) =>
     request<{ project: Project }>('POST', '/api/projects', body).then((d) => d.project),
-  updateProject: (id: string, body: { name?: string; instructions?: string; notes?: string[] }) =>
+  updateProject: (id: string, body: { name?: string; instructions?: string; notes?: string[]; pasta?: string }) =>
     request<{ project: Project }>('PATCH', `/api/projects/${encodeURIComponent(id)}`, body).then((d) => d.project),
   deleteProject: (id: string) => request<{ ok: boolean }>('DELETE', `/api/projects/${encodeURIComponent(id)}`),
   addProjectFile: (id: string, name: string, content: string) =>
@@ -690,6 +798,33 @@ export const api = {
   testProvider: (provider: ProviderName, api_key?: string) =>
     request<{ message: string }>('POST', '/api/config/test-provider', { provider, api_key: api_key || '' }),
   custos: () => request<Custos>('GET', '/api/custos'),
+
+  modos: () => request<{ modos: ModoConversa[] }>('GET', '/api/modos').then((d) => d.modos),
+  novaReferencia: (modo: string, ref: Partial<ReferenciaModo> & { aprovar?: boolean }) =>
+    request<{ referencia: ReferenciaModo }>('POST', `/api/modos/${encodeURIComponent(modo)}/referencias`, ref).then((d) => d.referencia),
+  pesquisarReferencias: (modo: string, rapido = false) =>
+    request<{ novas: ReferenciaModo[]; descartadas: number }>('POST', `/api/modos/${encodeURIComponent(modo)}/referencias/pesquisar`, {
+      modo: rapido ? 'rapido' : 'profundo',
+    }),
+  mudarReferencia: (modo: string, id: string, mudanca: { situacao?: ReferenciaModo['situacao']; fonte?: string }) =>
+    request<{ referencia: ReferenciaModo }>('PATCH', `/api/modos/${encodeURIComponent(modo)}/referencias/${encodeURIComponent(id)}`, mudanca).then(
+      (d) => d.referencia,
+    ),
+  apagarReferencia: (modo: string, id: string) =>
+    request<{ ok: boolean }>('DELETE', `/api/modos/${encodeURIComponent(modo)}/referencias/${encodeURIComponent(id)}`),
+
+  conselhoEstimativa: (modos: string[]) =>
+    request<{ chamadas_forte: number; pesquisas_max: number }>('GET', `/api/conselho/estimativa?modos=${encodeURIComponent(modos.join(','))}`),
+  conselho: (body: { nota?: string; texto?: string; modos?: string[]; perguntar?: boolean }) =>
+    request<{ rodada: RodadaConselho }>('POST', '/api/conselho', body).then((d) => d.rodada),
+  rodadaConselho: (id: string) => request<{ rodada: RodadaConselho }>('GET', `/api/conselho/${encodeURIComponent(id)}`).then((d) => d.rodada),
+  responderConselho: (id: string, body: { respostas?: string; seguir?: boolean }) =>
+    request<{ rodada: RodadaConselho }>('POST', `/api/conselho/${encodeURIComponent(id)}/responder`, body).then((d) => d.rodada),
+
+  oticas: (body: { nota?: string; texto?: string }) => request<{ sessao: SessaoOticas }>('POST', '/api/oticas', body).then((d) => d.sessao),
+  sessaoOticas: (id: string) => request<{ sessao: SessaoOticas }>('GET', `/api/oticas/${encodeURIComponent(id)}`).then((d) => d.sessao),
+  responderOticas: (id: string, respostas: Record<string, string>, concluir = false) =>
+    request<{ sessao: SessaoOticas }>('POST', `/api/oticas/${encodeURIComponent(id)}/responder`, { respostas, concluir }).then((d) => d.sessao),
 
   acervo: () => request<Acervo>('GET', '/api/conhecimento'),
   conceito: (nome: string, lente = 'padrao') =>
@@ -836,6 +971,7 @@ export async function streamChat(
     project_id?: string | null;
     pinned_notes?: string[];
     raciocinio?: 'longo';
+    modo_conversa?: string;
   },
   h: StreamHandlers = {},
 ): Promise<ChatDone> {

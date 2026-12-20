@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, type ItemPasta, type MaosStatus } from '../api';
 import { carregarMonaco, linguagemDe } from '../monaco';
+import { TerminaisAbertos } from './TerminaisAbertos';
 import { TerminalPanel } from './TerminalPanel';
 
 interface Aberto {
@@ -177,6 +178,7 @@ export function ComputerView() {
             {mostrarTerm ? 'Esconder terminal' : 'Mostrar terminal'}
           </button>
         </div>
+        <TerminaisAbertos />
         <div className="computer-editor" ref={host} />
         {mostrarTerm && (
           <div className="computer-term">
