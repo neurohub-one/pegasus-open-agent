@@ -64,9 +64,12 @@ log = logging.getLogger("pegasus")
 
 MAX_JSON_BYTES = 2 * 1024 * 1024
 MAX_AUDIO_BYTES = groq_client.MAX_AUDIO_BYTES + 1024
-STATIC_FILES = {"/": "index.html", "/index.html": "index.html", "/styles.css": "styles.css", "/app.js": "app.js",
-                # Nova interface (Fase 3, React + TypeScript): compilada de ui/ para static/nova/.
-                "/nova": "nova/index.html", "/nova/": "nova/index.html"}
+# A tela nova (React, compilada de ui/ para static/nova/) é a principal, em "/". O endereço /nova continua
+# funcionando (app desktop e favoritos antigos). A tela antiga fica em /antiga até ser aposentada.
+STATIC_FILES = {"/": "nova/index.html", "/index.html": "nova/index.html",
+                "/nova": "nova/index.html", "/nova/": "nova/index.html",
+                "/antiga": "index.html", "/antiga/": "index.html",
+                "/styles.css": "styles.css", "/app.js": "app.js"}
 MIME = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
         ".js": "application/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
         ".ico": "image/x-icon", ".json": "application/json; charset=utf-8", ".webmanifest": "application/manifest+json"}
@@ -422,7 +425,7 @@ def _serve_static(path: str, port: int) -> Response:
     if not target.is_relative_to(static_root):
         raise HttpError(404, "Arquivo não encontrado.")
     if not target.is_file():
-        if name == "index.html":
+        if name in ("index.html", "nova/index.html"):
             body = PLACEHOLDER_HTML.replace("{port}", str(port)).encode("utf-8")
             return Response(body, media_type=MIME[".html"])
         raise HttpError(404, "Arquivo não encontrado.")

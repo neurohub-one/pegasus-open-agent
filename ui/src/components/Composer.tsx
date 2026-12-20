@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { OpcoesMenu, type OpcoesProps } from './OpcoesMenu';
 import type { Mode, OcAgent } from '../api';
 import { findMention, mentionCandidates, removeMention, type NoteRef } from '../mention';
 import { micErrorMessage, startRecording, transcribe, type Recording } from '../voice';
@@ -11,7 +12,7 @@ export interface Draft {
   nonce: number;
 }
 
-interface Props {
+interface Props extends Partial<OpcoesProps> {
   busy: boolean;
   autoSendVoice: boolean;
   /** Projeto OpenCode: escolhe o agente no lugar do modo. */
@@ -238,6 +239,40 @@ export function Composer(p: Props) {
           }}
         />
         <div className="composer-row">
+          {!agents && p.provedores && (
+            <OpcoesMenu
+              provedores={p.provedores}
+              provedor={p.provedor || 'auto'}
+              onProvedor={(v) => p.onProvedor?.(v)}
+              pesquisa={p.pesquisa !== false}
+              onPesquisa={(v) => p.onPesquisa?.(v)}
+              mode={mode}
+              onMode={(m) => {
+                setMode(m);
+                if (m === 'avaliar') p.onModoConversa?.('');
+              }}
+              modos={p.modos || []}
+              modoConversa={p.modoConversa || ''}
+              onModoConversa={(id) => {
+                p.onModoConversa?.(id);
+                if (id) setMode('rapido');
+              }}
+              thinkMore={p.thinkMore}
+              onThinkMore={p.onThinkMore}
+              onFixarNota={() => {
+                const t = text && !/\s$/.test(text) ? `${text} @` : `${text}@`;
+                setText(t);
+                requestAnimationFrame(() => {
+                  const el = ref.current;
+                  if (!el) return;
+                  el.focus();
+                  el.setSelectionRange(t.length, t.length);
+                  updateMention(t, t.length);
+                });
+              }}
+              atalhos={p.atalhos}
+            />
+          )}
           {agents ? (
             <select className="agent-select" aria-label="Agente do OpenCode" value={agent} onChange={(e) => onAgent?.(e.target.value)}>
               {agents.map((a) => (
@@ -294,6 +329,22 @@ export function Composer(p: Props) {
             >
               Pensar mais
             </button>
+          )}
+          {!agents && p.provedor && p.provedor !== 'auto' && (
+            <span className="chip opt-chip" title="Vale só para as próximas mensagens desta tela">
+              IA: {p.provedores?.find((x) => x.id === p.provedor)?.nome || p.provedor}
+              <button type="button" className="chip-x" aria-label="Voltar para automático" onClick={() => p.onProvedor?.('auto')}>
+                ×
+              </button>
+            </span>
+          )}
+          {!agents && p.pesquisa === false && (
+            <span className="chip opt-chip">
+              Sem pesquisa na web
+              <button type="button" className="chip-x" aria-label="Ligar a pesquisa na web" onClick={() => p.onPesquisa?.(true)}>
+                ×
+              </button>
+            </span>
           )}
           <div className="spacer" />
           {voice === 'recording' && (

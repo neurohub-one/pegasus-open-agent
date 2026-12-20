@@ -125,8 +125,8 @@ class TestFastApiServer(unittest.TestCase):
         self.assertEqual(h["Cache-Control"], "no-store")
 
     def test_nova_interface_em_nova(self):
-        """Fase 3: a tela React compilada (static/nova/) é servida em /nova/, sem tirar a tela antiga do /."""
-        for path in ("/nova", "/nova/", "/nova/index.html"):
+        """A tela React compilada (static/nova/) é a principal, em /, e continua em /nova/; a antiga vai para /antiga."""
+        for path in ("/", "/index.html", "/nova", "/nova/", "/nova/index.html"):
             s, body, h = self.req("GET", path)
             self.assertEqual(s, 200, path)
             self.assertIn("text/html", h["Content-Type"])
@@ -136,9 +136,11 @@ class TestFastApiServer(unittest.TestCase):
             s, _, h = self.req("GET", asset)
             self.assertEqual(s, 200, asset)
             self.assertIn("charset=utf-8", h["Content-Type"])
-        s, body, _ = self.req("GET", "/")
-        self.assertEqual(s, 200)
-        self.assertNotIn(b'<div id="root">', body)
+        for path in ("/antiga", "/antiga/"):
+            s, body, _ = self.req("GET", path)
+            self.assertEqual(s, 200, path)
+            self.assertNotIn(b'<div id="root">', body)
+            self.assertIn(b'/app.js', body)
         s, _, _ = self.req("GET", "/nova/../server.py")
         self.assertEqual(s, 404)
 

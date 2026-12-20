@@ -447,3 +447,20 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .selo-claude.ok { color: #3fb950; border-color: #3fb950; }
 .selo-claude.warn { color: #d29922; border-color: #d29922; }
 .selo-claude.erro { color: #f85149; border-color: #f85149; }
+
+/* Menu "+" da caixa de mensagem */
+.opcoes { position: relative; }
+.opcoes-btn { font-size: 1.05em; font-weight: 600; min-width: 30px; }
+.opcoes-menu { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 30; width: min(340px, 86vw); max-height: min(70vh, 560px); overflow-y: auto;
+  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 12px; padding: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, .25); }
+.opcoes-menu section + section { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+.opcoes-menu h4 { margin: 0 0 6px; font-size: .78em; color: var(--text-muted); font-weight: 600; }
+.opcoes-lista { display: flex; flex-direction: column; gap: 2px; }
+.opcoes-lista button { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; text-align: left; padding: 7px 10px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--text); font-size: .9em; cursor: pointer; }
+.opcoes-lista button small { color: var(--text-muted); font-size: .82em; }
+.opcoes-lista button:hover:not(:disabled), .opcoes-lista button:focus-visible { background: var(--bg-surface); }
+.opcoes-lista button[aria-pressed='true'] { background: var(--accent); color: var(--accent-contrast); }
+.opcoes-lista button[aria-pressed='true'] small { color: inherit; opacity: .85; }
+.opcoes-lista button:disabled { opacity: .45; cursor: not-allowed; }
+.opt-chip { white-space: nowrap; }

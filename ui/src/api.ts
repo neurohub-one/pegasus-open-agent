@@ -972,6 +972,9 @@ export async function streamChat(
     pinned_notes?: string[];
     raciocinio?: 'longo';
     modo_conversa?: string;
+    /** Menu "+": quem responde (auto segue Configurações) e pesquisa na web desligada. */
+    provedor?: string;
+    pesquisa?: false;
   },
   h: StreamHandlers = {},
 ): Promise<ChatDone> {

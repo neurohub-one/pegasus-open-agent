@@ -17,6 +17,7 @@ import {
   type VaultFolder,
 } from './api';
 import { Composer, type Draft } from './components/Composer';
+import type { ProvedorOpcao } from './components/OpcoesMenu';
 import type { NoteRef } from './mention';
 import { MessageView } from './components/MessageView';
 import { NoteView, type NoteTarget } from './components/NoteView';
@@ -91,6 +92,10 @@ export function App() {
   // Paridade com a tela antiga: @nota, pensar mais, atalhos e servidor fora do ar
   const [pinned, setPinned] = useState<NoteRef[]>([]);
   const [thinkMore, setThinkMore] = useState(false);
+  // Menu "+" da caixa de mensagem: valem para as próximas mensagens até mudar.
+  const [provedor, setProvedor] = useState('auto');
+  const [pesquisa, setPesquisa] = useState(true);
+  const [provedores, setProvedores] = useState<ProvedorOpcao[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [offline, setOffline] = useState(false);
@@ -177,7 +182,14 @@ export function App() {
   useEffect(() => {
     void refreshChats();
     void refreshProjects();
-    api.getConfig().then((c) => setAutoSendVoice(c.auto_send_voice)).catch(() => undefined);
+    api
+      .getConfig()
+      .then((c) => {
+        setAutoSendVoice(c.auto_send_voice);
+        const ok = new Set(c.ai?.configured || []);
+        setProvedores(['claude', 'gemini', 'groq'].map((id) => ({ id, nome: PROVIDER_NAMES[id], ok: ok.has(id) })));
+      })
+      .catch(() => undefined);
     api
       .ocAgents()
       .then((d) => setOcAgents(d.agents?.length ? d.agents : null))
@@ -335,6 +347,8 @@ export function App() {
           pinned_notes: pinned.map((n) => n.path),
           ...(thinkMore ? { raciocinio: 'longo' as const } : {}),
           ...(modoConversa ? { modo_conversa: modoConversa } : {}),
+          ...(provedor !== 'auto' ? { provedor } : {}),
+          ...(pesquisa ? {} : { pesquisa: false as const }),
         },
         {
           onDelta: (t) => patchDraft((d) => ({ ...d, content: d.content + t })),
@@ -629,6 +643,17 @@ export function App() {
               onUnpin={(path) => setPinned((ps) => ps.filter((x) => x.path !== path))}
               thinkMore={thinkMore}
               onThinkMore={setThinkMore}
+              provedores={provedores}
+              provedor={provedor}
+              onProvedor={setProvedor}
+              pesquisa={pesquisa}
+              onPesquisa={setPesquisa}
+              atalhos={[
+                { id: 'modos', nome: 'Modos e Conselho', abrir: () => setView({ kind: 'modos' }) },
+                { id: 'biblioteca', nome: 'Biblioteca', abrir: () => setView({ kind: 'biblioteca' }) },
+                { id: 'computador', nome: 'Mãos no computador', abrir: () => setView({ kind: 'computador' }) },
+                { id: 'settings', nome: 'Configurações', abrir: () => setView({ kind: 'settings' }) },
+              ]}
               draft={draft}
               onDraftUsed={() => setDraft(null)}
               voiceLive={vlPhase !== 'idle'}

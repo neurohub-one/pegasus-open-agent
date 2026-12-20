@@ -655,6 +655,26 @@ def _add_usage(total: dict, usage: dict) -> None:
             total[k] = round(total.get(k, 0) + v, 6)
 
 
+PROVEDORES_ESCOLHA = ("auto", "claude", "gemini", "groq")
+NOMES_PROVEDOR = {"claude": "Claude", "gemini": "Gemini", "groq": "Groq"}
+
+
+def opcoes_da_mensagem(cfg: dict, payload: dict) -> dict:
+    """Escolhas feitas no menu "+" da caixa de mensagem, só para esta mensagem.
+
+    `provedor`: qual IA responde primeiro (auto segue o .env). Escolher o Groq é escolha da pessoa,
+    então vale a mesma regra de privacidade de CHAT_PROVEDOR=groq. Provedor sem chave é erro (400).
+    """
+    provedor = payload.get("provedor")
+    if provedor in (None, "", "auto"):
+        return cfg
+    if provedor not in PROVEDORES_ESCOLHA:
+        raise ValueError("Provedor desconhecido.")
+    if not providers.get(provedor).is_configured(cfg):
+        raise ValueError(f"{NOMES_PROVEDOR[provedor]} está sem chave. Configure em Configurações.")
+    return dict(cfg, chat_provedor=provedor)
+
+
 def pesquisa_ativa_para(cfg: dict) -> bool:
     """A ferramenta de pesquisa entra nesta conversa? (PESQUISA=auto e o SearXNG respondendo)."""
     try:
@@ -732,6 +752,7 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     if len(message) > 20000:
         raise ValueError("Mensagem longa demais (máx. 20.000 caracteres).")
     mode = payload.get("mode") if payload.get("mode") in MODES else "rapido"
+    cfg = opcoes_da_mensagem(cfg, payload)
     modo = modos.obter(payload.get("modo_conversa") or None)  # Fase 6: ângulo de olhar (ModoErro = 400)
     if modo is not None:
         mode = "rapido"  # avaliar é do modo Avaliar; um modo de conversa não mexe no placar
@@ -752,7 +773,7 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
 
     ctx = contexto.montar(cfg, message, mode, pinned, projeto=projeto,
                           fontes_preferidas=modos.fontes_do_modo(modo.id) if modo else ())
-    pesquisa_ativa = pesquisa_ativa_para(cfg)
+    pesquisa_ativa = payload.get("pesquisa") is not False and pesquisa_ativa_para(cfg)
     tools = TOOLS + [PESQUISA_TOOL] if pesquisa_ativa else TOOLS
     maos_ativas = maos_ativas_para(cfg)
     # Resultado dos pedidos aprovados desde a última mensagem: vai para o modelo junto da mensagem.
