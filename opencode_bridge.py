@@ -16,6 +16,7 @@ import chat_store
 import config
 import groq_client
 import vault
+from providers import opencode as oc_paths
 
 log = logging.getLogger("pegasus.opencode")
 
@@ -316,12 +317,13 @@ def start_run(cfg: dict, payload: dict) -> dict:
         raise ValueError("O SPEC está vazio.")
     if len(spec_md) > MAX_SPEC_CHARS:
         raise ValueError("SPEC grande demais (máx. 200.000 caracteres).")
-    workdir = Path(str(payload.get("workdir") or cfg.get("opencode_workdir") or "").strip()).expanduser()
-    if not str(workdir) or not workdir.is_dir():
+    pedido = str(payload.get("workdir") or "").strip()
+    workdir = Path(pedido).expanduser() if pedido else oc_paths.pasta_trabalho(cfg)
+    if not workdir.is_dir():
         raise ValueError(f"Diretório de trabalho não encontrado: {workdir}")
-    cli = Path(cfg.get("opencode_cli_path") or "")
-    if not cli.is_file():
-        raise ValueError(f"opencode-cli.exe não encontrado em {cli}. Ajuste OPENCODE_CLI_PATH no .env.")
+    cli = oc_paths.achar_cli(cfg)
+    if not cli:
+        raise ValueError("Não achei o OpenCode neste PC. Instale o OpenCode Desktop ou ajuste OPENCODE_CLI_PATH no .env.")
 
     sources = []
     for rel in payload.get("source_notes") or []:
@@ -453,9 +455,9 @@ def _verificar_safely(cfg: dict, run_id: str) -> None:
 def devolver_para_corrigir(cfg: dict, run: dict, mensagem: str, tentativa: int) -> str:
     """Devolve ao OpenCode, na mesma sessão, com os erros exatos da conferência. Devolve o run_id novo."""
     import verificacao
-    cli = Path(cfg.get("opencode_cli_path") or "")
-    if not cli.is_file():
-        raise ValueError("opencode-cli não encontrado. Ajuste OPENCODE_CLI_PATH no .env.")
+    cli = oc_paths.achar_cli(cfg)
+    if not cli:
+        raise ValueError("Não achei o OpenCode neste PC. Ajuste OPENCODE_CLI_PATH no .env.")
     workdir = Path(run.get("workdir") or "")
     if not workdir.is_dir():
         raise ValueError("A pasta do projeto não existe mais.")
@@ -532,8 +534,8 @@ def _stop_if_stalled(run: dict, live) -> None:
 # ======================================================================== leitura read-only do opencode.db
 
 def _connect_ro(cfg: dict):
-    path = Path(cfg.get("opencode_db_path") or "")
-    if not path.is_file():
+    path = oc_paths.achar_db(cfg)
+    if not path:
         return None
     uri = f"file:{path.as_posix()}?mode=ro"
     conn = sqlite3.connect(uri, uri=True, timeout=2.0)
@@ -1126,12 +1128,13 @@ def chat_turn(cfg: dict, payload: dict) -> dict:
     pinned = payload.get("pinned_notes") or []
     if not isinstance(pinned, list):
         raise ValueError("pinned_notes deve ser uma lista.")
-    workdir = Path(str(payload.get("workdir") or cfg.get("opencode_workdir") or "").strip()).expanduser()
-    if not str(workdir) or not workdir.is_dir():
+    pedido = str(payload.get("workdir") or "").strip()
+    workdir = Path(pedido).expanduser() if pedido else oc_paths.pasta_trabalho(cfg)
+    if not workdir.is_dir():
         raise ValueError(f"Diretório de trabalho não encontrado: {workdir}")
-    cli = Path(cfg.get("opencode_cli_path") or "")
-    if not cli.is_file():
-        raise ValueError(f"opencode-cli.exe não encontrado em {cli}. Ajuste OPENCODE_CLI_PATH no .env.")
+    cli = oc_paths.achar_cli(cfg)
+    if not cli:
+        raise ValueError("Não achei o OpenCode neste PC. Instale o OpenCode Desktop ou ajuste OPENCODE_CLI_PATH no .env.")
 
     chat_id = str(payload.get("chat_id") or "").strip()
     if chat_id:

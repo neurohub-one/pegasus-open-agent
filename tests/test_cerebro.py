@@ -1,0 +1,297 @@
+"""O "cérebro": a conversa acha sozinha um modelo que responde (Groq, Gemini, NVIDIA, local, OpenCode).
+
+Os dublês imitam o plano grátis da Groq como ele é em dez/2026 (console.groq.com/docs/rate-limits):
+8 mil tokens por minuto e 10 pedidos por minuto por modelo; pedido sozinho maior que o limite volta 413.
+Nenhum teste chama a internet.
+"""
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+
+if "PEGASUS_DATA_DIR" not in os.environ:
+    _TMP = Path(tempfile.mkdtemp(prefix="pegasus_cerebro_"))
+    os.environ["PEGASUS_DATA_DIR"] = str(_TMP / "data")
+    os.environ["PEGASUS_ENV_PATH"] = str(_TMP / ".env")
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import config  # noqa: E402
+import cota  # noqa: E402
+import providers  # noqa: E402
+from providers import base, gemini, groq  # noqa: E402
+from providers import opencode as oc  # noqa: E402
+from providers.base import ChatResult, ProviderError  # noqa: E402
+from providers.compat import Local  # noqa: E402
+
+GROQ_KEY = "gsk_FAKEKEYCEREBRO1234567890"
+GEMINI_KEY = "AIzaFAKEKEYCEREBRO1234567890abcdef"
+MSGS = [{"role": "user", "content": "oi"}]
+
+
+def cfg_with(**over):
+    cfg = config.load_config()
+    cfg.update({"groq_api_key": "", "anthropic_api_key": "", "gemini_api_key": "", "nvidia_api_key": "",
+                "chat_provedor": "auto", "groq_reserva_conversa": False, "modelos_reserva": "todos",
+                "opencode_cli_path": "", "local_ia_url": "desligado", "limite_mensal_usd": "0", "groq_tpm": "8000",
+                "groq_chat_model": "openai/gpt-oss-120b", "groq_fallback_model": "qwen/qwen3.8-27b"})
+    cfg.update({f"cota_{p}_{c}": "0" for p in cota.PROVEDORES for c in cota.CAMPOS})
+    cfg.update(over)
+    return cfg
+
+
+class Patch:
+    def __init__(self, test):
+        self.saved = []
+        test.addCleanup(self.undo)
+
+    def __call__(self, obj, name, value):
+        self.saved.append((obj, name, getattr(obj, name)))
+        setattr(obj, name, value)
+
+    def undo(self):
+        for obj, name, value in reversed(self.saved):
+            setattr(obj, name, value)
+
+
+class TestCadeia(unittest.TestCase):
+    def setUp(self):
+        cota.limpar_pausas()
+        self.addCleanup(cota.limpar_pausas)
+
+    def test_com_gemini_a_groq_continua_de_reserva(self):
+        # Antes: com a chave do Gemini, a Groq saía da conversa; se o Gemini falhasse, nada respondia.
+        cfg = cfg_with(groq_api_key=GROQ_KEY, gemini_api_key=GEMINI_KEY)
+        self.assertEqual(providers.chat_chain(cfg), ["gemini", "groq"])
+        self.assertEqual(providers.chat_chain({**cfg, "modelos_reserva": "privados"}), ["gemini"])
+
+    def test_qualquer_erro_passa_para_o_proximo(self):
+        p = Patch(self)
+        p(gemini, "chat", lambda cfg, **kw: (_ for _ in ()).throw(
+            ProviderError("Erro do Gemini: API key not valid", status=400, code="gemini_http_400",
+                          upstream_status=400, provider="gemini", retryable=False)))
+        p(groq, "chat", lambda cfg, **kw: ChatResult(text="oi da groq", model="m", provider="groq"))
+        r = providers.chat(cfg_with(groq_api_key=GROQ_KEY, gemini_api_key=GEMINI_KEY), system="s", messages=MSGS)
+        self.assertEqual((r.provider, r.used_fallback, r.text), ("groq", True, "oi da groq"))
+        self.assertEqual([n for n, _ in r.falhas], ["gemini"])
+
+    def test_erro_final_diz_o_que_houve_com_cada_um(self):
+        p = Patch(self)
+
+        def falha(nome):
+            return lambda cfg, **kw: (_ for _ in ()).throw(ProviderError(f"{nome} caiu.", code=f"{nome}_x",
+                                                                         provider=nome, retryable=False))
+        p(gemini, "chat", falha("gemini"))
+        p(groq, "chat", falha("groq"))
+        with self.assertRaises(ProviderError) as cm:
+            providers.chat(cfg_with(groq_api_key=GROQ_KEY, gemini_api_key=GEMINI_KEY), system="s", messages=MSGS)
+        self.assertIn("Gemini: gemini caiu", cm.exception.message)
+        self.assertIn("Groq: groq caiu", cm.exception.message)
+
+    def test_429_usa_o_tempo_que_o_provedor_pediu(self):
+        p = Patch(self)
+        err = ProviderError("limite", code="groq_http_429", upstream_status=429, provider="groq")
+        err.retry_after = 3.0
+        p(groq, "chat", lambda cfg, **kw: (_ for _ in ()).throw(err))
+        p(gemini, "chat", lambda cfg, **kw: ChatResult(text="ok", model="m", provider="gemini"))
+        providers.chat(cfg_with(groq_api_key=GROQ_KEY, gemini_api_key=GEMINI_KEY, chat_provedor="groq"),
+                       system="s", messages=MSGS)
+        self.assertLessEqual(cota.estado(cfg_with(), "groq")["pausa_segundos"], 3)
+
+    def test_todos_parados_por_pouco_tempo_espera_em_vez_de_dar_erro(self):
+        p = Patch(self)
+        cota.pausar("groq", segundos=2)
+        dormiu = []
+        p(providers, "_dormir", lambda s: (dormiu.append(s), cota.limpar_pausas()))
+        p(groq, "chat", lambda cfg, **kw: ChatResult(text="ok", model="m", provider="groq"))
+        r = providers.chat(cfg_with(groq_api_key=GROQ_KEY), system="s", messages=MSGS)
+        self.assertEqual(r.provider, "groq")
+        self.assertTrue(dormiu)
+
+
+class FakeGroqHTTP:
+    """Imita a API da Groq grátis: 413 se o pedido (entrada + saída pedida) passa de 8 mil tokens."""
+
+    def __init__(self, tpm=8000, falha_modelo=None, limite_429=None):
+        self.tpm, self.falha_modelo, self.limite_429 = tpm, falha_modelo, limite_429
+        self.pedidos = []
+
+    def __call__(self, url, key, data=None, content_type=None, timeout=0, method=None):
+        body = json.loads(data)
+        self.pedidos.append(body)
+        tokens = len(json.dumps(body["messages"] + body.get("tools", []), ensure_ascii=False)) // 4
+        if self.falha_modelo and body["model"] == self.falha_modelo:
+            raise groq.GroqError("Erro da Groq: The model has been decommissioned", status=400,
+                                 code="groq_http_400", upstream_status=404)
+        if self.limite_429 is not None and len(self.pedidos) <= self.limite_429:
+            e = groq.GroqError("Limite", code="groq_http_429", upstream_status=429)
+            e.retry_after = 1.0
+            raise e
+        if tokens + body["max_completion_tokens"] > self.tpm:
+            raise groq.GroqError("grande", status=400, code="groq_grande", upstream_status=413)
+        return 200, {"choices": [{"message": {"content": "resposta"}, "finish_reason": "stop"}],
+                     "usage": {"prompt_tokens": tokens, "completion_tokens": 5}}
+
+
+class TestGroqNoLimite(unittest.TestCase):
+    def test_contexto_grande_e_cortado_para_caber_em_8_mil_tokens(self):
+        p = Patch(self)
+        fake = FakeGroqHTTP()
+        p(groq, "_request", fake)
+        contexto = "<vault>" + ("nota longa sobre o projeto. " * 2500) + "</vault>"  # ~16 mil tokens
+        system = "Regras fixas." + base.SYSTEM_SPLIT + contexto
+        hist = [{"role": "user" if i % 2 == 0 else "assistant", "content": "x" * 3000} for i in range(10)]
+        r = groq.chat(cfg_with(groq_api_key=GROQ_KEY), system=system, messages=hist + MSGS)
+        self.assertEqual(r.text, "resposta")
+        enviado = fake.pedidos[-1]
+        self.assertEqual(enviado["messages"][-1]["content"], "oi")  # a pergunta nunca é cortada
+        self.assertIn("Regras fixas.", enviado["messages"][0]["content"])
+
+    def test_413_tenta_de_novo_com_metade(self):
+        p = Patch(self)
+        fake = FakeGroqHTTP(tpm=4000)  # a conta é menor do que o Pegasus acha (GROQ_TPM=8000)
+        p(groq, "_request", fake)
+        system = "R." + base.SYSTEM_SPLIT + ("contexto " * 4000)
+        r = groq.chat(cfg_with(groq_api_key=GROQ_KEY), system=system, messages=MSGS)
+        self.assertEqual(r.text, "resposta")
+        self.assertGreaterEqual(len(fake.pedidos), 2)
+
+    def test_modelo_aposentado_no_env_cai_nos_padroes(self):
+        p = Patch(self)
+        fake = FakeGroqHTTP(falha_modelo="llama3-70b-8192")
+        p(groq, "_request", fake)
+        r = groq.chat(cfg_with(groq_api_key=GROQ_KEY, groq_chat_model="llama3-70b-8192", groq_fallback_model=""),
+                      system="s", messages=MSGS)
+        self.assertEqual(r.model, "openai/gpt-oss-120b")
+
+    def test_429_curto_espera_e_repete(self):
+        p = Patch(self)
+        fake = FakeGroqHTTP(limite_429=1)
+        p(groq, "_request", fake)
+        dormiu = []
+        r = groq.chat(cfg_with(groq_api_key=GROQ_KEY), system="s", messages=MSGS, dormir=dormiu.append)
+        self.assertEqual((r.text, r.model), ("resposta", "openai/gpt-oss-120b"))
+        self.assertEqual(dormiu, [1.5])
+
+    def test_http_413_vira_groq_grande_e_429_traz_retry_after(self):
+        class H(dict):
+            pass
+        e413 = urllib.error.HTTPError("u", 413, "x", H(), None)
+        e413.read = lambda: b'{"error": {"message": "Request too large for model on tokens per minute (TPM)"}}'
+        self.assertEqual(groq._http_error(e413).code, "groq_grande")
+        e429 = urllib.error.HTTPError("u", 429, "x", H({"retry-after": "7"}), None)
+        e429.read = lambda: b"{}"
+        self.assertEqual(groq._http_error(e429).retry_after, 7.0)
+
+
+class _ServidorLocal(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _json(self, obj):
+        raw = json.dumps(obj).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        self._json({"data": [{"id": "nomic-embed-text"}, {"id": "llama3.2:3b"}]})
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self._json({"choices": [{"message": {"content": f"<think>hmm</think>oi do {body['model']}"},
+                                 "finish_reason": "stop"}], "usage": {"prompt_tokens": 3, "completion_tokens": 2}})
+
+
+class TestLocalNvidiaOpenCode(unittest.TestCase):
+    def test_modelo_local_achado_e_respondendo(self):
+        httpd = HTTPServer(("127.0.0.1", 0), _ServidorLocal)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(httpd.shutdown)
+        url = f"http://127.0.0.1:{httpd.server_address[1]}/v1"
+        local = Local()
+        cfg = cfg_with(local_ia_url=url)
+        self.assertTrue(local.is_configured(cfg))
+        self.assertEqual(local.modelo(cfg), "llama3.2:3b")  # pula o modelo de embeddings
+        r = local.chat(cfg, system="s", messages=MSGS)
+        self.assertEqual((r.text, r.provider), ("oi do llama3.2:3b", "local"))
+        self.assertFalse(Local().is_configured(cfg_with(local_ia_url="desligado")))
+
+    def test_local_pode_receber_notas_e_entra_mesmo_com_reserva_privada(self):
+        p = Patch(self)
+        p(providers.PROVIDERS["local"], "is_configured", lambda cfg: True)
+        cfg = cfg_with(groq_api_key=GROQ_KEY, modelos_reserva="privados")
+        self.assertEqual(providers.chat_chain(cfg), ["local"])
+        self.assertTrue(providers.pode_receber(cfg, "local", "perfil"))
+
+    def test_nvidia_usa_a_chave_e_o_formato_openai(self):
+        nv = providers.PROVIDERS["nvidia"]
+        self.assertFalse(nv.is_configured(cfg_with()))
+        cfg = cfg_with(nvidia_api_key="nvapi-FAKE1234567890")
+        self.assertTrue(nv.is_configured(cfg))
+        self.assertEqual(nv.base_url(cfg), "https://integrate.api.nvidia.com/v1")
+        self.assertEqual(providers.chat_chain({**cfg, "groq_api_key": GROQ_KEY}), ["groq", "nvidia"])
+
+    def test_opencode_como_ultimo_recurso(self):
+        tmp = Path(tempfile.mkdtemp())
+        cli = tmp / "opencode-cli.exe"
+        cli.write_text("x")
+        cfg = cfg_with(opencode_cli_path=str(cli), opencode_workdir=str(tmp / "nao-existe"))
+        self.assertEqual(oc.achar_cli(cfg), cli)
+        self.assertTrue(oc.pasta_trabalho(cfg).is_dir())  # pasta do Pegasus quando a do .env não existe
+        vistos = []
+
+        def rodar(cmd, **kw):
+            vistos.append(cmd)
+            return SimpleNamespace(returncode=0, stdout="\x1b[1mOlá!\x1b[0m Tudo certo.\n", stderr="")
+        r = oc.chat(cfg, system="Regras", messages=MSGS, rodar=rodar)
+        self.assertEqual((r.text, r.provider), ("Olá! Tudo certo.", "opencode"))
+        self.assertEqual(vistos[0][1:4], ["run", "--agent", "plan"])  # agente que não mexe em arquivos
+        self.assertIn("Usuário: oi", vistos[0][-1])
+        self.assertEqual(providers.chat_chain({**cfg, "groq_api_key": GROQ_KEY}), ["groq", "opencode"])
+
+    def test_opencode_acha_a_versao_nova_do_desktop(self):
+        tmp = Path(tempfile.mkdtemp())
+        for v in ("2.5.1-x64", "2.9.0-x64"):
+            (tmp / "ai.opencode.desktop" / "cli" / v).mkdir(parents=True)
+            (tmp / "ai.opencode.desktop" / "cli" / v / "opencode-cli.exe").write_text("x")
+        os.utime(tmp / "ai.opencode.desktop" / "cli" / "2.5.1-x64" / "opencode-cli.exe", (1, 1))
+        saved = os.environ.get("APPDATA")
+        os.environ["APPDATA"] = str(tmp)
+        self.addCleanup(lambda: os.environ.__setitem__("APPDATA", saved) if saved else os.environ.pop("APPDATA"))
+        antigo = str(tmp / "ai.opencode.desktop" / "cli" / "1.0.0-x64" / "opencode-cli.exe")
+        self.assertEqual(oc.achar_cli(cfg_with(opencode_cli_path=antigo)).parent.name, "2.9.0-x64")
+
+
+class TestPesquisaComGroq(unittest.TestCase):
+    def test_groq_na_frente_pagina_curta_um_por_vez_e_poucos_filtros(self):
+        from research import hyper
+        hr = hyper.HyperResearch(cfg_with(groq_api_key=GROQ_KEY), chain=["groq", "gemini"], role="rapido",
+                                 buscador=SimpleNamespace(), ler_varias=lambda u: {})
+        self.assertEqual((hr.texto_por_pagina, hr.trabalhadores, hr.max_filtros), (3000, 1, 6))
+        tarefas = [(a, f"{a.pergunta}{i}", "t") for a in (SimpleNamespace(pergunta="a"), SimpleNamespace(pergunta="b"))
+                   for i in range(5)]
+        escolhidas = hyper._espalhar(tarefas, 6)
+        self.assertEqual([t[1] for t in escolhidas], ["a0", "b0", "a1", "b1", "a2", "b2"])
+        hr2 = hyper.HyperResearch(cfg_with(gemini_api_key=GEMINI_KEY), chain=["gemini"], role="rapido",
+                                  buscador=SimpleNamespace(), ler_varias=lambda u: {})
+        self.assertEqual((hr2.texto_por_pagina, hr2.trabalhadores, hr2.max_filtros), (hyper.TEXTO_POR_PAGINA,
+                                                                                      hyper.TRABALHADORES, 0))
+
+    def test_reserva_da_pesquisa_inclui_os_outros_modelos(self):
+        from research import papeis
+        cfg = cfg_with(groq_api_key=GROQ_KEY, gemini_api_key=GEMINI_KEY)
+        chain, _, _ = papeis.cadeia(cfg, papeis.AUXILIAR, "groq")
+        self.assertEqual(chain, ["groq", "gemini"])
+
+
+if __name__ == "__main__":
+    unittest.main()

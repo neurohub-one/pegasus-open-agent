@@ -207,6 +207,19 @@ def _add_usage(total: dict, usage: dict) -> None:
             total[k] = round(total.get(k, 0) + v, 6)
 
 
+def _espalhar(tarefas: list, n: int) -> list:
+    """Até n tarefas, uma página de cada subpergunta por vez (todas as subperguntas ganham alguma fonte)."""
+    por_sub: dict = {}
+    for t in tarefas:
+        por_sub.setdefault(id(t[0]), []).append(t)
+    filas, out = list(por_sub.values()), []
+    while len(out) < n and any(filas):
+        for f in filas:
+            if f and len(out) < n:
+                out.append(f.pop(0))
+    return out
+
+
 # ------------------------------------------------------------------ a skill
 
 class HyperResearch:
@@ -215,6 +228,12 @@ class HyperResearch:
         self.cfg = cfg
         self.chain = chain
         self.role = role
+        # Groq grátis: 8 mil tokens e 10 pedidos por minuto por modelo. Com ela na frente, cada página vai mais
+        # curta e o filtro roda uma página por vez, senão a pesquisa estoura o limite e derruba a conversa.
+        apertado = bool(chain) and chain[0] == "groq"
+        self.texto_por_pagina = 3000 if apertado else TEXTO_POR_PAGINA
+        self.trabalhadores = 1 if apertado else TRABALHADORES
+        self.max_filtros = 6 if apertado else 0  # 0 = sem teto
         if buscador is None:
             try:
                 buscador = busca_mod.escolher(cfg)
@@ -320,11 +339,11 @@ class HyperResearch:
 
     def _filtrar(self, sub: Sub, url: str, pagina: dict, titulo: str, p: dict) -> None:
         texto = pagina.get("texto") or ""
-        corpo = f"SUBPERGUNTA: {sub.pergunta}\n\nPÁGINA ({dominio(url)}):\n{texto[:TEXTO_POR_PAGINA]}"
+        corpo = f"SUBPERGUNTA: {sub.pergunta}\n\nPÁGINA ({dominio(url)}):\n{texto[:self.texto_por_pagina]}"
         data = self._chamar(FILTRO.format(max=MAX_TRECHOS), corpo)
         if not data or not data.get("relevante"):
             return
-        alvo = _norm(texto[:TEXTO_POR_PAGINA])
+        alvo = _norm(texto[:self.texto_por_pagina])
         ok = []
         recusados = 0
         for t in _str_list(data.get("trechos"), MAX_TRECHOS, MAX_TRECHO):
@@ -378,9 +397,11 @@ class HyperResearch:
         self._lidas.update(urls)
         self.rel.paginas_lidas += len(paginas)
         tarefas = [(s, u, t) for s, u, t in pares if u in paginas]
+        if self.max_filtros:
+            tarefas = _espalhar(tarefas, self.max_filtros)
         if tarefas and not self._estourou():
             self.on_progress(f"Pesquisa: filtrando {len(tarefas)} trecho(s) de página")
-            with concurrent.futures.ThreadPoolExecutor(max_workers=TRABALHADORES) as pool:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=self.trabalhadores) as pool:
                 list(pool.map(lambda x: self._filtrar(x[0], x[1], paginas[x[1]], x[2], p), tarefas))
         self.on_progress("Pesquisa: resumindo com as fontes")
         for sub in subs:

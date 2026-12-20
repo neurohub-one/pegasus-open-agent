@@ -39,7 +39,7 @@ def cfg_with(**over):
     cfg = config.load_config()
     cfg.update({"groq_api_key": "", "anthropic_api_key": "", "gemini_api_key": "", "chat_provedor": "auto",
                 "groq_reserva_conversa": False, "obsidian_vault_path": str(VAULT), "busca_semantica": False,
-                "conferente": "desligado"})
+                "conferente": "desligado", "modelos_reserva": "privados", "opencode_cli_path": "", "local_ia_url": "desligado", "nvidia_api_key": ""})
     # A suíte inteira roda no mesmo processo e no mesmo banco: sem isso, a cota de 30 chamadas por minuto da
     # Groq estoura no meio dos testes (a cota tem testes próprios em test_cota.py).
     cfg.update({f"cota_{p}_{c}": "0" for p in ("groq", "gemini", "claude") for c in ("por_minuto", "por_dia", "tokens_dia")})
@@ -156,7 +156,8 @@ class TestConfigChaves(unittest.TestCase):
         config.ENV_PATH.write_text(f"ANTHROPIC_API_KEY={CLAUDE_KEY}\nGOOGLE_API_KEY={GEMINI_KEY}\n", encoding="utf-8")
         cfg = config.load_config()
         self.assertEqual(cfg["gemini_api_key"], GEMINI_KEY)  # GOOGLE_API_KEY aceito como alternativa
-        self.assertFalse(cfg["groq_reserva_conversa"])  # decisão em aberto: desligado por padrão
+        self.assertFalse(cfg["groq_reserva_conversa"])  # opção antiga: desligada por padrão
+        self.assertEqual(cfg["modelos_reserva"], "todos")  # o cérebro tenta qualquer modelo ligado
         pub = json.dumps(config.public_config(cfg), ensure_ascii=False)
         self.assertNotIn(CLAUDE_KEY, pub)
         self.assertNotIn(GEMINI_KEY, pub)
@@ -481,7 +482,8 @@ class TestStreaming(unittest.TestCase):
         p = Patch(self)
         saved_cfg = config.load_config
         p(config, "load_config", lambda: {**saved_cfg(), "groq_api_key": "", "anthropic_api_key": "",
-                                          "gemini_api_key": "", "obsidian_vault_path": str(VAULT), "busca_semantica": False})
+                                          "gemini_api_key": "", "obsidian_vault_path": str(VAULT), "busca_semantica": False,
+                                          "opencode_cli_path": "", "local_ia_url": "desligado", "nvidia_api_key": ""})
         httpd = server.create_server(port=0)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(httpd.server_close)

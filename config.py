@@ -21,15 +21,17 @@ IS_WINDOWS = os.name == "nt"
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if IS_WINDOWS else 0
 
 AVAILABLE_MODELS = ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "llama-3.3-70b-versatile"]
-CHAT_PROVIDERS = ["auto", "claude", "gemini", "groq"]
+CHAT_PROVIDERS = ["auto", "claude", "gemini", "groq", "nvidia", "local", "opencode"]
+MODELOS_RESERVA = ["todos", "privados"]
 CONFERENTE_MODOS = ["auto", "sempre", "desligado"]
 PESQUISA_MODOS = ["auto", "desligado"]
 LEITORES = ["auto", "crawl4ai", "simples"]
 PESQUISA_RESERVAS = ["ddgs", "desligado"]
 MAOS_MODOS = ["auto", "desligado"]
 # Chaves de API: nunca aparecem em resposta, log, nota ou commit (só mascaradas).
-SECRET_KEYS = ("groq_api_key", "anthropic_api_key", "gemini_api_key", "notion_api_token")
-KEY_PREFIX = {"groq_api_key": "gsk_", "anthropic_api_key": "sk-ant-", "gemini_api_key": "AIza", "notion_api_token": "ntn_"}
+SECRET_KEYS = ("groq_api_key", "anthropic_api_key", "gemini_api_key", "notion_api_token", "nvidia_api_key")
+KEY_PREFIX = {"groq_api_key": "gsk_", "anthropic_api_key": "sk-ant-", "gemini_api_key": "AIza", "notion_api_token": "ntn_",
+              "nvidia_api_key": "nvapi-"}
 AGENT_IDS = ["gerente", "estrategista", "copy", "pesquisador", "dev", "revisor", "video"]
 
 _HOME = Path.home()
@@ -50,6 +52,18 @@ DEFAULTS = {
     "gemini_modelo": "gemini-3.8-flash",
     # Decisão em aberto (docs/PRIVACIDADE.md): o Groq recebe a conversa se o modelo forte cair?
     "groq_reserva_conversa": "false",
+    # Cérebro (providers/__init__.py): "todos" = se um modelo falhar, a conversa segue em qualquer outro que
+    # estiver ligado (Groq, NVIDIA, OpenCode inclusive); "privados" = só Claude, Gemini ou modelo local.
+    "modelos_reserva": "todos",
+    "groq_tpm": "8000",  # limite de tokens por minuto da conta Groq (grátis: 8 mil); o Pegasus corta o contexto para caber
+    # NVIDIA (build.nvidia.com): chave nvapi-..., modelo no formato da NVIDIA.
+    "nvidia_api_key": "",
+    "nvidia_modelo": "meta/llama-3.3-70b-instruct",
+    # Modelo local (Ollama, LM Studio, NIM local): vazio = o Pegasus procura sozinho; "desligado" = não procura.
+    "local_ia_url": "",
+    "local_ia_modelo": "",
+    # OpenCode como último recurso da conversa (só texto): vazio = o modelo padrão do OpenCode.
+    "opencode_modelo": "",
     # Busca por significado nas notas (índice local; o modelo é baixado uma vez para a pasta de dados).
     "busca_semantica": "true",
     # Custo: limite mensal em dólar (0 = sem limite) e preço do Gemini se usar a camada paga.
@@ -328,6 +342,8 @@ def load_config() -> dict:
         except ValueError:
             cfg[k] = padrao
     cfg["groq_reserva_conversa"] = _as_bool(raw["groq_reserva_conversa"])
+    if cfg["modelos_reserva"] not in MODELOS_RESERVA:
+        cfg["modelos_reserva"] = "todos"
     cfg["busca_semantica"] = _as_bool(raw["busca_semantica"])
     cfg["perfil_ativo"] = _as_bool(raw["perfil_ativo"])
     if cfg["voz_motor"] not in VOZ_MOTORES:
@@ -377,13 +393,31 @@ def save_config(updates: dict) -> dict:
                 if not value or "•" in value or value == mask_key(merged.get(key, ""), key):
                     continue
                 if not re.fullmatch(r"[A-Za-z0-9_\-]{10,300}", value):
-                    nome = {"groq_api_key": "Groq", "anthropic_api_key": "do Claude",
-                            "gemini_api_key": "do Gemini"}[key]
+                    nome = {"groq_api_key": "Groq", "anthropic_api_key": "do Claude", "nvidia_api_key": "da NVIDIA",
+                            "gemini_api_key": "do Gemini", "notion_api_token": "do Notion"}[key]
                     raise ValueError(f"Chave {nome} em formato inválido.")
             elif key == "chat_provedor":
                 value = str(value).strip()
                 if value not in CHAT_PROVIDERS:
                     raise ValueError("Provedor de IA inválido.")
+            elif key == "modelos_reserva":
+                value = str(value).strip()
+                if value not in MODELOS_RESERVA:
+                    raise ValueError("Opção de reserva inválida.")
+            elif key in ("nvidia_modelo", "local_ia_modelo", "opencode_modelo"):
+                value = str(value or "").strip()
+                if value and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/\-]{0,149}", value):
+                    raise ValueError("Nome de modelo inválido.")
+                merged[key] = value  # vazio = padrão
+                changed = True
+                continue
+            elif key == "local_ia_url":
+                value = str(value or "").strip().rstrip("/")
+                if value and value != "desligado" and not re.fullmatch(r"https?://(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(/[^\s]*)?", value):
+                    raise ValueError("O modelo local precisa de um endereço deste PC (ex.: http://127.0.0.1:11434/v1).")
+                merged[key] = value
+                changed = True
+                continue
             elif key == "pesquisa_reserva":
                 value = str(value).strip()
                 if value not in PESQUISA_RESERVAS:
@@ -408,7 +442,7 @@ def save_config(updates: dict) -> dict:
                 if num < 0 or num > 10000:
                     raise ValueError("Limite mensal deve ficar entre 0 e 10.000 dólares.")
                 value = f"{num:g}"
-            elif key.startswith("cota_"):
+            elif key.startswith("cota_") or key == "groq_tpm":
                 try:
                     num = int(str(value).strip() or "0")
                 except ValueError:
@@ -611,6 +645,13 @@ def public_config(cfg=None) -> dict:
                            "rapido": cfg["claude_modelo_rapido"]},
         "gemini_modelo": cfg["gemini_modelo"],
         "groq_reserva_conversa": cfg["groq_reserva_conversa"],
+        "modelos_reserva": cfg["modelos_reserva"],
+        "nvidia_key_configured": bool(cfg["nvidia_api_key"]),
+        "nvidia_key_masked": mask_key(cfg["nvidia_api_key"], "nvidia_api_key"),
+        "nvidia_modelo": cfg["nvidia_modelo"],
+        "local_ia_url": cfg["local_ia_url"],
+        "local_ia_modelo": cfg["local_ia_modelo"],
+        "opencode_modelo": cfg["opencode_modelo"],
         "ai": _ai_status(cfg),
         "limite_mensal_usd": cfg["limite_mensal_usd"],
         "cotas": {p: {c: cfg[f"cota_{p}_{c}"] for c in ("por_minuto", "por_dia", "tokens_dia")}

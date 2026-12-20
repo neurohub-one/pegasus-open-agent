@@ -142,8 +142,37 @@ def _usage(meta) -> dict:
             "output_tokens": int(meta.candidates_token_count or 0) + int(meta.thoughts_token_count or 0)}
 
 
+# Se o modelo escolhido não existe mais para a chave (404) ou bateu o limite do dia (429), tenta estes, que
+# têm cota separada no plano grátis. Lista oficial: ai.google.dev/gemini-api/docs/models (dez/2026).
+MODELOS_RESERVA = ("gemini-3.8-flash", "gemini-3.5-flash-lite")
+
+
 def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: float = 0.3,
          reasoning: str = "curto", on_text=None, model: str | None = None) -> ChatResult:
+    principal = model or cfg.get("gemini_modelo") or MODELOS_RESERVA[0]
+    modelos = list(dict.fromkeys([principal, *MODELOS_RESERVA]))
+    emitido = []
+
+    def marca(piece):
+        emitido.append(piece)
+        on_text(piece)
+
+    for i, m in enumerate(modelos):
+        try:
+            r = _chat_modelo(cfg, system=system, messages=messages, tools=tools, temperature=temperature,
+                             reasoning=reasoning, on_text=marca if on_text else None, model=m)
+            r.used_fallback = i > 0
+            return r
+        except ProviderError as err:
+            troca = err.upstream_status in (404, 429) or "not found" in err.message.lower()
+            if emitido or not troca or i == len(modelos) - 1 or err.code == "gemini_key_missing":
+                raise
+            log.warning("Gemini %s falhou (%s); tentando %s.", m, err.code, modelos[i + 1])
+    raise ProviderError("O Gemini não respondeu.", provider=NAME)  # pragma: no cover
+
+
+def _chat_modelo(cfg: dict, *, system: str, messages: list, tools=None, temperature: float = 0.3,
+                 reasoning: str = "curto", on_text=None, model: str | None = None) -> ChatResult:
     key = _require_key(cfg)
     model = model or cfg.get("gemini_modelo") or "gemini-3.8-flash"
     _, types, _ = _sdk()

@@ -38,6 +38,7 @@ def cfg_with(**over):
     cfg = config.load_config()
     cfg.update({"groq_api_key": "", "anthropic_api_key": CLAUDE_KEY, "gemini_api_key": GEMINI_KEY,
                 "chat_provedor": "gemini", "groq_reserva_conversa": False, "limite_mensal_usd": "0",
+                "modelos_reserva": "privados", "opencode_cli_path": "", "local_ia_url": "desligado", "nvidia_api_key": "",
                 "cota_gemini_por_minuto": "0", "cota_gemini_por_dia": "0", "cota_gemini_tokens_dia": "0",
                 "cota_claude_por_minuto": "0", "cota_claude_por_dia": "0", "cota_claude_tokens_dia": "0"})
     cfg.update(over)
@@ -115,7 +116,7 @@ class TestCota(unittest.TestCase):
         with self.assertRaises(ProviderError) as cm:
             providers.chat(cfg, system="s", messages=MSGS)
         self.assertEqual(cm.exception.code, "cota_esgotada")
-        self.assertIn("gemini", cm.exception.message)
+        self.assertIn("Gemini", cm.exception.message)
 
     def test_zero_e_sem_limite(self):
         cfg = cfg_with()
@@ -134,7 +135,7 @@ class TestCota(unittest.TestCase):
             config.save_config({"cota_gemini_por_dia": "-1"})
         with self.assertRaises(ValueError):
             config.save_config({"cota_groq_por_minuto": "muito"})
-        self.assertEqual(cota.limites({"cota_groq_por_dia": "xx"}, "groq")["por_dia"], 1000)
+        self.assertEqual(cota.limites({"cota_groq_por_dia": "xx"}, "groq")["por_dia"], 0)  # a Groq avisa o do dia
 
 
 if __name__ == "__main__":

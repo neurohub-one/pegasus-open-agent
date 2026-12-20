@@ -126,8 +126,9 @@ def setup_logging() -> None:
 # ------------------------------------------------------------------ diagnósticos
 
 def opencode_db_ok(cfg: dict) -> bool:
-    path = Path(cfg["opencode_db_path"])
-    if not path.is_file():
+    from providers import opencode as oc_paths
+    path = oc_paths.achar_db(cfg)
+    if not path:
         return False
     try:
         conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True, timeout=1.0)
@@ -149,7 +150,7 @@ def health(cfg: dict) -> dict:
         "ai": providers.status(cfg),
         "indice": indice.status(cfg),
         "vault_ok": vault.ensure_vault(cfg["obsidian_vault_path"]),
-        "opencode_cli_ok": Path(cfg["opencode_cli_path"]).is_file(),
+        "opencode_cli_ok": providers.PROVIDERS["opencode"].achar_cli(cfg) is not None,
         "opencode_db_ok": opencode_db_ok(cfg),
     }
 

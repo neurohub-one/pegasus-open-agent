@@ -22,13 +22,18 @@ import time
 import chat_store
 import custos
 
-PROVEDORES = ("claude", "gemini", "groq")
+PROVEDORES = ("claude", "gemini", "groq", "nvidia", "local", "opencode")
 CAMPOS = ("por_minuto", "por_dia", "tokens_dia")
 # Padrões conservadores para a camada gratuita; ajuste no .env conforme a cota da sua conta.
 PADROES = {
     "claude": {"por_minuto": 0, "por_dia": 0, "tokens_dia": 0},
     "gemini": {"por_minuto": 10, "por_dia": 250, "tokens_dia": 0},
-    "groq": {"por_minuto": 30, "por_dia": 1000, "tokens_dia": 0},
+    # Groq grátis (dez/2026): 10 pedidos por minuto e 100 por dia em CADA modelo; o Pegasus usa dois modelos.
+    # O limite do dia fica com a própria Groq, que avisa com 429 e diz quanto esperar.
+    "groq": {"por_minuto": 18, "por_dia": 0, "tokens_dia": 0},
+    "nvidia": {"por_minuto": 30, "por_dia": 0, "tokens_dia": 0},
+    "local": {"por_minuto": 0, "por_dia": 0, "tokens_dia": 0},
+    "opencode": {"por_minuto": 6, "por_dia": 0, "tokens_dia": 0},
 }
 PAUSA_INICIAL = 60
 PAUSA_MAXIMA = 3600
@@ -130,13 +135,19 @@ def espera(cfg: dict, chain: list[str], agora: float | None = None) -> float | N
     return menor
 
 
-def pausar(provedor: str, agora: float | None = None) -> float:
-    """Registra um 429 do provedor. Devolve quantos segundos ele fica de fora."""
+def pausar(provedor: str, agora: float | None = None, segundos: float | None = None) -> float:
+    """Registra um 429 do provedor. Devolve quantos segundos ele fica de fora.
+
+    Quando o provedor diz quanto esperar (`retry-after`), vale o que ele disse: um limite por minuto costuma
+    voltar em segundos, e tirar o provedor do app por 1 minuto ou mais derrubava a conversa à toa."""
     agora = time.time() if agora is None else agora
     with _lock:
         p = _pausas.get(provedor) or {"ate": 0.0, "seguidas": 0}
         p["seguidas"] += 1
-        dur = min(PAUSA_INICIAL * 2 ** (p["seguidas"] - 1), PAUSA_MAXIMA)
+        if segundos is not None and segundos >= 0:
+            dur = min(max(float(segundos), 1.0), PAUSA_MAXIMA * 24)
+        else:
+            dur = min(PAUSA_INICIAL * 2 ** (p["seguidas"] - 1), PAUSA_MAXIMA)
         p["ate"] = agora + dur
         _pausas[provedor] = p
     return dur

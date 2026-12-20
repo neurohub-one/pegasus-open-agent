@@ -64,7 +64,9 @@ class TestConferente(unittest.TestCase):
     def test_so_groq_confere_com_o_outro_modelo(self):
         cfg = cfg_with(groq_api_key=GROQ_KEY, conferente="auto", groq_chat_model="openai/gpt-oss-120b",
                        groq_fallback_model="qwen/qwen3.8-27b")
-        self.assertTrue(conferente.deve_conferir(cfg, "curto", "rapido", self.ctx, provider="groq"))
+        # só com a Groq, a conferência cruzada gasta pedido do limite diário: fica para o raciocínio longo
+        self.assertFalse(conferente.deve_conferir(cfg, "curto", "rapido", self.ctx, provider="groq"))
+        self.assertTrue(conferente.deve_conferir(cfg, "longo", "rapido", self.ctx, provider="groq"))
         self.assertEqual(conferente.cadeia(cfg, "groq"), ["groq"])
         self.assertEqual(conferente.outro_groq(cfg, "openai/gpt-oss-120b"), "qwen/qwen3.8-27b")
         self.assertEqual(conferente.outro_groq(cfg, "qwen/qwen3.8-27b"), "openai/gpt-oss-120b")

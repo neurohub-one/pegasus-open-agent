@@ -456,7 +456,7 @@ class TestBackend(Base):
     def test_23_opencode_chat_validation(self):
         s, d, _ = self.req("POST", "/api/opencode/chat", {"message": "oi"})
         self.assertEqual(s, 400)  # CLI inexistente neste ambiente
-        self.assertIn("opencode-cli.exe", d["error"])
+        self.assertIn("OpenCode", d["error"])
         s, d, _ = self.req("GET", "/api/opencode/chat/chat_x/live")
         self.assertEqual(s, 404)
 
