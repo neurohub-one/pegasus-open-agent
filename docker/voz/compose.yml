@@ -1,0 +1,51 @@
+# Própria voz do Pegasus no Docker (docs/VOZ.md, seção "Minha voz no Docker").
+#
+# Primeira vez (baixa o modelo e pergunta da licença; quem responde é você):
+#   docker compose -f docker/voz/compose.yml run --rm --service-ports voz
+# Depois, para deixar ligado em segundo plano:
+#   docker compose -f docker/voz/compose.yml up -d voz
+# Com placa NVIDIA, troque "voz" por "voz-nvidia" nos dois comandos.
+#
+# As gravações são lidas da pasta da voz do Pegasus (só leitura). Se a sua pasta de dados não é a padrão,
+# defina PEGASUS_VOZ_PASTA antes dos comandos.
+
+name: pegasus-voz
+
+x-voz: &voz
+  build:
+    context: ../..
+    dockerfile: docker/voz/Dockerfile
+  ports:
+    - "127.0.0.1:8020:8020"   # só este PC; nada da rede chega na voz
+  volumes:
+    - "${PEGASUS_VOZ_PASTA:-${LOCALAPPDATA}/Pegasus/voz/minha}:/amostras:ro"
+    - voz-modelo:/root/.local/share/tts
+  restart: unless-stopped
+
+services:
+  voz:
+    <<: *voz
+    image: pegasus-voz:cpu
+    command: ["--dispositivo", "cpu"]
+
+  voz-nvidia:
+    <<: *voz
+    image: pegasus-voz:nvidia
+    profiles: ["nvidia"]
+    build:
+      context: ../..
+      dockerfile: docker/voz/Dockerfile
+      args:
+        PIP_EXTRA: ""
+        EXTRA: cuda
+    command: ["--dispositivo", "cuda"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+volumes:
+  voz-modelo:

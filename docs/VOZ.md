@@ -7,7 +7,7 @@ gratuita e rodando no computador, e depois pela voz do próprio dono do projeto.
 |---|---|
 | Kokoro (82M, CPU), voz PT-BR natural | **feita** (`voz.py`, Configurações > Voz) |
 | Interromper a voz | feita: "Parar leitura" corta o áudio do Kokoro e a voz do navegador |
-| Clonar a própria voz (XTTS v2 ou Chatterbox) | a fazer, por último: pede gravação e placa de vídeo |
+| Clonar a própria voz (XTTS v2) | **feita** (#67): seção "Minha voz" abaixo; no Docker quando o Windows bloqueia o torch |
 
 ## Kokoro
 
@@ -53,21 +53,66 @@ Pegasus confere cada gravação (duração, volume, estouro e ruído de fundo) e
 
 ### 3. Ligar o servidor da voz
 
+Há dois jeitos. **No Windows com o Controle Inteligente de Aplicativos ligado** (Segurança do Windows ›
+Controle de aplicativo e navegador), o torch é bloqueado com a mensagem "Uma política de Controle de Aplicativo
+bloqueou este arquivo". Nesse caso use o **Docker** (3b), que roda o servidor em Linux e não esbarra no bloqueio.
+
+#### 3a. Direto no Windows (sem o bloqueio)
+
 Num terminal, na pasta do Pegasus (o comando exato, com a pasta das suas gravações, aparece na tela):
 
 ```powershell
-uv run --with "coqui-tts>=0.24,<1" python scripts/voz_propria_servidor.py --amostras "$env:LOCALAPPDATA\Pegasus\voz\minha"
+uv run --with "coqui-tts[cpu]>=0.24,<1" python scripts/voz_propria_servidor.py --amostras "$env:LOCALAPPDATA\Pegasus\voz\minha"
 ```
 
-Isso usa o processador (alguns segundos por frase). Com placa **NVIDIA**, para usar a placa, acrescente o torch
-da NVIDIA (troque `cu124` pela versão do CUDA da sua placa, se for outra):
+Isso usa o processador (alguns segundos por frase). Deixe a janela aberta. Quando aparecer "Pronto em
+http://127.0.0.1:8020", escolha **Minha voz** em "Voz para ler as respostas".
+
+#### 3b. No Docker (Docker Desktop)
+
+O servidor roda num contêiner, lê as gravações da pasta da voz do Pegasus (só leitura) e responde só em
+127.0.0.1:8020, como o de cima: o Pegasus não precisa de nenhuma mudança. O modelo fica num volume do Docker
+(`pegasus-voz_voz-modelo`) e só é baixado uma vez.
+
+Com o Docker Desktop aberto, num PowerShell na pasta do Pegasus:
+
+1. Primeira vez: monta a imagem (alguns minutos), baixa o modelo (~1,8 GB) e **pergunta se você aceita a
+   licença** do XTTS (Coqui Public Model License, só uso não comercial). Quem responde é você, digitando `y`.
+
+   ```powershell
+   docker compose -f docker/voz/compose.yml run --rm --service-ports voz
+   ```
+
+   Quando aparecer "Pronto em http://127.0.0.1:8020", aperte `Ctrl+C`.
+2. A partir daí, para deixar ligado em segundo plano (volta sozinho quando o Docker Desktop abre):
+
+   ```powershell
+   docker compose -f docker/voz/compose.yml up -d voz
+   ```
+3. Para ver se está pronto: `docker compose -f docker/voz/compose.yml logs -f voz` (sai com `Ctrl+C`).
+   Para desligar: `docker compose -f docker/voz/compose.yml stop voz`.
+
+Com placa **NVIDIA** (precisa do driver da NVIDIA e do Docker Desktop com o WSL 2), troque `voz` por
+`voz-nvidia` nos comandos. É bem mais rápido que o processador.
+
+Se a sua pasta de dados não é a padrão (`PEGASUS_DATA_DIR`), antes dos comandos rode
+`$env:PEGASUS_VOZ_PASTA = "<pasta de dados>\voz\minha"`.
+
+Gravações novas valem na hora: o servidor recalcula a voz quando a lista de gravações muda. Na mesma lista,
+a voz é calculada uma vez e as frases seguintes saem mais rápido.
+
+### 4. A voz Kokoro e o mesmo bloqueio
+
+A Kokoro usa o `onnxruntime` (o mesmo da busca por significado nas notas). Para saber se o Windows bloqueia,
+na pasta do Pegasus:
 
 ```powershell
-uv run --with "coqui-tts>=0.24,<1" --with torch --with torchaudio --index https://download.pytorch.org/whl/cu124 --index-strategy unsafe-best-match python scripts/voz_propria_servidor.py --amostras "$env:LOCALAPPDATA\Pegasus\voz\minha"
+uv run python -c "import onnxruntime, kokoro_onnx; print('Kokoro ok')"
 ```
 
-Deixe a janela aberta. Quando aparecer "Pronto em http://127.0.0.1:8020", escolha **Minha voz** em "Voz para ler
-as respostas". Se o servidor não estiver rodando, o Pegasus volta para o Kokoro ou para a voz do navegador.
+Se aparecer "Kokoro ok", ela funciona. Se aparecer a mensagem da política de Controle de Aplicativo, a busca
+por significado também está bloqueada: o Status do Pegasus mostra os dois, e o próximo passo é levar a Kokoro
+para o Docker do mesmo jeito.
 
 Configuração: `VOZ_MOTOR=propria` e `VOZ_PROPRIA_URL` (padrão `http://127.0.0.1:8020`, só aceita este PC).
 Rotas: `GET /api/voz/minha`, `POST /api/voz/minha` (arquivo com o cabeçalho `X-Filename`),
