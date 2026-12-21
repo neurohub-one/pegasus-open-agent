@@ -13,6 +13,25 @@ export interface Chat {
   project_id?: string | null;
   /** Fase 6: pasta vinculada (apelido/sub); vazio = herda do projeto ou usa a primeira permitida. */
   pasta?: string;
+  /** Conversa que nasceu de uma ideia de outra (do chat geral, por exemplo). */
+  origem?: string;
+}
+
+/** Biblioteca simples: um arquivo enviado, lido e com insights da IA. */
+export interface Fonte {
+  id: string;
+  titulo: string;
+  arquivo: string;
+  tipo: string;
+  tamanho: number;
+  caracteres: number;
+  ativa: boolean;
+  criada: string;
+  insights: 'esperando' | 'gerando' | 'pronto' | 'falhou' | 'desligado';
+  erro: string;
+  nota: string;
+  nota_insights: string;
+  resumo?: string;
 }
 
 export interface ProjectFile {
@@ -282,6 +301,7 @@ export interface PublicConfig {
   /** Fase 7: diário de sinais do espelho (local), desligado até a pessoa ligar. */
   perfil_ativo?: boolean;
   voz_motor?: string;
+  terminal_shell?: string;
   voz_kokoro?: string;
   voz_velocidade?: number;
   startup_enabled: boolean;
@@ -589,6 +609,9 @@ export interface ModoConversa {
   temas_referencia: string[];
   formato: string;
   limites: string[];
+  /** Modelo preferido do modo ('' = o da conversa) e ferramentas que ele usa (pesquisa, notas, pasta). */
+  modelo?: string;
+  ferramentas?: string[];
   referencias: ReferenciaModo[];
   aprovadas: number;
   sugeridas: number;
@@ -831,6 +854,26 @@ export async function falarKokoro(texto: string, signal?: AbortSignal): Promise<
 
 export const api = {
   listChats: () => request<{ chats: Chat[] }>('GET', '/api/chats').then((d) => d.chats),
+  chatGeral: () => request<{ chat: Chat }>('GET', '/api/chats/geral').then((d) => d.chat),
+  virarConversa: (id: string, texto: string) =>
+    request<{ chat: Chat }>('POST', `/api/chats/${encodeURIComponent(id)}/virar-conversa`, { texto }).then((d) => d.chat),
+  fontes: () => request<{ fontes: Fonte[]; extensoes: string[] }>('GET', '/api/biblioteca'),
+  enviarFonte: async (f: File) => {
+    const res = await fetch('/api/biblioteca', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(f.name) },
+      body: f,
+    });
+    const d = (await res.json().catch(() => null)) as { error?: string; code?: string; fonte?: Fonte } | null;
+    if (!res.ok || !d?.fonte) throw new ApiError(d?.error || `Erro HTTP ${res.status}`, res.status, d?.code);
+    return d.fonte;
+  },
+  ativarFonte: (id: string, ativa: boolean) =>
+    request<{ fonte: Fonte }>('PATCH', `/api/biblioteca/${encodeURIComponent(id)}`, { ativa }).then((d) => d.fonte),
+  refazerInsights: (id: string) =>
+    request<{ fonte: Fonte }>('POST', `/api/biblioteca/${encodeURIComponent(id)}/insights`, {}).then((d) => d.fonte),
+  apagarFonte: (id: string) => request<{ ok: boolean }>('DELETE', `/api/biblioteca/${encodeURIComponent(id)}`),
+  salvarTerminal: (terminal_shell: 'powershell' | 'gitbash') => request<PublicConfig>('POST', '/api/config', { terminal_shell }),
   getChat: (id: string) =>
     request<{ chat: Chat; messages: Message[] }>('GET', `/api/chats/${encodeURIComponent(id)}`),
   /** Manda para a lixeira (volta em até 30 dias) e recusa os pedidos de aprovação pendentes da conversa. */

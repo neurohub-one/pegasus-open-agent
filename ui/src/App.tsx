@@ -10,6 +10,7 @@ import {
   type Chat,
   type Message,
   type Mode,
+  type ModoConversa,
   type OcAgent,
   type OcLive,
   type Project,
@@ -32,7 +33,9 @@ import { ComputerView } from './components/ComputerView';
 import { ProjectView } from './components/ProjectView';
 import { SettingsView } from './components/SettingsView';
 import { SidePanel } from './components/SidePanel';
-import { PanelLeft } from 'lucide-react';
+import { PanelLeft, SquareTerminal } from 'lucide-react';
+import { ModoMenu } from './components/ModoMenu';
+import { PastaPicker } from './components/PastaPicker';
 import { Sidebar } from './components/Sidebar';
 import { SpecView, type SpecSource } from './components/SpecView';
 import { PrimeiroUso } from './components/PrimeiroUso';
@@ -85,6 +88,14 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [view, setView] = useState<View>({ kind: 'chat' });
   const [modoConversa, setModoConversa] = useState('');
+  const [modosConversa, setModosConversa] = useState<ModoConversa[]>([]);
+  const [terminalShell, setTerminalShell] = useState('powershell');
+  const [terminalSinal, setTerminalSinal] = useState(0);
+  const [pastaSinal, setPastaSinal] = useState(0);
+  useEffect(() => {
+    api.modos().then(setModosConversa).catch(() => setModosConversa([]));
+    api.getConfig().then((c) => setTerminalShell(c.terminal_shell || 'powershell')).catch(() => undefined);
+  }, []);
   const [pastaVersao, setPastaVersao] = useState(0);
   const [folders, setFolders] = useState<VaultFolder[]>([]);
   const [search, setSearch] = useState('');
@@ -398,6 +409,35 @@ export function App() {
   const openNoteBeside = (path: string) => setSide({ kind: 'note', path });
 
   const activeChat = chats.find((c) => c.id === activeId);
+  const abrirChatGeral = async () => {
+    if (busy) return;
+    try {
+      const g = await api.chatGeral();
+      if (!chats.some((c) => c.id === g.id)) await refreshChats();
+      await openChat(g.id);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const virarConversa = async (texto: string) => {
+    if (!activeId || busy) return;
+    try {
+      const nova = await api.virarConversa(activeId, texto);
+      await refreshChats();
+      setView({ kind: 'chat' });
+      setActiveId(nova.id);
+      setMessages((await api.getChat(nova.id)).messages);
+      void refreshVault(search.trim() || undefined);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const vincularPasta = async (pasta: string) => {
+    if (!activeId) return;
+    await api.vincularPasta(activeId, pasta);
+    await refreshChats();
+    setPastaVersao((n) => n + 1);
+  };
   const chatProject = projects.find((x) => x.id === (activeId ? activeChat?.project_id : draftProjectId)) || null;
   const viewProject = view.kind === 'project' && view.id ? projects.find((x) => x.id === view.id) || null : null;
   sendRef.current = send;
@@ -433,6 +473,10 @@ export function App() {
     <div className={'app' + (sidebarOpen ? '' : ' sb-closed') + (side && view.kind === 'chat' ? ' has-side' : '')}>
       <Sidebar
         chats={chats}
+        onChatGeral={() => void abrirChatGeral()}
+        geralActive={view.kind === 'chat' && activeChat?.kind === 'geral'}
+        onBiblioteca={() => setView({ kind: 'biblioteca' })}
+        bibliotecaActive={view.kind === 'biblioteca'}
         folders={folders}
         activeChatId={view.kind === 'chat' ? activeId : null}
         activeNote={view.kind === 'note' ? view.path : null}
@@ -485,6 +529,20 @@ export function App() {
               </button>
             )}
           </h1>
+          {view.kind === 'chat' && !ocMode && (
+            <div className="topbar-tools">
+              {modosConversa.length > 0 && <ModoMenu modos={modosConversa} atual={modoConversa} onEscolher={setModoConversa} />}
+              {activeId && (
+                <PastaPicker atual={activeChat?.pasta || ''} herdada={chatProject?.pasta || ''} onEscolher={vincularPasta} abrirSinal={pastaSinal} />
+              )}
+              {activeId && (
+                <button type="button" className="icon-btn" aria-label="Abrir o terminal" title="Terminal na pasta da conversa (Ctrl+')"
+                  onClick={() => setTerminalSinal((n) => n + 1)}>
+                  <SquareTerminal size={17} aria-hidden />
+                </button>
+              )}
+            </div>
+          )}
           {health && (
             <button
               type="button"
@@ -513,9 +571,11 @@ export function App() {
                 {messages.length === 0 && !error && (
                   <div className="empty">
                     <img src="/pegasus-logo.png" alt="" />
-                    <h2>{ocMode ? 'Projeto OpenCode' : chatProject ? chatProject.name : 'Pegasus'}</h2>
+                    <h2>{ocMode ? 'Projeto OpenCode' : chatProject ? chatProject.name : activeChat?.kind === 'geral' ? 'Chat geral' : 'Pegasus'}</h2>
                     <p>
-                      {ocMode
+                      {activeChat?.kind === 'geral'
+                        ? 'Despeje as ideias aqui. Eu ligo cada uma ao que você já conversou, e a ideia séria vira conversa própria.'
+                        : ocMode
                         ? 'Descreva a tarefa. O agente escolhido trabalha numa sessão própria do OpenCode e responde aqui.'
                         : chatProject
                           ? 'Conversa dentro do projeto: as instruções, os arquivos e as notas fixas dele já entram no contexto.'
@@ -563,6 +623,15 @@ export function App() {
                 onOpenNote={openNoteBeside}
                 onVaultChanged={() => void refreshVault(search.trim() || undefined)}
                 onContinue={busy ? undefined : (t) => void send(t, (m.mode as Mode) === 'avaliar' ? 'avaliar' : 'rapido')}
+                onVirarConversa={
+                  activeChat?.kind === 'geral' && m.role === 'assistant' && !busy
+                    ? () => {
+                        const i = messages.indexOf(m);
+                        const pergunta = [...messages.slice(0, i)].reverse().find((x) => x.role === 'user');
+                        void virarConversa(pergunta?.content || m.content);
+                      }
+                    : undefined
+                }
               />
                 ))}
                 {ocWaiting && <OcLiveView live={ocLive} />}
@@ -601,7 +670,22 @@ export function App() {
               provedores={health?.ai?.configured}
               provedor={provedor}
               onProvedor={setProvedor}
+              onPasta={!ocMode && activeId ? () => setPastaSinal((n) => n + 1) : undefined}
+              onTerminal={!ocMode && activeId ? () => setTerminalSinal((n) => n + 1) : undefined}
             />
+            {!ocMode && activeId && (
+              <TerminalDock
+                chave={`chat:${activeId}`}
+                versao={pastaVersao}
+                abrirSinal={terminalSinal}
+                shell={terminalShell}
+                onShell={async (sh) => {
+                  await api.salvarTerminal(sh);
+                  setTerminalShell(sh);
+                }}
+                onEnviarConversa={(texto) => putDraft({ text: '```\n' + texto.trimEnd() + '\n```\n' })}
+              />
+            )}
           </>
         ) : (
           <div className="messages">
@@ -652,7 +736,7 @@ export function App() {
             ) : view.kind === 'biblioteca' ? (
               <BibliotecaView
                 onOpenNote={openNote}
-                onPesquisar={(text) => {
+                onConversar={(text) => {
                   newChat(false);
                   putDraft({ text, mode: 'rapido' });
                 }}

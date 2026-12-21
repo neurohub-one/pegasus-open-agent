@@ -7,13 +7,22 @@ import { TerminalPanel, type EstadoTerminal } from './TerminalPanel';
 const SELO_CLASSE: Record<string, string> = { assinatura: 'ok', sem_login: 'warn', api: 'erro', desconhecido: 'warn', nao_instalado: 'warn' };
 
 /** `onEnviarConversa`: põe o trecho selecionado no campo de mensagem, para revisar antes de mandar (N5). */
-export function TerminalDock(p: { chave: string | null; versao?: number; onEnviarConversa?: (texto: string) => void }) {
+export function TerminalDock(p: {
+  chave: string | null;
+  versao?: number;
+  onEnviarConversa?: (texto: string) => void;
+  /** Muda de valor para abrir o terminal por fora (menu "+" da conversa). */
+  abrirSinal?: number;
+  /** PowerShell ou Git Bash (Configurações); trocar reinicia o shell na mesma pasta. */
+  shell?: string;
+  onShell?: (shell: 'powershell' | 'gitbash') => Promise<void> | void;
+}) {
   const [dock, setDock] = useState<DockEstado>(() => lerDock());
   const [info, setInfo] = useState<PastaEfetiva | null>(null);
   const [estado, setEstado] = useState<{ estado: EstadoTerminal; erro: string; escritor: boolean }>({ estado: 'conectando', erro: '', escritor: true });
   const [reabrir, setReabrir] = useState(0);
   const [assumirSinal, setAssumirSinal] = useState(0);
-  const [claudeSinal, setClaudeSinal] = useState<{ continuar: boolean; n: number } | null>(null);
+  const [claudeSinal, setClaudeSinal] = useState<{ continuar: boolean; n: number; programa?: 'claude' | 'opencode' } | null>(null);
   const [claude, setClaude] = useState<ClaudeCodeStatus | null>(null);
   const [selecao, setSelecao] = useState('');
 
@@ -23,6 +32,19 @@ export function TerminalDock(p: { chave: string | null; versao?: number; onEnvia
   }, [dock.aberto, p.chave, claudeSinal?.n]);
 
   const abrirClaude = (continuar: boolean) => setClaudeSinal((c) => ({ continuar, n: (c?.n || 0) + 1 }));
+  const abrirOpencode = () => setClaudeSinal((c) => ({ continuar: false, n: (c?.n || 0) + 1, programa: 'opencode' }));
+  useEffect(() => {
+    if (!p.abrirSinal) return;
+    setDock((d) => {
+      const n = { ...d, aberto: true };
+      salvarDock(n);
+      return n;
+    });
+  }, [p.abrirSinal]);
+  const trocarShell = async (shell: 'powershell' | 'gitbash') => {
+    await p.onShell?.(shell);
+    await encerrar(() => setReabrir((n) => n + 1));
+  };
   const enviarTrecho = async () => {
     if (!selecao.trim() || !p.onEnviarConversa) return;
     p.onEnviarConversa(await api.trechoTerminal(selecao));
@@ -127,15 +149,27 @@ export function TerminalDock(p: { chave: string | null; versao?: number; onEnvia
           </span>
         )}
         <div className="spacer" />
+        {dock.aberto && podeAbrir && p.onShell && (
+          <select
+            className="term-shell"
+            aria-label="Terminal"
+            value={p.shell || 'powershell'}
+            onChange={(e) => void trocarShell(e.target.value as 'powershell' | 'gitbash')}
+            title="Trocar o terminal reinicia o shell na mesma pasta"
+          >
+            <option value="powershell">PowerShell</option>
+            <option value="gitbash">Git Bash</option>
+          </select>
+        )}
         {dock.aberto && podeAbrir && estado.estado === 'aberto' && estado.escritor && claude?.instalado && (
-          <>
-            <button type="button" className="btn small" onClick={() => abrirClaude(false)} title="Escreve `claude` neste terminal (usa a sua assinatura)">
-              Claude Code
-            </button>
-            <button type="button" className="btn ghost small" onClick={() => abrirClaude(true)} title="Escreve `claude --continue`: retoma a última sessão desta pasta">
-              Continuar Claude Code
-            </button>
-          </>
+          <button type="button" className="btn small" onClick={() => abrirClaude(false)} title="Escreve `claude` neste terminal (usa a sua assinatura)">
+            Claude Code
+          </button>
+        )}
+        {dock.aberto && podeAbrir && estado.estado === 'aberto' && estado.escritor && (
+          <button type="button" className="btn small" onClick={abrirOpencode} title="Abre o OpenCode neste terminal, na pasta da conversa">
+            OpenCode
+          </button>
         )}
         {dock.aberto && podeAbrir && claude && !claude.instalado && (
           <a className="btn ghost small" href={claude.doc} target="_blank" rel="noreferrer noopener" title={claude.texto}>

@@ -382,6 +382,10 @@ async def _terminal_por_chave(ws: WebSocket, cfg: dict, lista, chave: str) -> No
                 if cmd and sg.escrever(janela, cmd):
                     maos_registro.anotar("claude_code_iniciado", chave=chave, pasta=sg.pasta,
                                          continuar=msg.get("continuar") is True)
+            elif tipo == "opencode" and sg.escritora == janela.id:  # botão da pessoa: abre o OpenCode ali
+                cmd = await call(maos_claude.comando_opencode, cfg)
+                if cmd and sg.escrever(janela, cmd):
+                    maos_registro.anotar("opencode_iniciado", chave=chave, pasta=sg.pasta)
     except (WebSocketDisconnect, ValueError, RuntimeError):
         pass
     finally:

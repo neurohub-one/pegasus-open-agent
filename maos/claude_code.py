@@ -40,13 +40,24 @@ def comando(cfg: dict, continuar: bool) -> str | None:
     if not loc:
         return None
     exe, do_path = loc
-    if do_path:
-        base = "claude"
-    elif config.IS_WINDOWS:
-        base = "& '" + exe.replace("'", "''") + "'"  # PowerShell
-    else:
-        base = "'" + exe.replace("'", "'\\''") + "'"
+    base = "claude" if do_path else para_terminal(cfg, exe)
     return base + (" --continue" if continuar else "") + "\r"
+
+
+def para_terminal(cfg: dict, exe: str) -> str:
+    """Caminho de um programa pronto para digitar no terminal da conversa (PowerShell ou bash/Git Bash)."""
+    if config.IS_WINDOWS and cfg.get("terminal_shell") != "gitbash":
+        return "& '" + exe.replace("'", "''") + "'"  # PowerShell
+    return "'" + exe.replace("'", "'\\''") + "'"
+
+
+def comando_opencode(cfg: dict) -> str | None:
+    """O que o botão OpenCode escreve no terminal: o OpenCode interativo, na pasta da conversa."""
+    from providers import opencode
+    exe = opencode.achar_cli(cfg)
+    if not exe:
+        return None
+    return para_terminal(cfg, str(exe)) + "\r"
 
 
 def _json(texto: str) -> dict | None:

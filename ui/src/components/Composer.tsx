@@ -44,6 +44,9 @@ interface Props {
   provedor?: string;
   onProvedor?: (id: string) => void;
   onAbrirModos?: () => void;
+  /** Menu "+": vincular uma pasta do PC à conversa e abrir o terminal nela. */
+  onPasta?: () => void;
+  onTerminal?: () => void;
 }
 
 const MODELOS: { id: string; dica: string }[] = [
@@ -326,6 +329,18 @@ export function Composer(p: Props) {
                   </Dropdown.Group>
                   <Dropdown.Group className="plus-sec">
                     <Dropdown.Label className="plus-head">Mais</Dropdown.Label>
+                    {p.onPasta && (
+                      <Dropdown.Item className="plus-item" onSelect={p.onPasta}>
+                        <span>Pasta da conversa</span>
+                        <small>A IA e o OpenCode leem, editam (com sua aprovação) e registram ali</small>
+                      </Dropdown.Item>
+                    )}
+                    {p.onTerminal && (
+                      <Dropdown.Item className="plus-item" onSelect={p.onTerminal}>
+                        <span>Terminal</span>
+                        <small>PowerShell ou Git Bash na pasta da conversa, com Claude Code e OpenCode</small>
+                      </Dropdown.Item>
+                    )}
                     <Dropdown.Item className="plus-item" onSelect={fixarNota}>
                       <span>Fixar nota do Vault</span>
                       <small>Mesmo que digitar @</small>

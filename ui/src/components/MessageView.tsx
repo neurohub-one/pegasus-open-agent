@@ -39,9 +39,11 @@ interface Props {
   onSpec?: (notePaths: string[], excerpt: string) => void;
   /** Fase 4: manda uma mensagem para a IA seguir depois que os pedidos foram decididos. */
   onContinue?: (text: string) => void;
+  /** Chat geral: a ideia desta resposta vira uma conversa própria, com as notas ligadas no Obsidian. */
+  onVirarConversa?: () => void;
 }
 
-export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged, onSpec, onContinue }: Props) {
+export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged, onSpec, onContinue, onVirarConversa }: Props) {
   const [saved, setSaved] = useState<Action[]>([]);
   const [pedidos, setPedidos] = useState<Record<string, Aprovacao>>({});
   const [decididoAgora, setDecididoAgora] = useState(false);
@@ -186,6 +188,11 @@ export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged,
               title="Ler esta resposta em voz alta"
             >
               {speaking ? 'Parar leitura' : 'Ouvir'}
+            </button>
+          )}
+          {onVirarConversa && (
+            <button type="button" className="link" onClick={onVirarConversa} title="Abre uma conversa só para esta ideia, ligada a esta no Obsidian">
+              Virar conversa
             </button>
           )}
           {onSpec && msg.mode !== 'opencode' && (

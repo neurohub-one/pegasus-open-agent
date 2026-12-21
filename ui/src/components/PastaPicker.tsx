@@ -1,9 +1,17 @@
 import { useEffect, useState } from 'react';
 import { api, type ItemPasta } from '../api';
+import { Folder } from 'lucide-react';
 import { LiberarPasta } from './LiberarPasta';
 
 /** Escolhe uma pasta dentro das pastas permitidas, pela mesma listagem do editor (sem campo de texto livre). */
-export function PastaPicker(p: { atual: string; herdada?: string; onEscolher: (pasta: string) => Promise<void> | void; rotulo?: string }) {
+export function PastaPicker(p: {
+  atual: string;
+  herdada?: string;
+  onEscolher: (pasta: string) => Promise<void> | void;
+  rotulo?: string;
+  /** Muda de valor para abrir a escolha por fora (menu "+" da conversa). */
+  abrirSinal?: number;
+}) {
   const [aberto, setAberto] = useState(false);
   const [local, setLocal] = useState('');
   const [itens, setItens] = useState<ItemPasta[]>([]);
@@ -36,6 +44,12 @@ export function PastaPicker(p: { atual: string; herdada?: string; onEscolher: (p
     }
   };
 
+  useEffect(() => {
+    if (!p.abrirSinal) return;
+    setLocal(p.atual || '');
+    setAberto(true);
+  }, [p.abrirSinal]);
+
   const subir = () => setLocal(local.includes('/') ? local.slice(0, local.lastIndexOf('/')) : '');
   const lista = local ? itens.map((i) => `${local}/${i.nome}`) : raizes;
 
@@ -43,14 +57,15 @@ export function PastaPicker(p: { atual: string; herdada?: string; onEscolher: (p
     <span className="pasta-picker">
       <button
         type="button"
-        className="mini-btn"
+        className={'chip-btn' + (p.atual || p.herdada ? ' on' : '')}
         onClick={() => {
           setLocal(p.atual || '');
           setAberto((x) => !x);
         }}
-        title="Pasta onde o terminal abre"
+        title="Pasta da conversa: o terminal abre nela e a IA e o OpenCode trabalham dentro dela"
       >
-        {p.rotulo || 'Pasta'}: {p.atual || (p.herdada ? `${p.herdada} (do projeto)` : 'sem pasta vinculada')} ▾
+        <Folder size={14} aria-hidden />
+        <span>{p.atual ? p.atual.split('/').pop() : p.herdada ? `${p.herdada.split('/').pop()} (do projeto)` : p.rotulo || 'Vincular pasta'}</span>
       </button>
       {aberto && (
         <div className="pasta-pop" role="dialog" aria-label="Escolher pasta">
