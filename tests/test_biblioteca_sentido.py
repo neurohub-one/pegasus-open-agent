@@ -88,7 +88,7 @@ class TestBuscaPeloSentido(Base):
         f = biblioteca.adicionar(c, "Guia da casa.md", LIVRO.encode("utf-8"), gerar_insights=False)
         self.assertEqual(f["vetores"], "esperando")
         f = self.esperar(f["id"], "vetores", "pronto")
-        self.assertTrue((Path(os.environ["PEGASUS_DATA_DIR"]) / "biblioteca" / f["id"] / "vetores.npy").is_file())
+        self.assertTrue((biblioteca._pasta() / f["id"] / "vetores.npy").is_file())
         # "cães" não aparece no livro, mas o sentido é o mesmo de "cachorro".
         achados = biblioteca.buscar("meus cães precisam de quê?", cfg=c)
         self.assertTrue(achados)
@@ -125,7 +125,7 @@ class TestBuscaPeloSentido(Base):
         achados = biblioteca.buscar("vacina do filhote", cfg=c)
         self.assertIn("vacina", achados[0]["trecho"])
         self.assertIsNone(achados[0]["similaridade"])
-        self.assertFalse((Path(os.environ["PEGASUS_DATA_DIR"]) / "biblioteca" / f["id"] / "vetores.npy").exists())
+        self.assertFalse((biblioteca._pasta() / f["id"] / "vetores.npy").exists())
 
     def test_modelo_que_falha_nao_derruba_a_busca(self):
         class Quebrado(EmbedderFalso):
@@ -141,7 +141,7 @@ class TestBuscaPeloSentido(Base):
     def test_fonte_antiga_ganha_trechos_e_vetores(self):
         c = cfg(self.vp, biblioteca_vetores="desligado")
         f = biblioteca.adicionar(c, "Guia da casa.md", LIVRO.encode("utf-8"), gerar_insights=False)
-        pasta = Path(os.environ["PEGASUS_DATA_DIR"]) / "biblioteca" / f["id"]
+        pasta = biblioteca._pasta() / f["id"]
         (pasta / "paginas.json").unlink()
         biblioteca._esquecer(f["id"])
         (pasta / "trechos.json").unlink(missing_ok=True)
