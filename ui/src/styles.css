@@ -727,3 +727,43 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .quick .btn { border-radius: 999px; color: var(--text-muted); font-weight: 400; }
 .quick .btn:hover:not(:disabled) { color: var(--text); }
 .bubble strong { font-weight: 600; }
+
+/* ---- campos: sem contorno claro, todos do mesmo tamanho (pedido do Lucas, 21/12) */
+.field-row { display: grid; grid-template-columns: 180px minmax(0, 440px) auto; align-items: center; gap: 8px 14px; }
+.field-row > label { width: auto; color: var(--text-muted); font-size: .9em; }
+.field-row > :nth-child(n + 4) { grid-column: 2 / -1; }
+.field-row > .muted, .field-row > .ok-text { font-size: .88em; }
+input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']), select, textarea {
+  font-family: inherit; color: var(--text); background: var(--bg-elevated); border: 1px solid transparent; border-radius: 9px;
+  outline: none; transition: background .12s var(--ease);
+}
+.field-row input:not([type='checkbox']), .field-row select, .doc-actions select, .liberar-pasta input, .colar-chave input,
+.colar-chave select, .term-shell, .rename input, .doc-title-input {
+  width: 100%; min-width: 0; height: 36px; padding: 0 12px; font-size: .9em;
+  background: var(--bg-elevated); border: 1px solid transparent; border-radius: 9px;
+}
+.field-row textarea, .doc-editor { width: 100%; padding: 10px 12px; background: var(--bg-elevated); border: 1px solid transparent; border-radius: 9px; }
+.term-shell { width: auto; height: 28px; padding: 0 8px; font-size: .8em; }
+input:not([type='checkbox']):hover, select:hover, textarea:hover { background: var(--bg-active); }
+input:not([type='checkbox']):focus, select:focus, textarea:focus, input:not([type='checkbox']):focus-visible,
+select:focus-visible, textarea:focus-visible { outline: none; background: var(--bg-active); border-color: transparent; }
+input::placeholder, textarea::placeholder { color: var(--text-faint); }
+select { appearance: none; padding-right: 32px !important; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-faint) 50%), linear-gradient(135deg, var(--text-faint) 50%, transparent 50%);
+  background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+.composer-box { background: var(--bg-elevated); border-color: transparent; box-shadow: none; }
+.composer-box:focus-within { border-color: transparent; background: var(--bg-elevated); }
+.composer textarea, .composer textarea:hover, .composer textarea:focus { background: transparent; }
+.composer .mic, .composer .plus-btn { border-color: transparent; }
+.sb-search { background: var(--bg-hover); border-color: transparent; }
+.sb-search:focus { border-color: transparent; background: var(--bg-active); }
+.liberar-pasta { display: flex; flex-direction: column; gap: 6px; }
+.liberar-pasta-linha { display: flex; gap: 8px; align-items: center; max-width: 634px; }
+.card h3 { margin: 0; font-size: 1em; font-weight: 500; color: var(--text); }
+.card h3 svg { color: var(--text-muted); }
+.settings .doc-path { font-family: var(--font); font-size: .86em; color: var(--text-faint); }
+.settings .field-row .btn { min-width: 76px; }
+.chip-btn { border-color: transparent; background: var(--bg-hover); }
+@media (max-width: 760px) { .field-row { grid-template-columns: 1fr; } .field-row > :nth-child(n + 4) { grid-column: 1; } }
+.field-row > .toggle, .field-row > button { justify-self: start; }
+@media (min-width: 761px) { .card > .liberar-pasta { padding-left: 194px; } .liberar-pasta-linha { max-width: 440px; } }
