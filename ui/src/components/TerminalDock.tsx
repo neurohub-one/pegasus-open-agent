@@ -16,6 +16,8 @@ export function TerminalDock(p: {
   /** PowerShell ou Git Bash (Configurações); trocar reinicia o shell na mesma pasta. */
   shell?: string;
   onShell?: (shell: 'powershell' | 'gitbash') => Promise<void> | void;
+  /** Sem pasta: abre a escolha da pasta da conversa. */
+  onEscolherPasta?: () => void;
 }) {
   const [dock, setDock] = useState<DockEstado>(() => lerDock());
   const [info, setInfo] = useState<PastaEfetiva | null>(null);
@@ -33,8 +35,11 @@ export function TerminalDock(p: {
 
   const abrirClaude = (continuar: boolean) => setClaudeSinal((c) => ({ continuar, n: (c?.n || 0) + 1 }));
   const abrirOpencode = () => setClaudeSinal((c) => ({ continuar: false, n: (c?.n || 0) + 1, programa: 'opencode' }));
+  // Só abre por fora quando o sinal MUDA depois de montar (trocar de conversa remonta o terminal com o sinal antigo).
+  const sinalInicial = useRef(p.abrirSinal);
   useEffect(() => {
-    if (!p.abrirSinal) return;
+    if (!p.abrirSinal || p.abrirSinal === sinalInicial.current) return;
+    sinalInicial.current = undefined;
     setDock((d) => {
       const n = { ...d, aberto: true };
       salvarDock(n);
@@ -212,7 +217,14 @@ export function TerminalDock(p: {
           </>
         )}
       </div>
-      {dock.aberto && info?.erro && <div className="err-text small term-erro">{info.erro}</div>}
+      {dock.aberto && info?.erro && (
+        <div className="err-text small term-erro">
+          {info.erro.includes('pasta permitida') ? 'Vincule uma pasta a esta conversa para abrir o terminal nela.' : info.erro}
+          {p.onEscolherPasta && (
+            <button type="button" className="btn small" onClick={p.onEscolherPasta}>Escolher a pasta</button>
+          )}
+        </div>
+      )}
       {dock.aberto && podeAbrir && claude && claude.selo === 'api' && <div className="err-text small term-erro">{claude.texto}</div>}
       {dock.aberto && podeAbrir && (
         <TerminalPanel

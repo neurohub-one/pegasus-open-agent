@@ -767,3 +767,5 @@ select { appearance: none; padding-right: 32px !important; cursor: pointer;
 @media (max-width: 760px) { .field-row { grid-template-columns: 1fr; } .field-row > :nth-child(n + 4) { grid-column: 1; } }
 .field-row > .toggle, .field-row > button { justify-self: start; }
 @media (min-width: 761px) { .card > .liberar-pasta { padding-left: 194px; } .liberar-pasta-linha { max-width: 440px; } }
+.topbar-tools .pasta-pop { left: auto; right: 0; width: min(380px, 90vw); }
+.term-erro { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }

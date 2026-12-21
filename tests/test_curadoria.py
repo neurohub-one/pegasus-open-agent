@@ -1,4 +1,5 @@
 """Curadoria da resposta (curadoria.py) e conferente com modelo forte quando quem respondeu foi um fraco."""
+import json
 import os
 import sys
 import tempfile
@@ -106,7 +107,9 @@ class TestNoChat(unittest.TestCase):
         chat_store.init()
 
     def test_modelo_que_diz_que_anotou_sem_anotar(self):
-        FakeGroq(self, [{"content": "Anotei na sua Inbox, como está na nota [N42]."}])
+        # mesmo depois do pedido para gravar de verdade, o modelo insiste e não chama a ferramenta
+        FakeGroq(self, [{"content": "Anotei na sua Inbox, como está na nota [N42]."},
+                        {"content": "Anotei na sua Inbox, como está na nota [N42]."}])
         out = brain.handle_chat(cfg_with(groq_api_key=GROQ_KEY, pesquisa="desligado"),
                                 {"message": "anota: clube do livro"})
         texto = out["assistant_message"]["content"]
@@ -114,6 +117,23 @@ class TestNoChat(unittest.TestCase):
         self.assertIn("nada foi salvo no Vault", texto)
         self.assertEqual(out["assistant_message"]["meta"]["curadoria"],
                          {"citacoes_removidas": 1, "avisos": ["acao_sem_gravacao"]})
+
+    def test_disse_que_salvou_e_grava_de_verdade_na_segunda_chance(self):
+        # Visto no PC do Lucas (21/12): o Gemini escreveu "Ideia capturada e salva no Inbox com sucesso!" sem
+        # chamar a ferramenta. Agora o Pegasus pede uma vez que ele grave de verdade.
+        fake = FakeGroq(self, [
+            {"content": "Ideia capturada e salva no Inbox com sucesso!"},
+            {"content": "Anotei no Inbox.", "tool_calls": [("create_note", {
+                "folder": "01-Inbox", "title": "Curso de fermentação natural",
+                "body": "Ideia: vender um curso online de fermentação natural."})]},
+        ])
+        out = brain.handle_chat(cfg_with(groq_api_key=GROQ_KEY, pesquisa="desligado"),
+                                {"message": "ideia solta: curso online de fermentação natural"})
+        texto = out["assistant_message"]["content"]
+        self.assertEqual(texto, "Anotei no Inbox.")
+        caminhos = [a.get("path") for a in out["assistant_message"]["actions"]]
+        self.assertTrue(any(p and p.startswith("01-Inbox/") for p in caminhos), caminhos)
+        self.assertIn("nenhuma ferramenta foi chamada", json.dumps(fake.sent[-1]["messages"], ensure_ascii=False))
 
     def test_resposta_honesta_fica_como_esta(self):
         FakeGroq(self, [{"content": "Ainda não tenho nada sobre isso nas suas notas."}])

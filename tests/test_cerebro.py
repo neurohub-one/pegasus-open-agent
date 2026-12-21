@@ -381,6 +381,54 @@ class TestRodadaQueFalhaDepoisDaPesquisa(unittest.TestCase):
         self.assertEqual(len([c for c in chamadas if c[0] == "gemini"]), 2)  # não esperou o Gemini de novo
 
 
+class TestPesquisaProfunda(unittest.TestCase):
+    def test_pesquisa_profunda_roda_antes_e_o_modelo_so_escreve(self):
+        import brain
+        import chat_store
+        from research import hyper
+        chat_store.init()
+        vp = Path(tempfile.mkdtemp()) / "Vault"
+        vp.mkdir()
+        p = Patch(self)
+        p(brain, "pesquisa_ativa_para", lambda cfg: True)
+        pedidos = []
+
+        def pesquisar(cfg, pergunta, **kw):
+            pedidos.append((pergunta, kw.get("modo")))
+            return hyper.Relatorio(pergunta, kw.get("modo"), "auxiliar", "teste")
+        p(hyper, "pesquisar", pesquisar)
+        vistos = []
+
+        def gem(cfg, **kw):
+            vistos.append(kw)
+            return ChatResult(text="Resposta com base no relatório.", model="g", provider="gemini")
+        p(gemini, "chat", gem)
+        out = brain.handle_chat(cfg_with(gemini_api_key=GEMINI_KEY, obsidian_vault_path=str(vp),
+                                         busca_semantica=False, conferente="desligado", notion_vault_path=""),
+                                {"message": "como anda o mercado de café em 2026?", "pesquisa_profunda": True})
+        self.assertEqual(pedidos, [("como anda o mercado de café em 2026?", "profundo")])
+        self.assertEqual(out["assistant_message"]["content"], "Resposta com base no relatório.")
+        nomes = [t["name"] for t in (vistos[0].get("tools") or [])]
+        self.assertNotIn("pesquisar_web", nomes)  # o modelo não pesquisa de novo
+        self.assertIn("<pesquisa_profunda>", json.dumps(vistos[0].get("messages"), ensure_ascii=False))
+
+    def test_sem_o_pedido_nada_roda_antes(self):
+        import brain
+        import chat_store
+        from research import hyper
+        chat_store.init()
+        vp = Path(tempfile.mkdtemp()) / "Vault"
+        vp.mkdir()
+        p = Patch(self)
+        p(brain, "pesquisa_ativa_para", lambda cfg: True)
+        pedidos = []
+        p(hyper, "pesquisar", lambda cfg, pergunta, **kw: pedidos.append(pergunta))
+        p(gemini, "chat", lambda cfg, **kw: ChatResult(text="Oi!", model="g", provider="gemini"))
+        brain.handle_chat(cfg_with(gemini_api_key=GEMINI_KEY, obsidian_vault_path=str(vp), busca_semantica=False,
+                                   conferente="desligado", notion_vault_path=""), {"message": "oi"})
+        self.assertEqual(pedidos, [])
+
+
 class TestBuscaPelaGroq(unittest.TestCase):
     """No PC do Lucas o ddgs falha e a cota grátis do Gemini acabou (429): a busca da Groq entra no meio."""
 

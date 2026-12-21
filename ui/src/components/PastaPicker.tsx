@@ -87,7 +87,9 @@ export function PastaPicker(p: {
                 </button>
               </li>
             ))}
-            {lista.length === 0 && <li className="muted small">Nenhuma subpasta.</li>}
+            {lista.length === 0 && (
+              <li className="muted small">{local ? 'Nenhuma subpasta.' : 'Nenhuma pasta liberada ainda. Cole o caminho abaixo para liberar e usar aqui.'}</li>
+            )}
           </ul>
           {error && <div className="err-text small">{error}</div>}
           {!local && <LiberarPasta rotulo="Liberar outra pasta e usar aqui" onLiberada={(nome) => escolher(nome)} />}
