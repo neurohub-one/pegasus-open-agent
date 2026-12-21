@@ -329,10 +329,16 @@ class StreamFilter:
     MARKERS = ("<think>", "<thinking>", "```pegasus_action")
 
     def __init__(self, emit):
-        self.emit = emit
+        self._emit = emit
+        self.emitiu = False  # algo já apareceu na tela (aí não dá mais para trocar de modelo)
         self.buf = ""
         self.inside_think = False
         self.stopped = False
+
+    def emit(self, texto: str) -> None:
+        if texto:
+            self.emitiu = True
+        self._emit(texto)
 
     def feed(self, piece: str) -> None:
         if self.stopped or not piece:
@@ -936,6 +942,21 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
                                     reasoning=reasoning,
                                     on_text=stream.feed if stream else None, chain=chain, nivel=ctx.nivel)
         except ProviderError as err:
+            if (first is None and maos_ativas and chain and not resultados_maos
+                    and not (stream and stream.emitiu)):
+                # Com pasta liberada a conversa fica só nos modelos fortes (arquivos não vão para os gratuitos).
+                # Se eles caem antes de qualquer arquivo ser lido, a mensagem segue nos outros modelos ligados,
+                # sem as ferramentas de arquivos, em vez de mostrar erro.
+                reserva = [n for n in providers.chat_chain(cfg) if n not in chain and providers.pode_receber(cfg, n, ctx.nivel)]
+                if reserva:
+                    log.warning("Modelos fortes falharam (%s); seguindo em %s sem as ferramentas de arquivos.",
+                                err.code, ", ".join(reserva))
+                    maos_ativas = False
+                    tools = [t for t in tools if t["name"] not in maos_ferramentas.NOMES]
+                    system += ("\n\nNesta resposta as ferramentas de arquivos e terminal estão indisponíveis: "
+                               "responda sem elas e, se a pessoa pediu algo na pasta, diga que dá para tentar de novo.")
+                    chain = reserva
+                    continue
             if first is None:
                 raise
             # Já houve gravação nesta mensagem: não perde o que foi feito por causa da 2a rodada.
