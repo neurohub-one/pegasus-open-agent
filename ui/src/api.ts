@@ -32,6 +32,19 @@ export interface Fonte {
   nota: string;
   nota_insights: string;
   resumo?: string;
+  /** Busca pelo sentido: vetores gerados no computador. */
+  vetores?: 'esperando' | 'gerando' | 'pronto' | 'falhou' | 'desligado' | null;
+  vetores_feito?: number;
+  vetores_total?: number;
+  vetores_erro?: string;
+  /** Ler livro: resumo e uma nota por capítulo no Obsidian, em segundo plano. */
+  leitura?: 'nao' | 'lendo' | 'pronta' | 'falhou';
+  leitura_feito?: number;
+  leitura_total?: number;
+  leitura_texto?: string;
+  leitura_erro?: string;
+  leitura_avisos?: number;
+  nota_resumo?: string;
 }
 
 export interface ProjectFile {
@@ -859,10 +872,14 @@ export const api = {
   virarConversa: (id: string, texto: string) =>
     request<{ chat: Chat }>('POST', `/api/chats/${encodeURIComponent(id)}/virar-conversa`, { texto }).then((d) => d.chat),
   fontes: () => request<{ fontes: Fonte[]; extensoes: string[] }>('GET', '/api/biblioteca'),
-  enviarFonte: async (f: File) => {
+  enviarFonte: async (f: File, lerLivro = false) => {
     const res = await fetch('/api/biblioteca', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(f.name) },
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'X-Filename': encodeURIComponent(f.name),
+        ...(lerLivro ? { 'X-Ler-Livro': '1' } : {}),
+      },
       body: f,
     });
     const d = (await res.json().catch(() => null)) as { error?: string; code?: string; fonte?: Fonte } | null;
@@ -873,6 +890,10 @@ export const api = {
     request<{ fonte: Fonte }>('PATCH', `/api/biblioteca/${encodeURIComponent(id)}`, { ativa }).then((d) => d.fonte),
   refazerInsights: (id: string) =>
     request<{ fonte: Fonte }>('POST', `/api/biblioteca/${encodeURIComponent(id)}/insights`, {}).then((d) => d.fonte),
+  lerLivro: (id: string) =>
+    request<{ fonte: Fonte }>('POST', `/api/biblioteca/${encodeURIComponent(id)}/ler`, {}).then((d) => d.fonte),
+  refazerVetores: (id: string) =>
+    request<{ fonte: Fonte }>('POST', `/api/biblioteca/${encodeURIComponent(id)}/vetores`, {}).then((d) => d.fonte),
   apagarFonte: (id: string) => request<{ ok: boolean }>('DELETE', `/api/biblioteca/${encodeURIComponent(id)}`),
   salvarTerminal: (terminal_shell: 'powershell' | 'gitbash') => request<PublicConfig>('POST', '/api/config', { terminal_shell }),
   getChat: (id: string) =>

@@ -271,6 +271,7 @@ _instance: NoteIndex | None = None
 _notion_instance: NoteIndex | None = None
 _instance_lock = threading.Lock()
 _embedder_override = None
+_locais: dict[str, LocalEmbedder] = {}  # um modelo carregado por nome, dividido entre notas, Notion e biblioteca
 NOTION_FOLDERS = [""]  # o cofre do Notion inteiro (pastas que começam com ponto, como .notion, ficam de fora)
 
 
@@ -281,6 +282,21 @@ def set_embedder(embedder) -> None:
         _embedder_override = embedder
         _instance = None
         _notion_instance = None
+
+
+def _local(model: str) -> LocalEmbedder:
+    """O modelo local já carregado com esse nome (ou um novo). Chamar com `_instance_lock` preso."""
+    if model not in _locais:
+        _locais[model] = LocalEmbedder(model, config.DATA_DIR / "modelos")
+    return _locais[model]
+
+
+def embedder(cfg: dict):
+    """O modelo de embeddings local, o mesmo das notas (biblioteca.py usa este)."""
+    with _instance_lock:
+        if _embedder_override is not None:
+            return _embedder_override
+        return _local(cfg.get("embeddings_modelo") or DEFAULT_MODEL)
 
 
 def notion_vault(cfg: dict) -> str:
@@ -311,7 +327,7 @@ def get_index(cfg: dict) -> NoteIndex | None:
         if _instance is not None and _instance.vault_path == vp and \
                 (_embedder_override is not None or _instance.embedder.name == model):
             return _instance
-        embedder = _embedder_override or LocalEmbedder(model, config.DATA_DIR / "modelos")
+        embedder = _embedder_override or _local(model)
         _instance = NoteIndex(vp, config.DATA_DIR / "indice", embedder)
         return _instance
 
@@ -329,7 +345,7 @@ def get_notion_index(cfg: dict) -> NoteIndex | None:
         if _notion_instance is not None and _notion_instance.vault_path == np and \
                 (_embedder_override is not None or _notion_instance.embedder.name == model):
             return _notion_instance
-        embedder = _embedder_override or LocalEmbedder(model, config.DATA_DIR / "modelos")
+        embedder = _embedder_override or _local(model)
         _notion_instance = NoteIndex(np, config.DATA_DIR / "indice-notion", embedder, folders=NOTION_FOLDERS)
         return _notion_instance
 

@@ -890,7 +890,7 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     if resultados_maos:
         convo[-1]["content"] = resultados_maos + "\n\n" + message
     try:
-        system += biblioteca.contexto(message)  # fontes ativas da biblioteca valem em qualquer conversa
+        system += biblioteca.contexto(message, cfg)  # fontes ativas da biblioteca valem em qualquer conversa
     except Exception as e:  # noqa: BLE001 - a biblioteca é extra
         log.warning("Biblioteca indisponível: %s", type(e).__name__)
     if chat and chat.get("kind") == "geral":  # o chat geral enxerga as outras conversas pelas notas do cofre
