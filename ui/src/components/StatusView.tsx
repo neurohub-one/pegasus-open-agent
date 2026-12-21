@@ -21,11 +21,11 @@ export function StatusView({ onConfiguracoes }: { onConfiguracoes: () => void })
       <div className="doc-head">
         <div className="doc-titles">
           <h2><Activity size={18} aria-hidden /> Status do Pegasus</h2>
-          <span className="doc-path">O que funciona, o que falta e como resolver. Nada aqui gasta crédito; para testar uma chave de verdade, use "Testar" em Configurações.</span>
+          <span className="muted">O que funciona, o que falta e como resolver. Nada aqui gasta crédito; para testar uma chave de verdade, use "Testar" em Configurações.</span>
         </div>
         <div className="doc-actions">
-          <button type="button" onClick={load}>Atualizar</button>
-          <button type="button" onClick={onConfiguracoes}>Configurações</button>
+          <button type="button" className="btn ghost" onClick={load}>Atualizar</button>
+          <button type="button" className="btn" onClick={onConfiguracoes}>Configurações</button>
         </div>
       </div>
       {erro && <div className="error" role="alert">{erro}</div>}

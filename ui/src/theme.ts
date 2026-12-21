@@ -1,22 +1,22 @@
-// Temas como troca de variáveis CSS. O tema padrão vem embutido; o tema dev só é baixado quando ativado.
+// Temas como troca de variáveis CSS. O Preto vem embutido; o Branco só é baixado quando ativado.
 
-export type Theme = 'padrao' | 'dev';
+export type Theme = 'padrao' | 'branco';
 export const THEMES: { id: Theme; label: string }[] = [
-  { id: 'padrao', label: 'Padrão' },
-  { id: 'dev', label: 'Dev' },
+  { id: 'padrao', label: 'Preto' },
+  { id: 'branco', label: 'Branco' },
 ];
 
 const KEY = 'pegasus.tema';
 const loaders: Record<Theme, (() => Promise<unknown>) | null> = {
   padrao: null,
-  dev: () => import('./themes/dev.css'),
+  branco: () => import('./themes/branco.css'),
 };
 const loaded = new Set<Theme>(['padrao']);
 
 export function savedTheme(): Theme {
   try {
     const t = localStorage.getItem(KEY);
-    return t === 'dev' ? 'dev' : 'padrao';
+    return t === 'branco' ? 'branco' : 'padrao';
   } catch {
     return 'padrao';
   }

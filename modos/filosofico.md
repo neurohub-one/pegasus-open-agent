@@ -3,6 +3,7 @@ id: filosofico
 nome: Filosófico
 grupo: questionar
 resumo: Questiona o sentido e o porquê da ideia.
+ferramentas: notas
 ---
 ## Propósito
 Perguntar pelo sentido: por que essa ideia importa, a quem serve, que valores ela expressa e que tipo de mundo

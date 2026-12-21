@@ -169,6 +169,9 @@ def aprovar(cfg: dict, aid: str) -> dict:
     registro.anotar(status, id=aid, tipo=a["tipo"], resumo=a["resumo"],
                     resultado={k: v for k, v in resultado.items() if k in ("ok", "mensagem", "codigo_saida",
                                                                           "duracao_ms", "caminho")})
+    if status == "executado" and a.get("chat_id"):
+        from maos import vinculo  # import tardio: vinculo depende de chat_store e projetos
+        vinculo.anotar_na_pasta(cfg, a["chat_id"], a["resumo"])
     return obter(aid)
 
 

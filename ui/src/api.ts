@@ -13,6 +13,25 @@ export interface Chat {
   project_id?: string | null;
   /** Fase 6: pasta vinculada (apelido/sub); vazio = herda do projeto ou usa a primeira permitida. */
   pasta?: string;
+  /** Conversa que nasceu de uma ideia de outra (do chat geral, por exemplo). */
+  origem?: string;
+}
+
+/** Biblioteca simples: um arquivo enviado, lido e com insights da IA. */
+export interface Fonte {
+  id: string;
+  titulo: string;
+  arquivo: string;
+  tipo: string;
+  tamanho: number;
+  caracteres: number;
+  ativa: boolean;
+  criada: string;
+  insights: 'esperando' | 'gerando' | 'pronto' | 'falhou' | 'desligado';
+  erro: string;
+  nota: string;
+  nota_insights: string;
+  resumo?: string;
 }
 
 export interface ProjectFile {
@@ -219,41 +238,12 @@ export interface Health {
   ok: boolean;
   app: string;
   ai?: { configured: string[]; chain: string[]; active: string | null };
+  vault_ok?: boolean;
 }
 
 export const PROVIDER_NAMES: Record<string, string> = {
   claude: 'Claude', gemini: 'Gemini', groq: 'Groq', nvidia: 'NVIDIA', local: 'Modelo local', opencode: 'OpenCode',
 };
-
-export interface PendentesItem {
-  arquivo: string;
-  em: string;
-  ok: boolean;
-  tipo?: string;
-  nota?: string;
-  erro?: string;
-  movido_para?: string;
-}
-
-export interface PendentesStatus {
-  ativo: boolean;
-  pasta: string;
-  pasta_existe: boolean;
-  na_fila: number;
-  transcreve_audio: boolean;
-  ultima_rodada: string | null;
-  recentes: PendentesItem[];
-  intervalo_min: number;
-}
-
-export interface PendentesRodada {
-  ok: boolean;
-  ativo: boolean;
-  ocupado?: boolean;
-  processados: { arquivo: string; tipo: string; nota: string; movido_para: string }[];
-  esperando: { arquivo: string; motivo: string }[];
-  erros: { arquivo: string; tipo: string | null; erro: string; tentativas: number; movido_para?: string }[];
-}
 
 export interface CelularStatus {
   ativo: boolean;
@@ -263,43 +253,6 @@ export interface CelularStatus {
   link: string;
   sessao_dias: number;
   de_fora: boolean;
-}
-
-export interface MidiaPlaca {
-  encontrada: boolean;
-  nome: string;
-  vram_gb: number;
-  nivel: string;
-  imagem: string;
-  video: string;
-}
-
-export interface MidiaItem {
-  id: string;
-  tipo: 'imagem' | 'video';
-  modo: 'pago' | 'local';
-  prompt: string;
-  modelo: string;
-  arquivo: string;
-  tamanho: number;
-  criado_em: string;
-}
-
-export interface MidiaStatus {
-  placa: MidiaPlaca;
-  pago: { chave: boolean; modelo_imagem: string; modelo_video: string };
-  local: { comfy_url: string; fluxo_imagem: boolean; fluxo_video: boolean };
-  proporcoes: { imagem: string[]; video: string[] };
-  itens: MidiaItem[];
-}
-
-export interface MidiaTarefa {
-  id: string;
-  tipo: string;
-  modo: string;
-  estado: 'gerando' | 'pronto' | 'erro';
-  erro: string;
-  item: MidiaItem | null;
 }
 
 export interface PesquisaEstado {
@@ -349,6 +302,7 @@ export interface PublicConfig {
   /** Fase 7: diário de sinais do espelho (local), desligado até a pessoa ligar. */
   perfil_ativo?: boolean;
   voz_motor?: string;
+  terminal_shell?: string;
   voz_kokoro?: string;
   voz_velocidade?: number;
   startup_enabled: boolean;
@@ -359,11 +313,6 @@ export interface PublicConfig {
   maos?: string;
   maos_pastas?: string;
   maos_tempo_limite?: number;
-  midia_modelo_imagem?: string;
-  midia_modelo_video?: string;
-  midia_comfy_url?: string;
-  midia_fluxo_imagem?: string;
-  midia_fluxo_video?: string;
 }
 
 /** Campos que o POST /api/config aceita. Chave vazia ou mascarada = manter a atual. */
@@ -493,23 +442,6 @@ export interface ArquivoAberto {
   hash: string;
   fim_de_linha: 'lf' | 'crlf';
   bytes: number;
-}
-
-/** Autoedição segura: cópia de trabalho do código do próprio Pegasus. */
-export interface Autoedicao {
-  id: string;
-  titulo: string;
-  status: 'ativa' | 'aplicada' | 'descartada' | 'revertida';
-  criado_em: number;
-  apelido: string;
-  arquivos: { caminho: string; adicionadas: string; removidas: string }[];
-  testes: { passou: boolean; em: number; duracao_s: number; resumo: string; saida: string } | null;
-  testes_validos: boolean;
-  /** A pessoa já viu o diff deste estado da cópia (os testes só rodam depois disso). */
-  diff_visto?: boolean;
-  testes_rodando?: boolean;
-  aplicado?: { antes: string; depois: string; em: number } | null;
-  erro?: string;
 }
 
 export interface RegistroMaos {
@@ -678,54 +610,13 @@ export interface ModoConversa {
   temas_referencia: string[];
   formato: string;
   limites: string[];
+  /** Modelo preferido do modo ('' = o da conversa) e ferramentas que ele usa (pesquisa, notas, pasta). */
+  modelo?: string;
+  ferramentas?: string[];
   referencias: ReferenciaModo[];
   aprovadas: number;
   sugeridas: number;
   fontes: string[];
-}
-
-export interface LeituraConselho {
-  modo: string;
-  nome: string;
-  etapa: 'entender' | 'ampliar' | 'questionar';
-  texto: string;
-}
-export interface RodadaConselho {
-  id: string;
-  situacao: 'rodando' | 'esperando' | 'pronto' | 'erro';
-  etapa: string;
-  nota: string;
-  titulo: string;
-  modos: string[];
-  motivo: string;
-  leituras: LeituraConselho[];
-  perguntas: string[];
-  respostas: string;
-  verificar: string[];
-  parecer: string;
-  caminho: string;
-  erro: string;
-  avisos: string[];
-}
-
-export interface PerguntaOtica {
-  id: string;
-  pergunta: string;
-  tipo: 'pessoa' | 'dados';
-  resposta: string;
-  fontes: string[];
-}
-export interface SessaoOticas {
-  id: string;
-  situacao: 'rodando' | 'esperando' | 'pronto' | 'erro';
-  etapa: string;
-  nota: string;
-  titulo: string;
-  oticas: { nome: string; por_que: string; perguntas: PerguntaOtica[] }[];
-  conclusao: string;
-  caminho: string;
-  erro: string;
-  avisos: string[];
 }
 
 // ---- Fase 5: biblioteca de conhecimento
@@ -938,23 +829,6 @@ async function enviarArquivo<T>(path: string, file: File): Promise<T> {
 const q = (path: string) => `path=${encodeURIComponent(path)}`;
 
 // ---- Fase 8: voz natural local (Kokoro)
-export interface MinhaVozAmostra {
-  nome: string;
-  ok: boolean;
-  segundos: number;
-  problemas: string[];
-}
-
-export interface MinhaVozStatus {
-  amostras: MinhaVozAmostra[];
-  prontidao: { nivel: 'falta' | 'pouco' | 'bom' | 'otimo'; texto: string; segundos_bons: number; gravacoes_boas: number; gravacoes: number };
-  servidor: { rodando: boolean; dispositivo: string; carregado: boolean };
-  comando: string;
-  comando_docker?: string;
-  ffmpeg: boolean;
-  pasta: string;
-}
-
 export interface VozStatus {
   motor: 'kokoro' | 'navegador' | 'propria';
   configurado: string;
@@ -981,6 +855,26 @@ export async function falarKokoro(texto: string, signal?: AbortSignal): Promise<
 
 export const api = {
   listChats: () => request<{ chats: Chat[] }>('GET', '/api/chats').then((d) => d.chats),
+  chatGeral: () => request<{ chat: Chat }>('GET', '/api/chats/geral').then((d) => d.chat),
+  virarConversa: (id: string, texto: string) =>
+    request<{ chat: Chat }>('POST', `/api/chats/${encodeURIComponent(id)}/virar-conversa`, { texto }).then((d) => d.chat),
+  fontes: () => request<{ fontes: Fonte[]; extensoes: string[] }>('GET', '/api/biblioteca'),
+  enviarFonte: async (f: File) => {
+    const res = await fetch('/api/biblioteca', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(f.name) },
+      body: f,
+    });
+    const d = (await res.json().catch(() => null)) as { error?: string; code?: string; fonte?: Fonte } | null;
+    if (!res.ok || !d?.fonte) throw new ApiError(d?.error || `Erro HTTP ${res.status}`, res.status, d?.code);
+    return d.fonte;
+  },
+  ativarFonte: (id: string, ativa: boolean) =>
+    request<{ fonte: Fonte }>('PATCH', `/api/biblioteca/${encodeURIComponent(id)}`, { ativa }).then((d) => d.fonte),
+  refazerInsights: (id: string) =>
+    request<{ fonte: Fonte }>('POST', `/api/biblioteca/${encodeURIComponent(id)}/insights`, {}).then((d) => d.fonte),
+  apagarFonte: (id: string) => request<{ ok: boolean }>('DELETE', `/api/biblioteca/${encodeURIComponent(id)}`),
+  salvarTerminal: (terminal_shell: 'powershell' | 'gitbash') => request<PublicConfig>('POST', '/api/config', { terminal_shell }),
   getChat: (id: string) =>
     request<{ chat: Chat; messages: Message[] }>('GET', `/api/chats/${encodeURIComponent(id)}`),
   /** Manda para a lixeira (volta em até 30 dias) e recusa os pedidos de aprovação pendentes da conversa. */
@@ -992,18 +886,6 @@ export const api = {
   voz: () => request<VozStatus>('GET', '/api/voz'),
   salvarVoz: (campos: { voz_motor?: string; voz_kokoro?: string; voz_velocidade?: string }) =>
     request<PublicConfig>('POST', '/api/config', campos),
-  minhaVoz: () => request<MinhaVozStatus>('GET', '/api/voz/minha'),
-  apagarMinhaVoz: (nome: string) => request<{ ok: boolean }>('DELETE', `/api/voz/minha/${encodeURIComponent(nome)}`),
-  enviarMinhaVoz: async (f: File) => {
-    const res = await fetch('/api/voz/minha', {
-      method: 'POST',
-      headers: { 'Content-Type': f.type || 'application/octet-stream', 'X-Filename': encodeURIComponent(f.name) },
-      body: f,
-    });
-    const d = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
-    if (!res.ok) throw new ApiError(d?.error || `Erro HTTP ${res.status}`, res.status, d?.code);
-    return d;
-  },
   baixarVoz: () => request<{ download: VozStatus['download'] }>('POST', '/api/voz/baixar', {}),
   lixeira: () => request<{ chats: ChatNaLixeira[]; dias: number }>('GET', '/api/lixeira'),
   diario: (dias = 30) => request<Diario>('GET', `/api/perfil?dias=${encodeURIComponent(String(dias))}`),
@@ -1017,23 +899,12 @@ export const api = {
   senhaCelular: (senha: string) => request<CelularStatus>('POST', '/api/celular/senha', { senha }),
   encerrarCelular: () => request<{ ok: boolean }>('POST', '/api/celular/encerrar', {}),
   sairCelular: () => request<{ ok: boolean }>('POST', '/api/celular/sair', {}),
-  midia: () => request<MidiaStatus>('GET', '/api/midia'),
-  gerarMidia: (pedido: { tipo: string; modo: string; prompt: string; proporcao: string; confirmar: boolean }) =>
-    request<{ tarefa: MidiaTarefa }>('POST', '/api/midia/gerar', pedido).then((d) => d.tarefa),
-  midiaTarefa: (id: string) => request<{ tarefa: MidiaTarefa }>('GET', `/api/midia/tarefas/${encodeURIComponent(id)}`).then((d) => d.tarefa),
-  midiaUrl: (id: string) => `/api/midia/${encodeURIComponent(id)}/arquivo`,
-  apagarMidia: (id: string) => request<{ ok: boolean }>('DELETE', `/api/midia/${encodeURIComponent(id)}`),
-  salvarMidia: (campos: { midia_modelo_imagem: string; midia_modelo_video: string; midia_comfy_url: string; midia_fluxo_imagem: string; midia_fluxo_video: string }) =>
-    request<PublicConfig>('POST', '/api/config', campos),
   evolucao: () => request<Evolucao>('GET', '/api/evolucao'),
   decidirSugestao: (id: number, aceitar: boolean) =>
     request<{ situacao: string }>('POST', `/api/evolucao/sugestoes/${encodeURIComponent(String(id))}/${aceitar ? 'aceitar' : 'recusar'}`, {}),
   removerPreferencia: (id: number) => request<{ ok: boolean }>('DELETE', `/api/evolucao/preferencias/${encodeURIComponent(String(id))}`),
   lembreteFeito: (id: number) => request<{ ok: boolean }>('POST', `/api/evolucao/lembretes/${encodeURIComponent(String(id))}/feito`, {}),
   removerLembrete: (id: number) => request<{ ok: boolean }>('DELETE', `/api/evolucao/lembretes/${encodeURIComponent(String(id))}`),
-  pendentes: () => request<PendentesStatus>('GET', '/api/pendentes'),
-  salvarPendentes: (pasta: string) => request<PublicConfig>('POST', '/api/config', { pendentes_pasta: pasta }),
-  processarPendentes: () => request<PendentesRodada & { status: PendentesStatus }>('POST', '/api/pendentes/processar', {}),
   gerarRetrato: () => request<{ retrato: Retrato }>('POST', '/api/perfil/retrato', {}).then((d) => d.retrato),
   restaurarChat: (id: string) =>
     request<{ chat: Chat }>('POST', `/api/lixeira/${encodeURIComponent(id)}/restaurar`, {}).then((d) => d.chat),
@@ -1122,19 +993,6 @@ export const api = {
   apagarReferencia: (modo: string, id: string) =>
     request<{ ok: boolean }>('DELETE', `/api/modos/${encodeURIComponent(modo)}/referencias/${encodeURIComponent(id)}`),
 
-  conselhoEstimativa: (modos: string[]) =>
-    request<{ chamadas_forte: number; pesquisas_max: number }>('GET', `/api/conselho/estimativa?modos=${encodeURIComponent(modos.join(','))}`),
-  conselho: (body: { nota?: string; texto?: string; modos?: string[]; perguntar?: boolean }) =>
-    request<{ rodada: RodadaConselho }>('POST', '/api/conselho', body).then((d) => d.rodada),
-  rodadaConselho: (id: string) => request<{ rodada: RodadaConselho }>('GET', `/api/conselho/${encodeURIComponent(id)}`).then((d) => d.rodada),
-  responderConselho: (id: string, body: { respostas?: string; seguir?: boolean }) =>
-    request<{ rodada: RodadaConselho }>('POST', `/api/conselho/${encodeURIComponent(id)}/responder`, body).then((d) => d.rodada),
-
-  oticas: (body: { nota?: string; texto?: string }) => request<{ sessao: SessaoOticas }>('POST', '/api/oticas', body).then((d) => d.sessao),
-  sessaoOticas: (id: string) => request<{ sessao: SessaoOticas }>('GET', `/api/oticas/${encodeURIComponent(id)}`).then((d) => d.sessao),
-  responderOticas: (id: string, respostas: Record<string, string>, concluir = false) =>
-    request<{ sessao: SessaoOticas }>('POST', `/api/oticas/${encodeURIComponent(id)}/responder`, { respostas, concluir }).then((d) => d.sessao),
-
   acervo: () => request<Acervo>('GET', '/api/conhecimento'),
   conceito: (nome: string, lente = 'padrao') =>
     request<ConceitoVisto>('GET', `/api/conhecimento/conceito?nome=${encodeURIComponent(nome)}&lente=${encodeURIComponent(lente)}`),
@@ -1190,17 +1048,6 @@ export const api = {
   maosSalvar: (caminho: string, conteudo: string, hash: string | null, criar = false) =>
     request<{ caminho: string; hash: string }>('PUT', '/api/maos/arquivo', { caminho, conteudo, hash, criar }),
 
-  autoedicoes: () => request<{ sessoes: Autoedicao[] }>('GET', '/api/autoedicao').then((d) => d.sessoes),
-  autoedicaoIniciar: (titulo: string) =>
-    request<{ sessao: Autoedicao }>('POST', '/api/autoedicao', { titulo }).then((d) => d.sessao),
-  autoedicaoDiff: (id: string) =>
-    request<{ diff: string; cortado: boolean; alertas: string[] }>('GET', `/api/autoedicao/${id}/diff`),
-  autoedicaoTestar: (id: string) => request<{ sessao: Autoedicao }>('POST', `/api/autoedicao/${id}/testar`, {}),
-  autoedicaoObter: (id: string) =>
-    request<{ sessao: Autoedicao; testes: Autoedicao['testes'] }>('GET', `/api/autoedicao/${id}`),
-  autoedicaoAplicar: (id: string) => request<{ mensagem: string }>('POST', `/api/autoedicao/${id}/aplicar`, {}),
-  autoedicaoReverter: (id: string) => request<{ mensagem: string }>('POST', `/api/autoedicao/${id}/reverter`, {}),
-  autoedicaoDescartar: (id: string) => request<{ ok: boolean }>('POST', `/api/autoedicao/${id}/descartar`, {}),
 
   maosStatus: () => request<MaosStatus>('GET', '/api/maos'),
   liberarPasta: (caminho: string) => request<{ ok: boolean; nome: string; ja_estava: boolean }>('POST', '/api/maos/pastas', { caminho }),

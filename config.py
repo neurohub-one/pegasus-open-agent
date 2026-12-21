@@ -117,6 +117,7 @@ DEFAULTS = {
     "terminal_max_sessoes": "6",
     "terminal_ocioso_min": "60",  # minutos sem nenhuma janela conectada até o shell fechar sozinho
     "terminal_buffer_kb": "256",  # histórico que volta ao reconectar
+    "terminal_shell": "powershell",  # powershell ou gitbash (Git Bash do Git para Windows)
     "claude_code_caminho": "",  # vazio = procurar o `claude` no PATH
     # Fase 7: diário de sinais do espelho (perfil.py). Local, fora do OneDrive; desligado até a pessoa ligar.
     "perfil_ativo": "false",
@@ -124,23 +125,14 @@ DEFAULTS = {
     "voz_motor": "auto",
     "voz_kokoro": "pf_dora",
     "voz_velocidade": "1.0",
-    # Voz própria (voz_propria.py, docs/VOZ.md): servidor do XTTS v2 neste PC. VOZ_MOTOR=propria para usar.
-    "voz_propria_url": "http://127.0.0.1:8020",
-    # Fase 8: pasta de pendentes (pendentes.py). Vazio = desligado. O celular salva ideias e áudios ali.
-    "pendentes_pasta": "",
     # Fase 8: Pegasus no celular pelo `tailscale serve` (celular.py, docs/CELULAR.md). Desligado por padrão.
     # A senha não fica aqui: só o hash, em PEGASUS_DATA_DIR/celular.json.
     "celular_ativo": "false",
     "celular_endereco": "",
-    # Fase 8: imagem e vídeo (midia.py, docs/MIDIA.md). Pago = chave do Gemini; local = ComfyUI neste PC.
-    "midia_modelo_imagem": "gemini-2.5-flash-image",
-    "midia_modelo_video": "",  # vazio = vídeo pago desligado até escolher um modelo que a chave libera
-    "midia_comfy_url": "http://127.0.0.1:8188",
-    "midia_fluxo_imagem": "",  # fluxo do ComfyUI salvo em "formato API", com {{PROMPT}}
-    "midia_fluxo_video": "",
 }
 KEYS = list(DEFAULTS.keys())
-VOZ_MOTORES = ("auto", "kokoro", "navegador", "propria")
+VOZ_MOTORES = ("auto", "kokoro", "navegador")
+TERMINAL_SHELLS = ("powershell", "gitbash")
 VOZES_KOKORO = ("pf_dora", "pm_alex", "pm_santa")
 
 _lock = threading.RLock()
@@ -346,6 +338,8 @@ def load_config() -> dict:
         cfg["modelos_reserva"] = "todos"
     cfg["busca_semantica"] = _as_bool(raw["busca_semantica"])
     cfg["perfil_ativo"] = _as_bool(raw["perfil_ativo"])
+    if cfg.get("terminal_shell") not in TERMINAL_SHELLS:
+        cfg["terminal_shell"] = "powershell"
     if cfg["voz_motor"] not in VOZ_MOTORES:
         cfg["voz_motor"] = "auto"
     if cfg["voz_kokoro"] not in VOZES_KOKORO:
@@ -450,11 +444,10 @@ def save_config(updates: dict) -> dict:
                 if num < 0 or num > 1_000_000_000:
                     raise ValueError("Limite de cota fora do intervalo.")
                 value = str(num)
-            elif key == "voz_propria_url":
-                import voz_propria
-                merged[key] = voz_propria.validar_url(value) or DEFAULTS[key]
-                changed = True
-                continue
+            elif key == "terminal_shell":
+                value = str(value).strip().lower()
+                if value not in TERMINAL_SHELLS:
+                    raise ValueError("Terminal inválido (use powershell ou gitbash).")
             elif key == "voz_motor":
                 value = str(value).strip()
                 if value not in VOZ_MOTORES:
@@ -494,45 +487,9 @@ def save_config(updates: dict) -> dict:
                 merged[key] = value
                 changed = True
                 continue
-            elif key == "pendentes_pasta":
-                value = str(value or "").strip().strip('"')
-                if value:
-                    if len(value) > 1000 or "\n" in value or "\r" in value:
-                        raise ValueError("Caminho da pasta de pendentes inválido.")
-                    if not (Path(value).expanduser().is_absolute() or re.match(r"^[A-Za-z]:[\\/]", value)):
-                        raise ValueError("Use o caminho completo da pasta de pendentes (ex.: C:\\Users\\...\\OneDrive\\Pegasus-Pendentes).")
-                    cofre = str(merged.get("obsidian_vault_path") or DEFAULTS["obsidian_vault_path"])
-                    a = os.path.normcase(os.path.normpath(str(Path(value).expanduser())))
-                    b = os.path.normcase(os.path.normpath(str(Path(cofre).expanduser())))
-                    if a == b or a.startswith(b + os.sep):
-                        raise ValueError("A pasta de pendentes não pode ficar dentro do cofre do Obsidian.")
-                # Vazio é válido aqui: desliga a pasta de pendentes.
-                merged[key] = value
-                changed = True
-                continue
             elif key == "celular_endereco":
                 import celular
                 merged[key] = celular.validar_endereco(value)  # vazio desliga
-                changed = True
-                continue
-            elif key in ("midia_modelo_imagem", "midia_modelo_video"):
-                value = str(value or "").strip()
-                if value and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._\-]{0,99}", value):
-                    raise ValueError("Nome de modelo inválido.")
-                merged[key] = value  # vazio desliga
-                changed = True
-                continue
-            elif key == "midia_comfy_url":
-                import midia
-                merged[key] = midia.validar_comfy_url(value) or DEFAULTS[key]
-                changed = True
-                continue
-            elif key in ("midia_fluxo_imagem", "midia_fluxo_video"):
-                value = str(value or "").strip().strip('"')
-                if value and (len(value) > 1000 or "\n" in value or not (
-                        Path(value).expanduser().is_absolute() or re.match(r"^[A-Za-z]:[\\/]", value))):
-                    raise ValueError("Use o caminho completo do arquivo do fluxo do ComfyUI (.json).")
-                merged[key] = value
                 changed = True
                 continue
             elif key == "maos_tempo_limite":
@@ -667,16 +624,11 @@ def public_config(cfg=None) -> dict:
         "auto_send_voice": cfg["auto_send_voice"],
         "perfil_ativo": cfg["perfil_ativo"],
         "voz_motor": cfg["voz_motor"],
+        "terminal_shell": cfg["terminal_shell"],
         "voz_kokoro": cfg["voz_kokoro"],
         "voz_velocidade": cfg["voz_velocidade"],
-        "pendentes_pasta": cfg["pendentes_pasta"],
         "celular_ativo": cfg["celular_ativo"],
         "celular_endereco": cfg["celular_endereco"],
-        "midia_modelo_imagem": cfg["midia_modelo_imagem"],
-        "midia_modelo_video": cfg["midia_modelo_video"],
-        "midia_comfy_url": cfg["midia_comfy_url"],
-        "midia_fluxo_imagem": cfg["midia_fluxo_imagem"],
-        "midia_fluxo_video": cfg["midia_fluxo_video"],
         "maos": cfg["maos"],
         "maos_pastas": cfg["maos_pastas"],
         "maos_tempo_limite": cfg["maos_tempo_limite"],

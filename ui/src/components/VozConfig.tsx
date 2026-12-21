@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { api, type VozStatus } from '../api';
 import { esquecerVozLocal } from '../speech';
 import { progressoDownload } from '../vozlocal';
-import { MinhaVoz } from './MinhaVoz';
 
 /** Fase 8: voz natural local (Kokoro). O modelo só é baixado quando a pessoa pede. */
 export function VozConfig() {
@@ -49,7 +48,6 @@ export function VozConfig() {
           <option value="auto">Automático (Kokoro quando estiver baixado)</option>
           <option value="kokoro">Kokoro</option>
           <option value="navegador">Voz do navegador</option>
-          <option value="propria">Minha voz (XTTS, precisa do servidor da voz)</option>
         </select>
       </div>
       <div className="field-row">
@@ -76,7 +74,6 @@ export function VozConfig() {
       ) : (
         <p className="muted small">Modelo do Kokoro baixado e conferido.</p>
       )}
-      <MinhaVoz onMudou={() => { esquecerVozLocal(); void load(); }} />
     </section>
   );
 }

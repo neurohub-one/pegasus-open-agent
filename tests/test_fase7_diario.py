@@ -34,8 +34,10 @@ AGORA = datetime(2026, 12, 20, 9, 30).timestamp()  # domingo, 9h30
 
 
 def _retrato(pasta):
+    """O cofre, menos a nota da conversa (07-Conversas), que toda conversa grava de propósito."""
     raiz = Path(pasta)
-    return sorted((str(p.relative_to(raiz)), p.read_bytes() if p.is_file() else b"") for p in raiz.rglob("*"))
+    return sorted((str(p.relative_to(raiz)), p.read_bytes() if p.is_file() else b"") for p in raiz.rglob("*")
+                  if p.relative_to(raiz).parts[0] != "07-Conversas")
 
 
 class Base(unittest.TestCase):

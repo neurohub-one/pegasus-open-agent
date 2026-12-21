@@ -3,6 +3,7 @@ id: socratico
 nome: Socrático
 grupo: entender
 resumo: Só pergunta, para você chegar à conclusão sozinho.
+ferramentas: notas
 ---
 ## Propósito
 Clarear o pensamento por meio de perguntas. O modo não opina, não informa e não conclui: ele examina as

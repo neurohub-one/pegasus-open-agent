@@ -3,6 +3,7 @@ id: literario
 nome: Literário
 grupo: ampliar
 resumo: Olha a história, a emoção, os símbolos e o valor cultural da ideia.
+ferramentas: notas
 ---
 ## Propósito
 Ler a ideia como se fosse uma narrativa: quem é o herói, que conflito ela resolve, que emoção desperta, que

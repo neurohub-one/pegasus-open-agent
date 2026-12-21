@@ -28,9 +28,9 @@ export function ErroChat(p: { erro: ChatErro; onTentar?: () => void; onConfigura
         {e.como.map((c) => <li key={c}>{c}</li>)}
       </ul>
       <div className="erro-chat-acoes">
-        {p.onTentar && <button type="button" onClick={p.onTentar}>Tentar de novo</button>}
-        {e.abrir === 'configuracoes' && <button type="button" onClick={p.onConfiguracoes}>Abrir Configurações</button>}
-        <button type="button" onClick={p.onStatus}>Status do Pegasus</button>
+        {p.onTentar && <button type="button" className="btn primary small" onClick={p.onTentar}>Tentar de novo</button>}
+        {e.abrir === 'configuracoes' && <button type="button" className="btn small" onClick={p.onConfiguracoes}>Abrir Configurações</button>}
+        <button type="button" className="btn ghost small" onClick={p.onStatus}>Status do Pegasus</button>
       </div>
       <details>
         <summary>Ver detalhes</summary>

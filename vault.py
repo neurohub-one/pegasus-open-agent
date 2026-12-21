@@ -14,11 +14,18 @@ FOLDER_LABELS = {
     "02-Ideias-Avaliadas": "Ideias Avaliadas",
     "03-Decisoes": "Decisões",
     "04-Projetos-OpenCode": "Projetos OpenCode",
+    "07-Conversas": "Conversas",
+    "09-Biblioteca": "Biblioteca",
+    "10-Insights": "Insights",
 }
+# Pastas que aparecem na lista de notas: as 4 de ideias e as da memória do Pegasus (conversas, biblioteca e insights).
+TREE_FOLDERS = [*FOLDERS, "07-Conversas", "09-Biblioteca", "10-Insights"]
 # Gráficos e esquemas gerados nas respostas (Fase 3): fora das 4 pastas de ideias, mas legíveis pela API.
 ASSETS_FOLDER = "05-Assets"
 CONHECIMENTO_FOLDER = "06-Conhecimento"  # Fase 5: biblioteca (conhecimento.py)
 CONVERSAS_FOLDER = "07-Conversas"  # Fase 5: conversas importadas de outros chats (importador.py)
+BIBLIOTECA_FOLDER = "09-Biblioteca"  # fontes que a pessoa enviou (biblioteca.py): uma ficha por arquivo
+INSIGHTS_FOLDER = "10-Insights"  # insights que a IA tirou de cada fonte da biblioteca
 CONSELHO_FOLDER = "08-Conselho"  # Fase 6: pareceres do Conselho (conselho.py)
 MAX_NOTE_BYTES = 2 * 1024 * 1024
 
@@ -99,7 +106,8 @@ def resolve_note_path(vault_path: str, rel_path: str) -> Path:
     if not target.is_relative_to(root) or target.suffix.lower() != ".md":
         raise ValueError("Caminho de nota inválido")
     parts = target.relative_to(root).parts
-    if len(parts) < 2 or parts[0] not in (*FOLDERS, ASSETS_FOLDER, CONHECIMENTO_FOLDER, CONVERSAS_FOLDER, CONSELHO_FOLDER) or any(p.startswith(".") for p in parts):
+    if len(parts) < 2 or parts[0] not in (*FOLDERS, ASSETS_FOLDER, CONHECIMENTO_FOLDER, CONVERSAS_FOLDER, CONSELHO_FOLDER,
+                                         BIBLIOTECA_FOLDER, INSIGHTS_FOLDER) or any(p.startswith(".") for p in parts):
         raise ValueError("Caminho de nota inválido")
     return target
 
@@ -351,8 +359,10 @@ def get_tree(vault_path: str, q=None) -> dict:
     ensure_vault(vault_path)
     terms = [t for t in normalize_text(q or "").split() if t]
     folders = []
-    for folder in FOLDERS:
+    for folder in TREE_FOLDERS:
         notes = _iter_folder(vault_path, folder)
+        if folder not in FOLDERS and not notes and not terms:
+            continue  # pasta da memória ainda vazia: não aparece
         if terms:
             notes = [n for n in notes
                      if all(t in normalize_text(n["title"] + "\n" + n["filename"] + "\n" + n["body"]) for t in terms)]

@@ -4,8 +4,6 @@ import { Toggle } from './Toggle';
 import { LiberarPasta } from './LiberarPasta';
 import { VozConfig } from './VozConfig';
 import { PesquisaConfig } from './PesquisaConfig';
-import { PendentesConfig } from './PendentesConfig';
-import { CelularConfig } from './CelularConfig';
 import { api, configDiff, cotaTexto, type ConfigUpdate, type Custos, type ProviderName, type PublicConfig } from '../api';
 import type { SecaoConfig } from '../primeiroUso';
 
@@ -46,10 +44,12 @@ function formFrom(cfg: PublicConfig): Required<ConfigUpdate> {
 
 const usd = (n: number) => `US$ ${n.toFixed(2)}`;
 
-// Só o essencial (pedido do Lucas, 20/12/2026): modelos, pesquisa e dados.
+// Só o essencial (pedido do Lucas, 20/12/2026): modelos, pesquisa, pastas do PC, voz e dados.
 const SECOES: { id: SecaoConfig; rotulo: string }[] = [
   { id: 'modelos', rotulo: 'Modelos' },
   { id: 'pesquisa', rotulo: 'Pesquisa' },
+  { id: 'computador', rotulo: 'Pastas e terminal' },
+  { id: 'voz', rotulo: 'Voz' },
   { id: 'dados', rotulo: 'Dados' },
 ];
 const LS_ABA = 'pegasus.configAba';
@@ -65,7 +65,7 @@ function abaInicial(pedida?: SecaoConfig): SecaoConfig {
   return 'modelos';
 }
 
-export function SettingsView({ secao }: { secao?: SecaoConfig } = {}) {
+export function SettingsView({ secao, onLixeira }: { secao?: SecaoConfig; onLixeira?: () => void } = {}) {
   const [aba, setAbaState] = useState<SecaoConfig>(() => abaInicial(secao));
   useEffect(() => {
     if (secao) setAbaState(secao);
@@ -291,10 +291,10 @@ export function SettingsView({ secao }: { secao?: SecaoConfig } = {}) {
 
       {aba === 'computador' && (<>
       <section className="card">
-        <h3><Hand size={16} aria-hidden /> Mãos no computador</h3>
+        <h3><Hand size={16} aria-hidden /> Pastas do computador</h3>
         <p className="muted">
-          Pastas que a IA pode ver, uma por linha. Ler é livre dentro delas; criar, editar, mover arquivos e rodar comandos
-          sempre pedem sua aprovação, um por um. Fora delas, tudo é negado. Vazio = desligado.
+          Pastas que o Pegasus pode usar, uma por linha. Em cada conversa você vincula uma delas pelo "+": a IA e o OpenCode
+          leem ali à vontade; criar, editar, mover arquivos e rodar comandos sempre pedem sua aprovação, um por um.
         </p>
         <div className="field-row">
           <label htmlFor="maos-pastas">Pastas permitidas</label>
@@ -319,13 +319,21 @@ export function SettingsView({ secao }: { secao?: SecaoConfig } = {}) {
           <label htmlFor="maos-tempo">Tempo máximo de um comando (s)</label>
           <input id="maos-tempo" inputMode="numeric" value={form.maos_tempo_limite} onChange={(e) => set('maos_tempo_limite', e.target.value)} />
         </div>
+        <div className="field-row">
+          <label htmlFor="terminal-shell">Terminal da conversa</label>
+          <select
+            id="terminal-shell"
+            value={cfg.terminal_shell || 'powershell'}
+            onChange={(e) => void api.salvarTerminal(e.target.value as 'powershell' | 'gitbash').then(setCfg).catch(() => undefined)}
+          >
+            <option value="powershell">PowerShell</option>
+            <option value="gitbash">Git Bash</option>
+          </select>
+        </div>
         {cfg.maos === 'desligado' && <p className="err-text">Desligado no .env (MAOS=desligado).</p>}
       </section>
 
-      <PendentesConfig />
       </>)}
-
-      {aba === 'celular' && <CelularConfig />}
 
       {aba === 'dados' && (
       <section className="card">
@@ -337,6 +345,15 @@ export function SettingsView({ secao }: { secao?: SecaoConfig } = {}) {
         </p>
         <p className="muted">Conversas e banco: <code>{cfg.data_dir}</code></p>
         {cfg.data_dir_cloud_synced && <p className="err-text">A pasta de dados está numa pasta sincronizada (ex.: OneDrive). Mova para fora dela.</p>}
+        <p className="muted">
+          Cada conversa deixa uma nota em <code>07-Conversas</code>; a Biblioteca usa <code>09-Biblioteca</code> e{' '}
+          <code>10-Insights</code>. Só o Pegasus escreve nessas pastas: o OpenCode e as outras IAs só leem.
+        </p>
+        {onLixeira && (
+          <div>
+            <button type="button" className="btn small" onClick={onLixeira}>Conversas apagadas (lixeira)</button>
+          </div>
+        )}
       </section>
       )}
     </div>

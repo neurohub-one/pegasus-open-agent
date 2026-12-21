@@ -169,7 +169,8 @@ class Gerenciador:
             abertos = [s.resumo() for s in self.sessoes.values()]
             if max(pty_terminal.total(), len(self.sessoes)) >= maximo:
                 raise LimiteTerminais(sorted(abertos, key=lambda a: (a["janelas"] > 0, a["desde"])), maximo)
-            sessao = self.fabrica(cwd, limite=maximo)
+            shell = cfg.get("terminal_shell")
+            sessao = self.fabrica(cwd, limite=maximo, **({"shell": shell} if shell else {}))
             sg = SessaoGerida(self, chave, pasta, sessao, int(cfg.get("terminal_buffer_kb") or 256) * 1024)
             self.sessoes[chave] = sg
         registro.anotar("terminal_aberto", chave=chave, pasta=pasta)

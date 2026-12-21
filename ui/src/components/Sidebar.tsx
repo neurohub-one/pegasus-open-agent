@@ -2,10 +2,10 @@ import { useState } from 'react';
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import {
   ChevronDown, ChevronRight, Check, Ellipsis, MessageSquarePlus,
-  Pencil, Pin, PinOff, Plus, Settings, Trash2, Search, Activity,
+  Pencil, Pin, PinOff, Plus, Settings, Trash2, Search, Activity, Lightbulb, Library, Moon, Sun,
 } from 'lucide-react';
 import { OC_ACTIVE, type Chat, type VaultFolder } from '../api';
-import { THEMES, type Theme } from '../theme';
+import type { Theme } from '../theme';
 
 /** Menu lateral enxuto (pedido do Lucas, 20/12/2026): conversas, notas, Status e Configurações. */
 interface Props {
@@ -24,6 +24,11 @@ interface Props {
   onGuardar: (id: string, ideiasNaInbox: boolean) => void;
   onStatus?: () => void;
   statusActive?: boolean;
+  /** Conversa fixa para despejar ideias, ligada às outras pelas notas do Obsidian. */
+  onChatGeral: () => void;
+  geralActive?: boolean;
+  onBiblioteca: () => void;
+  bibliotecaActive?: boolean;
   onNew: () => void;
   onOpenNote: (path: string) => void;
   onNewNote: (folder: string) => void;
@@ -33,12 +38,16 @@ interface Props {
   onTheme: (t: Theme) => void;
 }
 
+/** Pastas onde a pessoa cria nota; Conversas, Biblioteca e Insights são escritas só pelo Pegasus. */
+const PASTAS_DE_NOTAS = ['01-Inbox', '02-Ideias-Avaliadas', '03-Decisoes', '04-Projetos-OpenCode'];
+
 export function Sidebar(p: Props) {
   const [open, setOpen] = useState<Record<string, boolean>>({ '01-Inbox': true });
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const [ideiasNaInbox, setIdeiasNaInbox] = useState(false);
   const term = p.search.trim().toLowerCase();
-  const chats = term ? p.chats.filter((c) => (c.title || '').toLowerCase().includes(term)) : p.chats;
+  const semGeral = p.chats.filter((c) => c.kind !== 'geral'); // o chat geral tem lugar próprio, no topo
+  const chats = term ? semGeral.filter((c) => (c.title || '').toLowerCase().includes(term)) : semGeral;
   const pinned = chats.filter((c) => c.pinned);
   // Menu simples: todas as conversas numa lista só (as de projeto e as antigas do OpenCode também).
   const rest = chats.filter((c) => !c.pinned);
@@ -155,6 +164,16 @@ export function Sidebar(p: Props) {
       <button type="button" className="new-chat" onClick={p.onNew}>
         <MessageSquarePlus size={16} aria-hidden /> Nova conversa
       </button>
+      <nav className="sb-nav" aria-label="Atalhos">
+        <button type="button" className={'nav-item' + (p.geralActive ? ' active' : '')} onClick={p.onChatGeral}
+          title="Conversa fixa para despejar ideias; ela enxerga as outras conversas pelas notas do Obsidian">
+          <Lightbulb size={16} aria-hidden /> Chat geral
+        </button>
+        <button type="button" className={'nav-item' + (p.bibliotecaActive ? ' active' : '')} onClick={p.onBiblioteca}
+          title="Arquivos que você enviou: as fontes ativas valem em qualquer conversa">
+          <Library size={16} aria-hidden /> Biblioteca
+        </button>
+      </nav>
       <div className="sb-scroll">
         <div className="sb-group" role="group" aria-label="Conversas">
           {pinned.length > 0 && (
@@ -200,9 +219,11 @@ export function Sidebar(p: Props) {
                       <span>{f.label}</span>
                       <small>{f.count}</small>
                     </button>
-                    <button type="button" className="icon-btn xs" title={`Nova nota em ${f.label}`} aria-label={`Nova nota em ${f.label}`} onClick={() => p.onNewNote(f.name)}>
-                      <Plus size={14} aria-hidden />
-                    </button>
+                    {PASTAS_DE_NOTAS.includes(f.name) && (
+                      <button type="button" className="icon-btn xs" title={`Nova nota em ${f.label}`} aria-label={`Nova nota em ${f.label}`} onClick={() => p.onNewNote(f.name)}>
+                        <Plus size={14} aria-hidden />
+                      </button>
+                    )}
                   </div>
                   {isOpen && (
                     <ul className="chat-list nested">
@@ -239,13 +260,15 @@ export function Sidebar(p: Props) {
           <button type="button" className="mini-btn" onClick={p.onSettings}>
             <Settings size={13} aria-hidden /> Configurações
           </button>
-          <select aria-label="Tema" title="Tema" value={p.theme} onChange={(e) => p.onTheme(e.target.value as Theme)}>
-            {THEMES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-              </option>
-            ))}
-          </select>
+          <button
+            type="button"
+            className="icon-btn tema-btn"
+            onClick={() => p.onTheme(p.theme === 'branco' ? 'padrao' : 'branco')}
+            aria-label={p.theme === 'branco' ? 'Usar o tema preto' : 'Usar o tema branco'}
+            title={p.theme === 'branco' ? 'Tema preto' : 'Tema branco'}
+          >
+            {p.theme === 'branco' ? <Moon size={16} aria-hidden /> : <Sun size={16} aria-hidden />}
+          </button>
         </div>
       </div>
     </aside>

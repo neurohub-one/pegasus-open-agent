@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import '@xterm/xterm/css/xterm.css';
-import { assumir, entrada, esperaReconexao, interpretar, pedirClaude, redimensionar, urlTerminal } from '../terminalws';
+import { assumir, entrada, esperaReconexao, interpretar, pedirClaude, pedirOpencode, redimensionar, urlTerminal } from '../terminalws';
 
 export type EstadoTerminal = 'conectando' | 'aberto' | 'reconectando' | 'fechado';
 
@@ -20,7 +20,7 @@ interface Props {
   /** Muda para esta janela assumir a escrita. */
   assumirSinal?: number;
   /** Fase 6 (N4): botão Claude Code (o servidor escreve `claude` ou `claude --continue`). */
-  claudeSinal?: { continuar: boolean; n: number } | null;
+  claudeSinal?: { continuar: boolean; n: number; programa?: 'claude' | 'opencode' } | null;
   /** Fase 6 (N5): o trecho selecionado agora no terminal. */
   onSelecao?: (texto: string) => void;
 }
@@ -129,7 +129,7 @@ export function TerminalPanel({ pasta, chave, semBarra, onEstado, reabrir: reabr
   }, [assumirSinal]);
 
   useEffect(() => {
-    if (claudeSinal && wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.send(pedirClaude(claudeSinal.continuar));
+    if (claudeSinal && wsRef.current?.readyState === WebSocket.OPEN) wsRef.current.send(claudeSinal.programa === 'opencode' ? pedirOpencode() : pedirClaude(claudeSinal.continuar));
   }, [claudeSinal?.n]);
 
   return (

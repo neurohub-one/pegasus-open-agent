@@ -43,6 +43,8 @@ TIPOS_REF = ("livro", "artigo", "estudo", "outro")
 BASES_REF = ("cientifica", "mista", "opiniao")
 REFS_MAX = 40  # por modo
 CAMPO_MAX = 400
+# Ferramentas que um modo pode ligar: pesquisa na web, notas do Vault e a pasta vinculada da conversa.
+FERRAMENTAS = ("pesquisa", "notas", "pasta")
 
 _lock = threading.Lock()
 
@@ -63,9 +65,12 @@ class Modo:
     temas_referencia: list[str] = field(default_factory=list)
     formato: str = ""
     limites: list[str] = field(default_factory=list)
+    modelo: str = ""  # provedor preferido ("" = o da conversa)
+    ferramentas: tuple[str, ...] = FERRAMENTAS  # o que o modo pode usar
 
     def publico(self) -> dict:
         return {"id": self.id, "nome": self.nome, "grupo": self.grupo, "resumo": self.resumo,
+                "modelo": self.modelo, "ferramentas": list(self.ferramentas),
                 "proposito": self.proposito, "quando_usar": self.quando_usar, "perguntas": self.perguntas,
                 "temas_referencia": self.temas_referencia, "formato": self.formato, "limites": self.limites}
 
@@ -102,6 +107,18 @@ def ler_modo(path: Path) -> Modo:
                 proposito=secoes["proposito"].strip(), quando_usar=secoes.get("quando_usar", "").strip(),
                 perguntas=_itens(secoes["perguntas"]), temas_referencia=_itens(secoes.get("temas_referencia", "")),
                 formato=secoes["formato"].strip(), limites=_itens(secoes["limites"]))
+    modelo = str(fm.get("modelo") or "").strip().lower()
+    if modelo and not re.fullmatch(r"[a-z]{2,20}", modelo):
+        raise ModoErro(f"{path.name}: modelo inválido")
+    modo.modelo = modelo
+    if fm.get("ferramentas") is not None:
+        bruto = fm.get("ferramentas")
+        lista = bruto if isinstance(bruto, list) else str(bruto).split(",")
+        ferr = tuple(f for f in (str(x).strip().lower() for x in lista) if f)
+        desconhecidas = [f for f in ferr if f not in FERRAMENTAS]
+        if desconhecidas:
+            raise ModoErro(f"{path.name}: ferramentas desconhecidas: {', '.join(desconhecidas)}")
+        modo.ferramentas = ferr
     if not modo.perguntas or not modo.limites:
         raise ModoErro(f"{path.name}: perguntas-guia e limites precisam ser listas com '-'")
     return modo

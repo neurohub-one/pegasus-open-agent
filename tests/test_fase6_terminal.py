@@ -95,7 +95,7 @@ class SessaoFalsa:
     """Shell falso: `ler` devolve o que foi posto em `saidas`; None encerra."""
     abertas = 0
 
-    def __init__(self, cwd, limite=None):
+    def __init__(self, cwd, limite=None, shell=None):
         import queue
         self.cwd = cwd
         self.q = queue.Queue()

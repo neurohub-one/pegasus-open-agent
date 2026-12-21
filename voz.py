@@ -59,22 +59,12 @@ def modelo_baixado() -> bool:
 
 
 def motor_escolhido(cfg: dict) -> str:
-    """"propria" quando escolhida e pronta (servidor rodando e gravação boa); "kokoro" quando dá para usar
+    """"kokoro" quando dá para usar
     (configuração auto ou kokoro, pacote e modelo presentes); senão "navegador"."""
     pedido = (cfg or {}).get("voz_motor") or "auto"
     if pedido == "navegador":
         return "navegador"
-    if pedido == "propria" and propria_pronta(cfg):
-        return "propria"
     return "kokoro" if instalado() and modelo_baixado() else "navegador"
-
-
-def propria_pronta(cfg: dict) -> bool:
-    import voz_propria
-    try:
-        return voz_propria.prontidao()["gravacoes_boas"] > 0 and voz_propria.servidor(cfg)["rodando"]
-    except Exception:  # a voz própria nunca derruba a voz normal
-        return False
 
 
 def status(cfg: dict) -> dict:
@@ -200,12 +190,6 @@ def falar(cfg: dict, texto: str, motor=None) -> bytes:
     limpo = texto_para_falar(texto)
     if not limpo:
         raise VozErro("Não há texto para ler.")
-    if motor is None and motor_escolhido(cfg) == "propria":
-        import voz_propria
-        try:
-            return voz_propria.falar(cfg, limpo)
-        except voz_propria.VozPropriaErro as e:
-            raise VozErro(e.message + " A tela usa outra voz.", status=e.status)
     if motor is None:
         if motor_escolhido(cfg) != "kokoro":
             raise VozErro("A voz do Kokoro não está pronta; a tela usa a voz do navegador.", status=409)

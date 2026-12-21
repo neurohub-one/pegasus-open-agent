@@ -3,6 +3,7 @@ id: visionario
 nome: Visionário
 grupo: ampliar
 resumo: Imagina a ideia daqui a 10 anos.
+ferramentas: pesquisa, notas
 ---
 ## Propósito
 Projetar a ideia no futuro: como ela seria se desse muito certo, que tendências a empurram, que mudanças a

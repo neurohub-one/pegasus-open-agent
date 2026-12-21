@@ -139,20 +139,6 @@ def _voz(cfg: dict) -> list[dict]:
         out.append(_item("leitura", "Voz", "Ler respostas em voz alta", FALTA if cfg.get("voz_motor") != "navegador"
                          else DESLIGADO, "Usando a voz do navegador.",
                          "Para a voz natural, baixe o Kokoro em Configurações › Voz (cerca de 350 MB).", ["VOZ_MOTOR"]))
-    import voz_propria
-    pr = voz_propria.prontidao()
-    srv = voz_propria.servidor(cfg)
-    if cfg.get("voz_motor") != "propria" and pr["gravacoes"] == 0:
-        out.append(_item("minha_voz", "Voz", "Minha voz (XTTS)", DESLIGADO, "Sem gravações da sua voz.",
-                         "Veja como gravar em docs/VOZ.md (Minha voz).", ["VOZ_MOTOR", "VOZ_PROPRIA_URL"]))
-    elif pr["gravacoes_boas"] and srv["rodando"]:
-        out.append(_item("minha_voz", "Voz", "Minha voz (XTTS)", OK, pr["texto"], chaves=["VOZ_MOTOR"]))
-    else:
-        falta = [] if pr["gravacoes_boas"] else ["grave e envie as amostras em Configurações › Voz"]
-        if not srv["rodando"]:
-            falta.append("ligue o servidor da voz (comando em Configurações › Voz › Minha voz)")
-        out.append(_item("minha_voz", "Voz", "Minha voz (XTTS)", FALTA, pr["texto"],
-                         "Falta: " + "; ".join(falta) + ".", ["VOZ_MOTOR", "VOZ_PROPRIA_URL"]))
     return out
 
 
@@ -160,15 +146,15 @@ def _maos(cfg: dict) -> list[dict]:
     from maos import permissoes
     out = []
     if cfg.get("maos") == "desligado":
-        out.append(_item("maos", "Computador", "Mãos no computador (arquivos)", DESLIGADO, "Desligado no .env.",
+        out.append(_item("maos", "Computador", "Pastas do computador", DESLIGADO, "Desligado no .env.",
                          "MAOS=auto para ligar.", ["MAOS"]))
     else:
         raizes = permissoes.raizes(cfg)
         if not raizes:
-            out.append(_item("maos", "Computador", "Mãos no computador (arquivos)", FALTA, "Nenhuma pasta liberada.",
-                             "Coloque as pastas em Configurações › Mãos no computador.", ["MAOS_PASTAS"]))
+            out.append(_item("maos", "Computador", "Pastas do computador", FALTA, "Nenhuma pasta liberada.",
+                             "Libere uma pasta pelo \"+\" da conversa ou em Configurações › Pastas e terminal.", ["MAOS_PASTAS"]))
         else:
-            out.append(_item("maos", "Computador", "Mãos no computador (arquivos)", OK,
+            out.append(_item("maos", "Computador", "Pastas do computador", OK,
                              f"{len(raizes)} pasta(s) liberada(s). Escrever e rodar comando sempre pedem aprovação.",
                              chaves=["MAOS_PASTAS"]))
     from maos import claude_code
@@ -180,66 +166,13 @@ def _maos(cfg: dict) -> list[dict]:
     return out
 
 
-def _extras(cfg: dict) -> list[dict]:
-    out = []
-    out.append(_item("espelho", "Extras", "Diário do espelho", OK if cfg.get("perfil_ativo") else DESLIGADO,
-                     "Anotando sinais." if cfg.get("perfil_ativo") else "Desligado (nada é anotado).",
-                     "" if cfg.get("perfil_ativo") else "Ligue em Configurações › Conversa.", ["PERFIL_ATIVO"]))
-    import pendentes
-    pe = pendentes.status(cfg)
-    if not pe["ativo"]:
-        out.append(_item("pendentes", "Extras", "Pasta de pendentes do celular", DESLIGADO, "Sem pasta.",
-                         "Escolha em Configurações › Pasta de pendentes.", ["PENDENTES_PASTA"]))
-    else:
-        out.append(_item("pendentes", "Extras", "Pasta de pendentes do celular",
-                         OK if pe["pasta_existe"] else QUEBRADO,
-                         f"{pe['na_fila']} arquivo(s) na fila." if pe["pasta_existe"] else "A pasta não existe.",
-                         "" if pe["pasta_existe"] else "Confira o caminho e se o OneDrive está ligado.",
-                         ["PENDENTES_PASTA"]))
-    try:
-        import celular
-        ce = celular.status(cfg)
-        if not ce["ativo"]:
-            out.append(_item("celular", "Extras", "Pegasus no celular", DESLIGADO, "Desligado.",
-                             "Veja docs/CELULAR.md.", ["CELULAR_ATIVO", "CELULAR_ENDERECO"]))
-        elif not (ce["senha_definida"] and ce["endereco"]):
-            out.append(_item("celular", "Extras", "Pegasus no celular", FALTA, "Ligado, mas sem senha ou endereço.",
-                             "Defina os dois em Configurações › Celular.", ["CELULAR_ENDERECO"]))
-        else:
-            out.append(_item("celular", "Extras", "Pegasus no celular", OK, f"Em {ce['link']} (com o Tailscale).",
-                             chaves=["CELULAR_ENDERECO"]))
-    except ImportError:
-        pass
-    try:
-        import midia
-        img_pago = bool(cfg.get("gemini_api_key") and cfg.get("midia_modelo_imagem"))
-        img_local = bool(cfg.get("midia_fluxo_imagem"))
-        out.append(_item("imagem", "Extras", "Gerar imagem", OK if (img_pago or img_local) else FALTA,
-                         "Pago (Gemini)" * img_pago + (" e " if img_pago and img_local else "") + "local (ComfyUI)" * img_local
-                         or "Sem chave do Gemini e sem fluxo do ComfyUI.",
-                         "" if (img_pago or img_local) else "Cole a chave do Gemini ou configure o ComfyUI (docs/MIDIA.md).",
-                         ["GEMINI_API_KEY", "MIDIA_MODELO_IMAGEM", "MIDIA_FLUXO_IMAGEM"]))
-        vid = bool(cfg.get("gemini_api_key") and cfg.get("midia_modelo_video")) or bool(cfg.get("midia_fluxo_video"))
-        out.append(_item("video", "Extras", "Gerar vídeo", OK if vid else DESLIGADO,
-                         "Configurado." if vid else "Sem modelo de vídeo e sem fluxo do ComfyUI.",
-                         "" if vid else "Escolha um modelo em Imagem e vídeo › Configurar (docs/MIDIA.md).",
-                         ["MIDIA_MODELO_VIDEO", "MIDIA_FLUXO_VIDEO"]))
-        placa = midia.placa()
-        out.append(_item("placa", "Extras", "Placa de vídeo", OK if placa["encontrada"] else DESLIGADO,
-                         f"{placa['nome']} ({placa['vram_gb']} GB)." if placa["encontrada"] else
-                         "Nenhuma placa NVIDIA: o modo local de imagem e vídeo fica lento demais."))
-    except ImportError:
-        pass
-    return out
-
-
 def _opencode(cfg: dict, bridge_erro: str | None) -> dict:
     if bridge_erro:
         return _item("opencode", "Extras", "Agentes do OpenCode", DESLIGADO, "Módulo do OpenCode não carregado.",
                      "Opcional. Veja a documentação do OpenCode no repositório.")
     from providers import opencode as oc
     cli = oc.achar_cli(cfg)
-    return _item("opencode", "Modelos", "OpenCode (último recurso da conversa)", OK if cli else FALTA,
+    return _item("opencode", "Modelos", "OpenCode (no \"+\" da conversa ou como último recurso)", OK if cli else FALTA,
                  f"Encontrado: {cli.name} (pasta {cli.parent.name})." if cli else "O OpenCode não foi encontrado neste PC.",
                  "" if cli else "Opcional. Instale o OpenCode Desktop ou corrija OPENCODE_CLI_PATH.", ["OPENCODE_CLI_PATH"])
 
@@ -260,7 +193,7 @@ def geral(cfg: dict | None = None, bridge_erro: str | None = None) -> dict:
     cfg = cfg or config.load_config()
     itens: list[dict] = []
     for nome, fn in (("modelos", _modelos), ("pesquisa", _pesquisa), ("vault", _vault), ("indice", _indice),
-                     ("notion", _notion), ("voz", _voz), ("maos", _maos), ("extras", _extras)):
+                     ("notion", _notion), ("voz", _voz), ("maos", _maos)):
         itens += _seguro(nome, fn, cfg)
     itens += _seguro("opencode", _opencode, cfg, bridge_erro)
     resumo = {e: sum(1 for i in itens if i["estado"] == e) for e in (OK, FALTA, DESLIGADO, QUEBRADO)}
