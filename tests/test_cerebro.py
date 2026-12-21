@@ -379,3 +379,48 @@ class TestRodadaQueFalhaDepoisDaPesquisa(unittest.TestCase):
         self.assertEqual(out["assistant_message"]["content"], "Não consegui confirmar na web agora.")
         self.assertEqual(chamadas[-1], ("groq", False))  # a última foi sem ferramentas, em outro modelo
         self.assertEqual(len([c for c in chamadas if c[0] == "gemini"]), 2)  # não esperou o Gemini de novo
+
+
+class TestBuscaPelaGroq(unittest.TestCase):
+    """No PC do Lucas o ddgs falha e a cota grátis do Gemini acabou (429): a busca da Groq entra no meio."""
+
+    def test_le_resultados_da_ferramenta_e_do_json(self):
+        from research import busca
+        data = {"choices": [{"message": {
+            "content": 'Pronto. {"resultados": [{"url": "https://tempo.exemplo/cuiaba", "titulo": "Tempo", '
+                       '"trecho": "Cuiabá: máxima de 35 graus hoje, com chance de chuva à tarde."}]}',
+            "executed_tools": [{"type": "browser_search", "search_results": {"results": [
+                {"url": "https://clima.exemplo/cuiaba", "title": "Clima", "content": "Previsão de hoje para Cuiabá."}]}}]}}]}
+        r = busca.BuscadorGroq._resultados(data)
+        self.assertEqual([x["url"] for x in r], ["https://clima.exemplo/cuiaba", "https://tempo.exemplo/cuiaba"])
+        self.assertIn("35 graus", r[1]["trecho"])
+
+    def test_cadeia_ddgs_falha_groq_acha_gemini_nem_e_chamado(self):
+        from research import busca
+        ddgs = busca.BuscadorReserva(texto=lambda q, n: (_ for _ in ()).throw(RuntimeError("DDGSException")),
+                                     cache_horas=0)
+        pedidos = []
+
+        def enviar(modelo, q):
+            pedidos.append(modelo)
+            return {"choices": [{"message": {"content": "Veja https://tempo.exemplo/cuiaba 【1†L1-L3】"}}]}
+        gq = busca.BuscadorGroq({"groq_api_key": GROQ_KEY}, cache_horas=0, enviar=enviar)
+        gem = busca.BuscadorGemini({"gemini_api_key": GEMINI_KEY}, cache_horas=0,
+                                   cliente=lambda m, q: self.fail("não precisava do Gemini"))
+        r = busca.BuscadorEmCadeia([ddgs, gq, gem]).buscar("clima em Cuiabá hoje")
+        self.assertEqual(r[0]["url"], "https://tempo.exemplo/cuiaba")
+        self.assertEqual(pedidos, ["openai/gpt-oss-20b"])
+
+    def test_groq_no_limite_cai_no_gemini(self):
+        from research import busca
+        from providers.groq import GroqError
+
+        def limite(modelo, q):
+            raise GroqError("Limite de uso da Groq atingido.", code="groq_http_429", upstream_status=429)
+        gq = busca.BuscadorGroq({"groq_api_key": GROQ_KEY}, cache_horas=0, enviar=limite)
+        gem = busca.BuscadorGemini({"gemini_api_key": GEMINI_KEY}, cache_horas=0, cliente=lambda m, q: SimpleNamespace(
+            candidates=[SimpleNamespace(grounding_metadata=SimpleNamespace(
+                grounding_chunks=[SimpleNamespace(web=SimpleNamespace(uri="https://g.exemplo/x", title="g"))],
+                grounding_supports=[]))]))
+        r = busca.BuscadorEmCadeia([gq, gem]).buscar("clima")
+        self.assertEqual(r[0]["url"], "https://g.exemplo/x")

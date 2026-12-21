@@ -315,6 +315,109 @@ class BuscadorGemini:
         raise BuscaErro("A busca pelo Google (Gemini) também não respondeu agora.", "gemini_falhou") from ultimo
 
 
+class BuscadorGroq:
+    """Busca pela ferramenta "browser_search" da Groq (feita no servidor da Groq, nos modelos gpt-oss).
+    Usa a GROQ_API_KEY que o Pegasus já tem. Entra quando o ddgs falha; vem antes do Gemini porque a cota
+    grátis do Gemini acaba rápido (no PC do Lucas, em 20/12/2026, dava 429 nos dois modelos)."""
+
+    fonte = "groq"
+    MODELOS = ("openai/gpt-oss-20b", "openai/gpt-oss-120b")
+    PROMPT = ("Busque na web: {q}\n\nDepois responda SOMENTE com JSON, sem texto fora dele: "
+              '{{"resultados": [{{"url": "endereço da página", "titulo": "título", '
+              '"trecho": "trecho copiado da página que responde à busca"}}]}} com até 6 páginas diferentes.')
+
+    def __init__(self, cfg: dict, cache_horas: float = 24, enviar=None):
+        self.cfg = cfg
+        self.cache_horas = cache_horas
+        self._enviar = enviar
+        self.buscas_feitas = 0
+
+    def disponivel(self) -> bool:
+        return bool((self.cfg.get("groq_api_key") or "").strip())
+
+    def na_geladeira(self) -> list[str]:
+        return []
+
+    def _pedir(self, modelo: str, consulta: str) -> dict:
+        if self._enviar is not None:
+            return self._enviar(modelo, consulta)
+        from providers import groq
+        body = json.dumps({"model": modelo, "messages": [{"role": "user", "content": self.PROMPT.format(q=consulta)}],
+                           "tools": [{"type": "browser_search"}], "tool_choice": "required", "temperature": 0.2,
+                           "max_completion_tokens": 2048, "reasoning_effort": "low"},
+                          ensure_ascii=False).encode("utf-8")
+        _, data = groq._request(f"{groq.API_BASE}/chat/completions", self.cfg["groq_api_key"], data=body,
+                                content_type="application/json", timeout=60)
+        return data
+
+    @staticmethod
+    def _resultados(data: dict) -> list[dict]:
+        try:
+            msg = data["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError):
+            return []
+        brutos = []
+        # 1) o que a própria ferramenta devolveu (quando a Groq manda os resultados junto)
+        for t in msg.get("executed_tools") or []:
+            sr = t.get("search_results") if isinstance(t, dict) else None
+            for r in (sr or {}).get("results") or [] if isinstance(sr, dict) else []:
+                if isinstance(r, dict):
+                    brutos.append({"url": r.get("url"), "title": r.get("title"), "content": r.get("content")})
+        # 2) o JSON que o modelo escreveu
+        import re
+        texto = msg.get("content") or ""
+        m = re.search(r"\{.*\}", texto, re.S)
+        if m:
+            try:
+                dados = json.loads(m.group(0))
+            except ValueError:
+                dados = {}
+            for r in dados.get("resultados") or [] if isinstance(dados, dict) else []:
+                if isinstance(r, dict):
+                    brutos.append({"url": r.get("url"), "title": r.get("titulo"), "content": r.get("trecho")})
+        # 3) endereços soltos no texto, se nada acima veio
+        if not brutos:
+            for u in re.findall(r"https?://[^\s)\]>\"'】]+", texto)[:6]:
+                brutos.append({"url": u.rstrip(".,;"), "title": "", "content": ""})
+        out = _normalizar([{**b, "engine": "groq"} for b in brutos])
+        conteudo = {}
+        for b in brutos:  # trecho maior que o padrão: pode virar o texto da página que não abrir
+            u = str(b.get("url") or "").strip()
+            if b.get("content") and len(str(b["content"])) > len(conteudo.get(u, "")):
+                conteudo[u] = str(b["content"])
+        for o in out:
+            o["trecho"] = conteudo.get(o["url"], o["trecho"])[:2000]
+        return out
+
+    def buscar(self, consulta: str, n: int = 8) -> list[dict]:
+        consulta = " ".join(str(consulta or "").split())[:300]
+        if not consulta:
+            return []
+        if not self.disponivel():
+            raise BuscaErro("Sem chave da Groq para buscar.", "groq_sem_chave")
+        guardado = cache.ler("busca-groq", consulta.lower(), self.cache_horas)
+        if guardado is not None:
+            return guardado[:n]
+        ultimo = None
+        for modelo in self.MODELOS:
+            self.buscas_feitas += 1
+            try:
+                resultados = self._resultados(self._pedir(modelo, consulta))
+            except Exception as e:  # limite, rede, modelo: tenta o próximo
+                from config import redact
+                ultimo = e
+                log.warning("Busca pela Groq (%s) falhou: %s: %s", modelo, type(e).__name__,
+                            redact(getattr(e, "message", str(e)))[:200])
+                continue
+            if resultados:
+                cache.gravar("busca-groq", consulta.lower(), resultados)
+                return resultados[:n]
+            log.warning("Busca pela Groq (%s) não trouxe nenhum endereço.", modelo)
+        if ultimo:
+            raise BuscaErro("A busca pela Groq também não respondeu agora.", "groq_falhou") from ultimo
+        return []
+
+
 class BuscadorEmCadeia:
     """Tenta cada buscador em ordem; se um falha ou não acha nada, passa para o próximo."""
 
@@ -385,8 +488,9 @@ def reserva(cfg: dict) -> BuscadorReserva:
 
 
 def cadeia_reserva(cfg: dict):
-    """ddgs primeiro (sem chave); se falhar ou não achar nada, o Google pelo Gemini (com a chave dele)."""
-    return BuscadorEmCadeia([reserva(cfg), BuscadorGemini(cfg, cache_horas=float(cfg.get("pesquisa_cache_horas") or 0))])
+    """ddgs primeiro (sem chave); se falhar ou não achar nada, a busca da Groq e depois o Google pelo Gemini."""
+    horas = float(cfg.get("pesquisa_cache_horas") or 0)
+    return BuscadorEmCadeia([reserva(cfg), BuscadorGroq(cfg, cache_horas=horas), BuscadorGemini(cfg, cache_horas=horas)])
 
 
 def estado(cfg: dict) -> dict:
@@ -399,9 +503,11 @@ def estado(cfg: dict) -> dict:
     if cfg.get("pesquisa_reserva", "ddgs") == "desligado":
         return {"ativa": False, "fonte": None, "motivo": sx + " e a busca reserva está desligada (PESQUISA_RESERVA)."}
     gemini = bool((cfg.get("gemini_api_key") or "").strip())
-    if not BuscadorReserva.instalada() and not gemini:
+    groq_ok = bool((cfg.get("groq_api_key") or "").strip())
+    if not BuscadorReserva.instalada() and not gemini and not groq_ok:
         return {"ativa": False, "fonte": None, "motivo": sx + " e a busca reserva não está instalada: rode `uv sync`."}
-    extra = " e, se ela falhar, o Google pelo Gemini" if gemini else ""
+    outros = [n for n, ok in (("a busca da Groq", groq_ok), ("o Google pelo Gemini", gemini)) if ok]
+    extra = (" e, se ela falhar, " + " ou ".join(outros)) if outros else ""
     return {"ativa": True, "fonte": "reserva", "motivo": sx + f"; usando a busca reserva (ddgs){extra}, sem Docker."}
 
 
