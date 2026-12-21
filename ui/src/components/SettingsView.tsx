@@ -4,7 +4,6 @@ import { Toggle } from './Toggle';
 import { LiberarPasta } from './LiberarPasta';
 import { VozConfig } from './VozConfig';
 import { PesquisaConfig } from './PesquisaConfig';
-import { PendentesConfig } from './PendentesConfig';
 import { CelularConfig } from './CelularConfig';
 import { api, configDiff, cotaTexto, type ConfigUpdate, type Custos, type ProviderName, type PublicConfig } from '../api';
 import type { SecaoConfig } from '../primeiroUso';
@@ -322,7 +321,6 @@ export function SettingsView({ secao }: { secao?: SecaoConfig } = {}) {
         {cfg.maos === 'desligado' && <p className="err-text">Desligado no .env (MAOS=desligado).</p>}
       </section>
 
-      <PendentesConfig />
       </>)}
 
       {aba === 'celular' && <CelularConfig />}

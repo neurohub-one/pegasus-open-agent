@@ -117,7 +117,7 @@ def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: flo
     cmd = [str(cli), "run", "--agent", "plan"] + (["--model", modelo] if modelo else [])
     prompt = _prompt(system, messages)
     cmd.append(" " + prompt if prompt.startswith("-") else prompt)
-    kw = {"cwd": str(pasta_trabalho(cfg)), "stdin": subprocess.DEVNULL, "capture_output": True, "text": True,
+    kw = {"cwd": str(cfg.get("_pasta_conversa") or pasta_trabalho(cfg)), "stdin": subprocess.DEVNULL, "capture_output": True, "text": True,
           "encoding": "utf-8", "errors": "replace", "timeout": TIMEOUT}
     if config.IS_WINDOWS:
         kw["creationflags"] = config.CREATE_NO_WINDOW

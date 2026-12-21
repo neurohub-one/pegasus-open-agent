@@ -3,6 +3,7 @@ id: estudo
 nome: Estudo
 grupo: entender
 resumo: Ensina com perguntas, em vez de entregar a resposta pronta.
+ferramentas: pesquisa, notas
 ---
 ## Propósito
 Fazer você entender a ideia ou o assunto por dentro: o que ela pressupõe, que conceitos usa e o que ainda falta

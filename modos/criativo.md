@@ -3,6 +3,7 @@ id: criativo
 nome: Criativo
 grupo: ampliar
 resumo: Solta o raciocínio e busca conexões inesperadas.
+ferramentas: pesquisa, notas
 ---
 ## Propósito
 Ampliar a ideia em direções que você não pensou: combinar com outras áreas, inverter, exagerar, tirar partes.

@@ -25,6 +25,7 @@ import roteador
 import vault
 from maos import aprovacoes as maos_aprovacoes
 from maos import ferramentas as maos_ferramentas
+from maos import vinculo as maos_vinculo
 from providers.base import REASONING, ProviderError
 from research import busca as pesquisa_busca
 from research import hyper
@@ -764,6 +765,13 @@ def _temperatura(mode: str, modo, provedor: str | None = None) -> float:
     return t
 
 
+def _modelo_do_modo(cfg: dict, modo) -> str | None:
+    """Modelo preferido do modo de conversa, se estiver ligado (senão a conversa segue com a cadeia normal)."""
+    nome = getattr(modo, "modelo", "") if modo is not None else ""
+    prov = providers.PROVIDERS.get(nome) if nome else None
+    return nome if prov is not None and prov.is_configured(cfg) else None
+
+
 def cfg_com_provedor(cfg: dict, provedor) -> dict:
     """Modelo escolhido para esta mensagem no menu "+" da conversa. Vale só para ela e passa pelas mesmas
     regras da escolha em Configurações (`chat_provedor`): a cadeia de reserva e a privacidade continuam."""
@@ -810,8 +818,8 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     if len(message) > 20000:
         raise ValueError("Mensagem longa demais (máx. 20.000 caracteres).")
     mode = payload.get("mode") if payload.get("mode") in MODES else "rapido"
-    cfg = cfg_com_provedor(cfg, payload.get("provedor"))
     modo = modos.obter(payload.get("modo_conversa") or None)  # Fase 6: ângulo de olhar (ModoErro = 400)
+    cfg = cfg_com_provedor(cfg, payload.get("provedor") or _modelo_do_modo(cfg, modo))
     if modo is not None:
         mode = "rapido"  # avaliar é do modo Avaliar; um modo de conversa não mexe no placar
     rota = roteador.decidir(message, mode, payload.get("raciocinio") if payload.get("raciocinio") in REASONING else None)
@@ -832,9 +840,11 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
 
     ctx = contexto.montar(cfg, message, mode, pinned, projeto=projeto,
                           fontes_preferidas=modos.fontes_do_modo(modo.id) if modo else ())
-    pesquisa_ativa = pesquisa_ativa_para(cfg)
-    tools = TOOLS + [PESQUISA_TOOL] if pesquisa_ativa else TOOLS
-    maos_ativas = maos_ativas_para(cfg)
+    ferramentas = modo.ferramentas if modo is not None else modos.FERRAMENTAS
+    pesquisa_ativa = pesquisa_ativa_para(cfg) and "pesquisa" in ferramentas
+    base_tools = TOOLS if "notas" in ferramentas else []
+    tools = base_tools + [PESQUISA_TOOL] if pesquisa_ativa else base_tools
+    maos_ativas = maos_ativas_para(cfg) and "pasta" in ferramentas
     # Resultado dos pedidos aprovados desde a última mensagem: vai para o modelo junto da mensagem.
     resultados_maos, resultados_ids = maos_ferramentas.resultados_para_prompt(chat["id"]) if chat else ("", [])
     system, convo = build_prompt(history, message, mode, ctx.texto, pesquisa=pesquisa_ativa,
@@ -849,6 +859,14 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     if maos_ativas:
         tools = tools + maos_ferramentas.TOOLS
         system += maos_ferramentas.instrucoes(cfg)
+    pasta_conversa = maos_vinculo.efetiva(cfg, chat=chat) if chat and maos_ferramentas.disponiveis(cfg) else None
+    if pasta_conversa and pasta_conversa["vinculada"] and not pasta_conversa["erro"]:
+        real = maos_vinculo.pasta_real(cfg, chat)
+        if real is not None:
+            cfg = {**cfg, "_pasta_conversa": str(real)}  # o OpenCode trabalha dentro dela
+        if maos_ativas:
+            system += (f"\nPasta vinculada a esta conversa: `{pasta_conversa['pasta']}`. Trabalhe nela por padrão "
+                       f"(leia, proponha edições e rode comandos ali), a menos que a pessoa peça outra.\n")
     dica = roteador.pesquisa(message) if pesquisa_ativa else None
     if dica:
         system += (f"\n\nDica do roteador: esta mensagem parece pedir informação da web; considere chamar "
@@ -881,7 +899,7 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
         _add_usage(usage, result.usage)
         texts.append(result.text)
         calls, invalid, buscas, maos_calls = [], [], [], []
-        nomes_ok = (TOOL_NAMES | ({PESQUISA_NOME} if pesquisa_ativa else set())
+        nomes_ok = ((TOOL_NAMES if base_tools else set()) | ({PESQUISA_NOME} if pesquisa_ativa else set())
                     | (maos_ferramentas.NOMES if maos_ativas else set()))
         for c in result.tool_calls:
             if c["name"] in nomes_ok:

@@ -27,20 +27,15 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import Response, StreamingResponse
 
 import agentes
-import autoedicao
 import brain
 import celular
 import chat_store
 import config
 import importador
 import conhecimento
-import conselho
 import diagnostico
-import midia
 import modos
-import oticas
 import evolucao
-import pendentes
 import perfil
 import leitura
 import groq_client
@@ -49,7 +44,6 @@ import projetos
 import providers
 import vault
 import voz
-import voz_propria
 from maos import aprovacoes as maos_aprovacoes
 from maos import ferramentas as maos_ferramentas  # noqa: F401  (registra quem executa cada pedido)
 from maos import arquivos as maos_arquivos
@@ -276,8 +270,6 @@ class PegasusRoute(APIRoute):
             except ProviderError as e:
                 log.warning("IA (%s): %s (%s)", e.provider or "?", e.message, e.code)
                 response = error_response(e.status, e.message, code=e.code)
-            except autoedicao.AutoedicaoErro as e:
-                response = error_response(e.status, e.message)
             except maos_aprovacoes.AprovacaoErro as e:
                 response = error_response(e.status, e.message)
             except maos_permissoes.PermissaoNegada as e:
@@ -426,11 +418,12 @@ def _post_config(body: dict) -> Response:
                                      "anthropic_api_key", "gemini_api_key", "chat_provedor",
                                      "groq_reserva_conversa", "limite_mensal_usd", "conferente",
                                      "maos", "maos_pastas", "maos_tempo_limite", "perfil_ativo",
-                                     "voz_motor", "voz_kokoro", "voz_velocidade", "voz_propria_url",
-                                     "pendentes_pasta", "pesquisa", "pesquisa_reserva",
+                                     "voz_motor", "voz_kokoro", "voz_velocidade", "terminal_shell",
+                                     "pesquisa", "pesquisa_reserva",
                                      "celular_ativo", "celular_endereco",
-                                     "midia_modelo_imagem", "midia_modelo_video", "midia_comfy_url",
-                                     "midia_fluxo_imagem", "midia_fluxo_video") if k in body}
+                                     # cérebro (#77): chave e modelo da NVIDIA, modelo local, reserva
+                                     "nvidia_api_key", "nvidia_modelo", "modelos_reserva", "local_ia_url",
+                                     "local_ia_modelo", "opencode_modelo", "groq_tpm") if k in body}
     cfg = config.save_config(updates)
     if body.get("startup_enabled") is not None:
         wanted = bool(body.get("startup_enabled"))
@@ -672,28 +665,6 @@ def create_app() -> FastAPI:
             raise HttpError(e.status, e.message)
         return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
-    # ---- voz própria (XTTS v2 num servidor à parte, só neste PC): gravações e status
-    def _vp(fn, *a):
-        try:
-            return fn(*a)
-        except voz_propria.VozPropriaErro as e:
-            raise HttpError(e.status, e.message)
-
-    @r.get("/api/voz/minha")
-    async def voz_minha_status():
-        return json_response(200, {"ok": True, **await call(voz_propria.status, config.load_config())})
-
-    @r.post("/api/voz/minha")
-    async def voz_minha_enviar(request: Request):
-        from urllib.parse import unquote
-        dados = await read_body(request, voz_propria.MAX_ARQUIVO)
-        nome = unquote(request.headers.get("x-filename") or "")
-        return json_response(200, {"ok": True, "amostra": await call(_vp, voz_propria.guardar, nome, dados)})
-
-    @r.delete("/api/voz/minha/{nome}")
-    async def voz_minha_apagar(nome: str):
-        return json_response(200, {"ok": await call(_vp, voz_propria.apagar, nome)})
-
     @r.post("/api/voz/baixar")
     async def voz_baixar():
         try:
@@ -843,22 +814,6 @@ def create_app() -> FastAPI:
         cfg = config.load_config()
         return json_response(200, {**await call(_busca.estado, cfg), "pesquisa": cfg["pesquisa"],
                                    "pesquisa_reserva": cfg["pesquisa_reserva"]})
-
-    # ---- pasta de pendentes (Fase 8): ideias e áudios do celular viram notas no 01-Inbox
-    @r.get("/api/pendentes")
-    async def pendentes_status(request: Request):
-        return json_response(200, await call(pendentes.status))
-
-    @r.post("/api/pendentes/processar")
-    async def pendentes_processar(request: Request):
-        cfg = config.load_config()
-        if not pendentes.pasta(cfg):
-            raise HttpError(400, "Escolha a pasta de pendentes em Configurações primeiro.")
-        try:
-            out = await call(pendentes.processar, cfg)
-        except pendentes.PendentesErro as e:
-            raise HttpError(e.status, e.message)
-        return json_response(200, {**out, "status": await call(pendentes.status, cfg)})
 
     # ---- Vault
     def _vp() -> str:
@@ -1135,55 +1090,6 @@ def create_app() -> FastAPI:
             raise HttpError(404, "Referência não encontrada.")
         return json_response(200, {"ok": True})
 
-    # ---- Fase 6: Conselho (rodada por vários modos, parecer salvo em 08-Conselho)
-    @r.get("/api/conselho/estimativa")
-    async def conselho_estimativa(request: Request):
-        q = _query(request)
-        ids = [x for x in (q.get("modos") or "").split(",") if x]
-        cfg = config.load_config()
-        n = len(conselho.ordenar(ids)) if ids else len(conselho.PADRAO)
-        pesquisa = await call(brain.pesquisa_ativa_para, cfg)
-        return json_response(200, {"ok": True, **conselho.estimativa(n, not ids, pesquisa)})
-
-    @r.post("/api/conselho")
-    async def conselho_iniciar(request: Request):
-        body = await json_body(request)
-        escolhidos = body.get("modos") if isinstance(body.get("modos"), list) else None
-        rid = await call(conselho.iniciar, config.load_config(), str(body.get("nota") or "") or None,
-                         str(body.get("texto") or "") or None, escolhidos, body.get("perguntar") is not False)
-        return json_response(200, {"ok": True, "rodada": await call(conselho.rodada, rid)})
-
-    @r.get("/api/conselho/{rid}")
-    async def conselho_ver(rid: str):
-        return json_response(200, {"ok": True, "rodada": await call(conselho.rodada, rid)})
-
-    @r.post("/api/conselho/{rid}/responder")
-    async def conselho_responder(rid: str, request: Request):
-        body = await json_body(request)
-        if body.get("seguir") is True:
-            return json_response(200, {"ok": True, "rodada": await call(conselho.seguir_sem_responder, rid)})
-        return json_response(200, {"ok": True, "rodada": await call(conselho.responder, rid,
-                                                                    str(body.get("respostas") or ""))})
-
-    # ---- Fase 6: questionamento por óticas
-    @r.post("/api/oticas")
-    async def oticas_iniciar(request: Request):
-        body = await json_body(request)
-        sid = await call(oticas.iniciar, config.load_config(), str(body.get("nota") or "") or None,
-                         str(body.get("texto") or "") or None)
-        return json_response(200, {"ok": True, "sessao": await call(oticas.sessao, sid)})
-
-    @r.get("/api/oticas/{sid}")
-    async def oticas_ver(sid: str):
-        return json_response(200, {"ok": True, "sessao": await call(oticas.sessao, sid)})
-
-    @r.post("/api/oticas/{sid}/responder")
-    async def oticas_responder(sid: str, request: Request):
-        body = await json_body(request)
-        respostas = body.get("respostas") if isinstance(body.get("respostas"), dict) else {}
-        return json_response(200, {"ok": True, "sessao": await call(oticas.responder, sid, respostas,
-                                                                    body.get("concluir") is True)})
-
     # ---- Fase 5: biblioteca de conhecimento (acervo curado)
     @r.get("/api/conhecimento")
     async def conhecimento_resumo():
@@ -1458,51 +1364,6 @@ def create_app() -> FastAPI:
             await call(sessao.fechar)
             maos_registro.anotar("terminal_fechado")
 
-    # ---- Fase 4: autoedição segura (cópia, testes, aplicar e reiniciar)
-    def _ae_id(aid: str) -> str:
-        if not re.fullmatch(r"[a-f0-9]{8}", aid):
-            raise HttpError(404, "Sessão de autoedição não encontrada.")
-        return aid
-
-    @r.get("/api/autoedicao")
-    async def ae_lista():
-        return json_response(200, {"ok": True, "sessoes": await call(autoedicao.listar)})
-
-    @r.post("/api/autoedicao")
-    async def ae_iniciar(request: Request):
-        body = await json_body(request)
-        return json_response(201, {"ok": True, "sessao": await call(autoedicao.iniciar, str(body.get("titulo") or ""))})
-
-    @r.get("/api/autoedicao/{aid}/diff")
-    async def ae_diff(aid: str):
-        return json_response(200, await call(autoedicao.diff, _ae_id(aid)))
-
-    @r.post("/api/autoedicao/{aid}/testar")
-    async def ae_testar(aid: str, request: Request):
-        await json_body(request)
-        return json_response(202, {"ok": True, "sessao": await call(autoedicao.rodar_testes, _ae_id(aid))})
-
-    @r.get("/api/autoedicao/{aid}")
-    async def ae_obter(aid: str):
-        d = await call(autoedicao.obter, _ae_id(aid))
-        return json_response(200, {"ok": True, "sessao": await call(autoedicao.publico, d),
-                                   "testes": d.get("testes")})
-
-    @r.post("/api/autoedicao/{aid}/aplicar")
-    async def ae_aplicar(aid: str, request: Request):
-        await json_body(request)
-        return json_response(200, await call(autoedicao.aplicar, _ae_id(aid)))
-
-    @r.post("/api/autoedicao/{aid}/reverter")
-    async def ae_reverter(aid: str, request: Request):
-        await json_body(request)
-        return json_response(200, await call(autoedicao.reverter, _ae_id(aid)))
-
-    @r.post("/api/autoedicao/{aid}/descartar")
-    async def ae_descartar(aid: str, request: Request):
-        await json_body(request)
-        return json_response(200, await call(autoedicao.descartar, _ae_id(aid)))
-
     # ---- celular pelo Tailscale (Fase 8): entrar com senha; configurar só no PC
     def _html(status: int, html: str, **headers) -> Response:
         return Response(html.encode("utf-8"), status_code=status, media_type="text/html; charset=utf-8",
@@ -1554,40 +1415,6 @@ def create_app() -> FastAPI:
     async def celular_encerrar(request: Request):
         await call(celular.encerrar_sessoes)
         return json_response(200, {"ok": True})
-
-    # ---- imagem e vídeo (Fase 8): pago (Gemini) ou local (ComfyUI), com aviso de placa de vídeo
-    def _midia(fn, *a, **k):
-        try:
-            return fn(*a, **k)
-        except midia.MidiaErro as e:
-            raise HttpError(e.status, e.message)
-
-    @r.get("/api/midia")
-    async def midia_status(request: Request):
-        return json_response(200, await call(midia.status, config.load_config()))
-
-    @r.post("/api/midia/gerar")
-    async def midia_gerar(request: Request):
-        body = await json_body(request)
-        cfg = config.load_config()
-        t = await call(_midia, midia.iniciar, cfg, str(body.get("tipo") or ""), str(body.get("modo") or ""),
-                       str(body.get("prompt") or ""), str(body.get("proporcao") or "1:1"),
-                       body.get("confirmar") is True)
-        return json_response(202, {"tarefa": t})
-
-    @r.get("/api/midia/tarefas/{tid}")
-    async def midia_tarefa(tid: str, request: Request):
-        return json_response(200, {"tarefa": _midia(midia.tarefa, tid)})
-
-    @r.get("/api/midia/{mid}/arquivo")
-    async def midia_arquivo(mid: str, request: Request):
-        caminho, mime = await call(_midia, midia.arquivo, mid)
-        dados = await call(caminho.read_bytes)
-        return Response(dados, media_type=mime)
-
-    @r.delete("/api/midia/{mid}")
-    async def midia_apagar(mid: str, request: Request):
-        return json_response(200, {"ok": await call(_midia, midia.apagar, mid)})
 
     # ---- resto: 404 na API, estáticos no GET, 405 nos demais métodos
     @r.api_route("/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
@@ -1677,7 +1504,6 @@ def startup() -> None:
         log.warning("Vault indisponível em %s", cfg["obsidian_vault_path"])
     else:
         indice.sync_in_background(cfg)  # monta/atualiza o índice das notas sem atrasar a abertura
-    pendentes.iniciar_ciclo()  # Fase 8: pasta de pendentes do celular (só faz algo com a pasta configurada)
     perfil.iniciar_ciclo()  # Fase 7: retrato semanal do espelho, só com o diário ligado e modelo forte
     if opencode_bridge is None:
         log.info("opencode_bridge ausente (%s): endpoints /api/opencode/* respondem 501.", _BRIDGE_ERROR)

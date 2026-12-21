@@ -14,6 +14,7 @@ import codecs
 import os
 import shutil
 import threading
+from pathlib import Path
 
 import config
 from maos.terminal import _VARIAVEIS_SECRETAS
@@ -46,10 +47,25 @@ def _ambiente() -> dict:
     return env
 
 
+def git_bash() -> str | None:
+    """Caminho do bash.exe do Git para Windows (não o bash do WSL, que fica em System32)."""
+    candidatos = []
+    git = shutil.which("git.exe") or shutil.which("git")
+    if git:
+        raiz = Path(git).resolve().parent.parent  # ...\Git\cmd\git.exe -> ...\Git
+        candidatos.append(raiz / "bin" / "bash.exe")
+    for var in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        base = os.environ.get(var)
+        if base:
+            candidatos += [Path(base) / "Git" / "bin" / "bash.exe", Path(base) / "Programs" / "Git" / "bin" / "bash.exe"]
+    return next((str(c) for c in candidatos if c.is_file()), None)
+
+
 class Sessao:
     """Um shell em andamento. `ler()` bloqueia (chame fora do loop de eventos) e devolve texto ou None no fim."""
 
-    def __init__(self, cwd: str, linhas: int = 24, colunas: int = 80, limite: int | None = None):
+    def __init__(self, cwd: str, linhas: int = 24, colunas: int = 80, limite: int | None = None,
+                 shell: str | None = None):
         global _sessoes
         limite = limite or MAX_SESSOES
         with _lock:
@@ -60,7 +76,7 @@ class Sessao:
         self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         try:
             if config.IS_WINDOWS:
-                self._abrir_windows(cwd, linhas, colunas)
+                self._abrir_windows(cwd, linhas, colunas, shell)
             else:
                 self._abrir_posix(cwd, linhas, colunas)
         except BaseException:
@@ -68,13 +84,19 @@ class Sessao:
             raise
 
     # -- Windows (pywinpty)
-    def _abrir_windows(self, cwd, linhas, colunas):
+    def _abrir_windows(self, cwd, linhas, colunas, shell_escolhido=None):
         try:
             from winpty import PtyProcess
         except ImportError:
             raise TerminalIndisponivel("O pacote pywinpty não está instalado. Rode `uv sync` e abra o Pegasus de novo.")
-        shell = shutil.which("pwsh.exe") or shutil.which("powershell.exe") or "powershell.exe"
-        self._win = PtyProcess.spawn([shell, "-NoLogo"], cwd=cwd, env=_ambiente(), dimensions=(linhas, colunas))
+        if shell_escolhido == "gitbash":
+            bash = git_bash()
+            if not bash:
+                raise TerminalIndisponivel("Não achei o Git Bash. Instale o Git para Windows ou volte para o PowerShell.")
+            comando = [bash, "--login", "-i"]
+        else:
+            comando = [shutil.which("pwsh.exe") or shutil.which("powershell.exe") or "powershell.exe", "-NoLogo"]
+        self._win = PtyProcess.spawn(comando, cwd=cwd, env=_ambiente(), dimensions=(linhas, colunas))
         self.posix = False
 
     # -- outros sistemas (pty)

@@ -77,3 +77,38 @@ def da_chave(cfg: dict, chave: str) -> dict:
     if not projeto:
         raise LookupError("Projeto não encontrado.")
     return efetiva(cfg, projeto=projeto)
+
+
+REGISTRO_PASTA = ".pegasus/registro.md"
+
+
+def pasta_real(cfg: dict, chat: dict | None):
+    """Caminho real da pasta vinculada à conversa (ou ao projeto dela), ou None se não houver vínculo válido."""
+    info = efetiva(cfg, chat=chat) if chat else None
+    if not info or not info["vinculada"] or info["erro"]:
+        return None
+    try:
+        return permissoes.resolver(cfg, info["pasta"])[1]
+    except permissoes.PermissaoNegada:
+        return None
+
+
+def anotar_na_pasta(cfg: dict, chat_id, texto: str) -> None:
+    """Registro do que a IA fez dentro da pasta vinculada: uma linha em `.pegasus/registro.md` da própria pasta.
+    Nunca derruba quem chamou."""
+    import datetime as _dt
+    try:
+        chat = chat_store.get_chat(chat_id) if chat_id else None
+        real = pasta_real(cfg, chat)
+        if real is None:
+            return
+        arq = real / REGISTRO_PASTA
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        novo = not arq.exists()
+        with arq.open("a", encoding="utf-8") as f:
+            if novo:
+                f.write("# Registro do Pegasus nesta pasta\n\n")
+            agora = _dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+            f.write(f"- {agora} · {chat.get('title') or 'Conversa'}: {texto.strip()[:300]}\n")
+    except Exception:  # noqa: BLE001 - registro é extra
+        pass

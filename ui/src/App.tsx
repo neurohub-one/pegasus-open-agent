@@ -22,15 +22,12 @@ import { NoteView, type NoteTarget } from './components/NoteView';
 import { OcLiveView } from './components/OcLiveView';
 import { OcPanelView } from './components/OcPanelView';
 import { AgentesView } from './components/AgentesView';
-import { ModosView } from './components/ModosView';
 import { TerminalDock } from './components/TerminalDock';
 import { BibliotecaView } from './components/BibliotecaView';
 import { EspelhoView } from './components/EspelhoView';
-import { MidiaView } from './components/MidiaView';
 import { StatusView } from './components/StatusView';
 import { ErroChat, type ChatErro } from './components/ErroChat';
 import { LixeiraView } from './components/LixeiraView';
-import { AutoedicaoView } from './components/AutoedicaoView';
 import { ComputerView } from './components/ComputerView';
 import { ProjectView } from './components/ProjectView';
 import { SettingsView } from './components/SettingsView';
@@ -63,14 +60,11 @@ type View =
   | ({ kind: 'spec' } & SpecSource)
   | { kind: 'oc-panel'; runId: string | null }
   | { kind: 'agentes' }
-  | { kind: 'modos'; nota?: string }
   | { kind: 'biblioteca' }
   | { kind: 'computador' }
   | { kind: 'lixeira' }
   | { kind: 'espelho' }
-  | { kind: 'midia' }
   | { kind: 'status' }
-  | { kind: 'autoedicao' }
   | { kind: 'project'; id: string | null };
 
 export function App() {
@@ -421,20 +415,14 @@ export function App() {
               ? 'Painel dos agentes'
               : view.kind === 'computador'
                 ? 'Terminal e editor'
-                : view.kind === 'autoedicao'
-                  ? 'Autoedição'
                   : view.kind === 'agentes'
                     ? 'Agentes'
-                    : view.kind === 'modos'
-                      ? 'Modos e Conselho'
                     : view.kind === 'biblioteca'
                       ? 'Biblioteca'
                       : view.kind === 'lixeira'
                         ? 'Lixeira'
                       : view.kind === 'espelho'
                         ? 'Espelho'
-                      : view.kind === 'midia'
-                        ? 'Imagem e vídeo'
                       : view.kind === 'status'
                         ? 'Status do Pegasus'
               : view.kind === 'project'
@@ -653,27 +641,12 @@ export function App() {
               />
             ) : view.kind === 'computador' ? (
               <ComputerView />
-            ) : view.kind === 'autoedicao' ? (
-              <AutoedicaoView />
             ) : view.kind === 'agentes' ? (
               <AgentesView />
-            ) : view.kind === 'modos' ? (
-              <ModosView
-                key={view.nota || ''}
-                nota={view.nota}
-                notes={allNotes}
-                onOpenNote={openNote}
-                onUsar={(id) => {
-                  setModoConversa(id);
-                  setView({ kind: 'chat' });
-                }}
-              />
             ) : view.kind === 'lixeira' ? (
               <LixeiraView onRestaurada={() => void refreshChats()} />
             ) : view.kind === 'espelho' ? (
               <EspelhoView onConfiguracoes={() => setView({ kind: 'settings' })} />
-            ) : view.kind === 'midia' ? (
-              <MidiaView />
             ) : view.kind === 'status' ? (
               <StatusView onConfiguracoes={() => setView({ kind: 'settings' })} />
             ) : view.kind === 'biblioteca' ? (
@@ -703,7 +676,6 @@ export function App() {
                 onClosed={() => setView({ kind: 'chat' })}
                 onSpec={openSpec && ((path) => openSpec([path]))}
                 onStart={(path, title, mode, text) => startFromNote(path, title, mode, text)}
-                onConselho={(path) => setView({ kind: 'modos', nota: path })}
                 printable
                 onSide={
                   view.kind === 'note' || view.kind === 'memory'

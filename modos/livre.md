@@ -3,6 +3,7 @@ id: livre
 nome: Conversa livre
 grupo: livre
 resumo: Pensa junto, sem cobrar decisão.
+ferramentas: pesquisa, notas, pasta
 ---
 ## Propósito
 Pensar junto, como numa conversa entre amigos que entendem do assunto. O modo acompanha o seu raciocínio,

@@ -37,15 +37,12 @@ EXPECTED_ROUTES = {
 
 # Rotas novas da Fase 1.
 NEW_ROUTES = {("GET", "/api/vault/lixeira"), ("POST", "/api/vault/lixeira/{item_id}/restaurar"),
-              ("DELETE", "/api/vault/lixeira/{item_id}"), ("GET", "/api/voz/minha"), ("POST", "/api/voz/minha"), ("DELETE", "/api/voz/minha/{nome}"),
+              ("DELETE", "/api/vault/lixeira/{item_id}"), 
               ("GET", "/api/diagnostico"),
               ("GET", "/api/pesquisa"),
               ("POST", "/api/maos/pastas"), ("DELETE", "/api/maos/pastas/{nome}"),
-              ("GET", "/api/pendentes"), ("POST", "/api/pendentes/processar"),
               ("POST", "/api/celular/sair"),
               ("GET", "/api/celular"), ("POST", "/api/celular/senha"), ("POST", "/api/celular/encerrar"),
-              ("GET", "/api/midia"), ("POST", "/api/midia/gerar"), ("GET", "/api/midia/tarefas/{tid}"),
-              ("GET", "/api/midia/{mid}/arquivo"), ("DELETE", "/api/midia/{mid}"),
               ("POST", "/api/chat/stream"), ("POST", "/api/config/test-provider"), ("GET", "/api/custos"),
               # Fase 3: projetos de verdade
               ("GET", "/api/projects"), ("POST", "/api/projects"), ("GET", "/api/projects/{project_id}"),
@@ -59,10 +56,6 @@ NEW_ROUTES = {("GET", "/api/vault/lixeira"), ("POST", "/api/vault/lixeira/{item_
               ("DELETE", "/api/agentes/especialistas/{aid}"), ("POST", "/api/agentes/especialistas/{aid}/exportar"),
               # Fase 4 (parte 2): editor e autoedição (o terminal é uma rota WebSocket)
               ("GET", "/api/maos/pasta"), ("GET", "/api/maos/arquivo"), ("PUT", "/api/maos/arquivo"),
-              ("GET", "/api/autoedicao"), ("POST", "/api/autoedicao"), ("GET", "/api/autoedicao/{aid}"),
-              ("GET", "/api/autoedicao/{aid}/diff"), ("POST", "/api/autoedicao/{aid}/testar"),
-              ("POST", "/api/autoedicao/{aid}/aplicar"), ("POST", "/api/autoedicao/{aid}/reverter"),
-              ("POST", "/api/autoedicao/{aid}/descartar"),
               # Fase 5: biblioteca de conhecimento
               ("GET", "/api/conhecimento"), ("GET", "/api/conhecimento/conceito"), ("PUT", "/api/conhecimento/conceito"),
               ("GET", "/api/conhecimento/uso"), ("GET", "/api/conhecimento/fontes/{fonte}"),
@@ -83,9 +76,6 @@ NEW_ROUTES = {("GET", "/api/vault/lixeira"), ("POST", "/api/vault/lixeira/{item_
               ("GET", "/api/modos"), ("POST", "/api/modos/{mid}/referencias"),
               ("POST", "/api/modos/{mid}/referencias/pesquisar"), ("PATCH", "/api/modos/{mid}/referencias/{rid}"),
               ("DELETE", "/api/modos/{mid}/referencias/{rid}"),
-              ("GET", "/api/conselho/estimativa"), ("POST", "/api/conselho"), ("GET", "/api/conselho/{rid}"),
-              ("POST", "/api/conselho/{rid}/responder"),
-              ("POST", "/api/oticas"), ("GET", "/api/oticas/{sid}"), ("POST", "/api/oticas/{sid}/responder"),
               ("GET", "/api/terminal/pasta"), ("GET", "/api/terminal/sessoes"),
               ("DELETE", "/api/terminal/sessoes/{chave}"),
               ("GET", "/api/terminal/claude"), ("POST", "/api/terminal/trecho"),
