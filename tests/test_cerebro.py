@@ -381,6 +381,48 @@ class TestRodadaQueFalhaDepoisDaPesquisa(unittest.TestCase):
         self.assertEqual(len([c for c in chamadas if c[0] == "gemini"]), 2)  # não esperou o Gemini de novo
 
 
+class TestPastaLiberadaComGeminiFora(unittest.TestCase):
+    def _rodar(self, gem_falha_depois_de_escrever=False):
+        import brain
+        import chat_store
+        from maos import ferramentas as maos_ferramentas
+        chat_store.init()
+        vp = Path(tempfile.mkdtemp()) / "Vault"
+        vp.mkdir()
+        p = Patch(self)
+        p(brain, "maos_ativas_para", lambda cfg: True)
+        p(maos_ferramentas, "instrucoes", lambda cfg: "")
+        vistos = []
+
+        def gem(cfg, **kw):
+            vistos.append(("gemini", [t["name"] for t in kw.get("tools") or []]))
+            if gem_falha_depois_de_escrever and kw.get("on_text"):
+                kw["on_text"]("Começando a resp")
+            raise ProviderError("O Gemini está instável no momento.", status=502, code="gemini_http_503",
+                                upstream_status=503, provider="gemini")
+
+        def grq(cfg, **kw):
+            vistos.append(("groq", [t["name"] for t in kw.get("tools") or []]))
+            return ChatResult(text="ok", model="q", provider="groq")
+        p(gemini, "chat", gem)
+        p(groq, "chat", grq)
+        cfg = cfg_with(groq_api_key=GROQ_KEY, gemini_api_key=GEMINI_KEY, obsidian_vault_path=str(vp),
+                       busca_semantica=False, conferente="desligado", notion_vault_path="")
+        return brain.handle_chat(cfg, {"message": "responda só ok"}, on_event=lambda e: None), vistos
+
+    def test_503_do_gemini_cai_na_groq_sem_as_ferramentas_de_arquivos(self):
+        from maos import ferramentas as maos_ferramentas
+        out, vistos = self._rodar()
+        self.assertEqual(out["assistant_message"]["content"], "ok")
+        self.assertEqual([v[0] for v in vistos], ["gemini", "groq"])
+        self.assertTrue(set(vistos[0][1]) & maos_ferramentas.NOMES)  # o Gemini tinha as ferramentas de arquivos
+        self.assertFalse(set(vistos[1][1]) & maos_ferramentas.NOMES)  # a Groq não recebe nenhuma
+
+    def test_se_o_gemini_ja_escreveu_nao_troca(self):
+        with self.assertRaises(ProviderError):
+            self._rodar(gem_falha_depois_de_escrever=True)
+
+
 class TestPesquisaProfunda(unittest.TestCase):
     def test_pesquisa_profunda_roda_antes_e_o_modelo_so_escreve(self):
         import brain
