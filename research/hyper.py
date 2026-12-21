@@ -438,7 +438,10 @@ class HyperResearch:
         subs = self._plano(pergunta, p)
         self.rel.subs = subs
         self._rodada(subs, p)
-        for _ in range(p["extras"]):  # rodadas extras só para as lacunas
+        extras = p["extras"]
+        if modo == "rapido" and (not self.rel.fontes or any(not s.achados for s in subs)):
+            extras = 1  # pesquisa rápida que voltou magra (sem fonte ou subpergunta sem achado): mais uma rodada
+        for _ in range(extras):  # rodadas extras só para as lacunas
             if self._estourou():
                 break
             alvo = []

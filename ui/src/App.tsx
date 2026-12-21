@@ -98,6 +98,7 @@ export function App() {
   // Paridade com a tela antiga: @nota, pensar mais, atalhos e servidor fora do ar
   const [pinned, setPinned] = useState<NoteRef[]>([]);
   const [thinkMore, setThinkMore] = useState(false);
+  const [pesquisaProfunda, setPesquisaProfunda] = useState(false);
   const [provedor, setProvedor] = useState(''); // menu "+": modelo das próximas mensagens ('' = automático)
   const [draft, setDraft] = useState<Draft | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
@@ -341,6 +342,7 @@ export function App() {
           project_id: activeId ? undefined : draftProjectId,
           pinned_notes: pinned.map((n) => n.path),
           ...(thinkMore ? { raciocinio: 'longo' as const } : {}),
+          ...(pesquisaProfunda ? { pesquisa_profunda: true } : {}),
           ...(modoConversa ? { modo_conversa: modoConversa } : {}),
           ...(provedor ? { provedor } : {}),
         },
@@ -653,6 +655,8 @@ export function App() {
               onUnpin={(path) => setPinned((ps) => ps.filter((x) => x.path !== path))}
               thinkMore={thinkMore}
               onThinkMore={setThinkMore}
+              pesquisaProfunda={pesquisaProfunda}
+              onPesquisaProfunda={setPesquisaProfunda}
               draft={draft}
               onDraftUsed={() => setDraft(null)}
               provedores={health?.ai?.configured}
@@ -666,6 +670,7 @@ export function App() {
                 chave={`chat:${activeId}`}
                 versao={pastaVersao}
                 abrirSinal={terminalSinal}
+                onEscolherPasta={() => setPastaSinal((n) => n + 1)}
                 shell={terminalShell}
                 onShell={async (sh) => {
                   await api.salvarTerminal(sh);

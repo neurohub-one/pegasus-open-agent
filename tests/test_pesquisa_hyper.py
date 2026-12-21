@@ -182,6 +182,18 @@ class TestHyperResearch(unittest.TestCase):
         for proibido in ("fulano@", "Users", "nota secreta", "projeto X"):
             self.assertNotIn(proibido, tudo)
 
+    def test_rapido_magro_ganha_uma_rodada_extra(self):
+        # No PC do Lucas (21/12) a pesquisa rápida às vezes volta com 1 busca e uma subpergunta sem achado.
+        def sintese(user):
+            ids = sorted(set(__import__("re").findall(r"\[(S\d+)\]", user)))
+            return {"achados": [], "lacunas": ["temperatura máxima de hoje"], "contradicoes": []} if not ids else \
+                {"achados": [{"texto": "Algo.", "fontes": ids[:1]}], "lacunas": [], "contradicoes": []}
+        FakeIA(self, plano={"subperguntas": [{"pergunta": "tempo em Cuiabá", "consultas": ["tempo cuiaba"]}]},
+               filtro=lambda user: {"trechos": []}, sintese=sintese)
+        rel = self.rodar()
+        self.assertEqual(rel.rodadas, 2)  # 1 + 1 extra, só porque voltou sem achado
+        self.assertEqual(self.buscador.consultas, ["tempo cuiaba", "tempo em Cuiabá"])  # busca de novo pela subpergunta
+
     def test_profundo_rodadas_extras_para_lacunas(self):
         chamadas = {"sintese": 0}
 

@@ -1137,6 +1137,7 @@ export async function streamChat(
     project_id?: string | null;
     pinned_notes?: string[];
     raciocinio?: 'longo';
+    pesquisa_profunda?: boolean;
     modo_conversa?: string;
     provedor?: string;
   },

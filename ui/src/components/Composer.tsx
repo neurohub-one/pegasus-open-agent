@@ -30,6 +30,9 @@ interface Props {
   onUnpin: (path: string) => void;
   thinkMore: boolean;
   onThinkMore: (on: boolean) => void;
+  /** Liga o Hyper Research no modo profundo antes de cada resposta (fica ligado até desligar). */
+  pesquisaProfunda?: boolean;
+  onPesquisaProfunda?: (on: boolean) => void;
   draft?: Draft | null;
   /** Avisa que o rascunho já foi usado (para não voltar ao remontar). */
   onDraftUsed?: () => void;
@@ -369,6 +372,16 @@ export function Composer(p: Props) {
                       <span>Pensar mais</span>
                       <small>Raciocínio mais longo (mais lento e mais caro)</small>
                     </Dropdown.Item>
+                    {p.onPesquisaProfunda && (
+                      <Dropdown.Item className="plus-item"
+                        role="menuitemcheckbox"
+                        aria-checked={!!p.pesquisaProfunda}
+                        onSelect={(e) => { e.preventDefault(); p.onPesquisaProfunda?.(!p.pesquisaProfunda); }}
+                      >
+                        <span>Pesquisa profunda</span>
+                        <small>O Hyper Research pesquisa a fundo antes de responder (a pergunta vai para buscadores)</small>
+                      </Dropdown.Item>
+                    )}
                   </Dropdown.Group>
                   <Dropdown.Group className="plus-sec">
                     <Dropdown.Label className="plus-head">Mais</Dropdown.Label>
@@ -414,10 +427,11 @@ export function Composer(p: Props) {
               ))}
             </select>
           ) : (
-            mode === 'avaliar' || p.thinkMore ? (
+            mode === 'avaliar' || p.thinkMore || p.pesquisaProfunda ? (
               <button type="button" className="mini-btn on" title="Clique para voltar ao jeito normal"
-                onClick={() => { setMode('rapido'); p.onThinkMore(false); }}>
-                {[mode === 'avaliar' ? 'Avaliar' : '', p.thinkMore ? 'Pensar mais' : ''].filter(Boolean).join(' · ')} ×
+                onClick={() => { setMode('rapido'); p.onThinkMore(false); p.onPesquisaProfunda?.(false); }}>
+                {[mode === 'avaliar' ? 'Avaliar' : '', p.thinkMore ? 'Pensar mais' : '',
+                  p.pesquisaProfunda ? 'Pesquisa profunda' : ''].filter(Boolean).join(' · ')} ×
               </button>
             ) : null
           )}

@@ -20,7 +20,9 @@ _S_RE = re.compile(r"\s?\[(S\d{1,3})\]")
 _DISSE_QUE_GRAVOU = re.compile(
     r"\b(salvei|registrei|anotei|gravei|arquivei|criei (?:a|uma|sua|essa|esta) nota|"
     r"atualizei (?:a|sua|essa|esta) (?:nota|mem[oó]ria)|adicionei (?:ao|à|a|no|na) (?:vault|inbox|mem[oó]ria|nota)|"
-    r"(?:j[aá] )?(?:est[aá]|ficou) (?:salv[oa]|registrad[oa]|anotad[oa]|gravad[oa]) (?:no|na) (?:vault|inbox|nota|mem[oó]ria))\b",
+    r"(?:j[aá] )?(?:est[aá]|ficou) (?:salv[oa]|registrad[oa]|anotad[oa]|gravad[oa]) (?:no|na) (?:vault|inbox|nota|mem[oó]ria)|"
+    r"(?:salv[oa]|registrad[oa]|anotad[oa]|gravad[oa]|guardad[oa]) (?:com sucesso|no vault|na inbox|no inbox|na sua inbox|no seu vault|no obsidian)|"
+    r"nota criada|criei a nota)\b",
     re.I)
 _DISSE_QUE_PESQUISOU = re.compile(
     r"\b(pesquisei|busquei|procurei|consultei|encontrei)\b[^.\n]{0,40}\b(web|internet|google|on-?line|sites?|fontes)\b"
