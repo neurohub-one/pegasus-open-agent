@@ -160,7 +160,7 @@ class TestBiblioteca(Base):
         self.assertEqual(trechos[0]["fonte"], "Pão de fermentação")
         self.assertIn("levain", trechos[0]["trecho"])
         brain.handle_chat(cfg, {"message": "qual temperatura para o levain fermentar?"})
-        self.assertIn('<trecho fonte="Pão de fermentação">', self.enviados[-1]["system"])
+        self.assertIn('<trecho fonte="Pão de fermentação" pagina="§', self.enviados[-1]["system"])
         # desligada, a fonte sai da conversa
         biblioteca.ativar(f["id"], False)
         brain.handle_chat(cfg, {"message": "qual temperatura para o levain fermentar?"})
@@ -255,7 +255,19 @@ class TestRotasNovas(unittest.TestCase):
 
     def test_biblioteca_e_chat_geral_pela_api(self):
         from fastapi.testclient import TestClient
+        import indice
         import server
+
+        class Falso:  # a busca pelo sentido fica ligada na config padrão: nada de baixar o modelo no teste
+            name = "falso"
+
+            def embed_docs(self, textos):
+                return [[1.0, 0.0] for _ in textos]
+
+            def embed_query(self, texto):
+                return [1.0, 0.0]
+        indice.set_embedder(Falso())
+        self.addCleanup(indice.set_embedder, None)
         chat_store.init()
         c = TestClient(server.create_app(), base_url="http://127.0.0.1:4790", client=("127.0.0.1", 50000))
         r = c.post("/api/biblioteca", content="Um texto sobre cerveja artesanal e lúpulo.".encode(),
@@ -263,6 +275,7 @@ class TestRotasNovas(unittest.TestCase):
         self.assertEqual(r.status_code, 201, r.text)
         fid = r.json()["fonte"]["id"]
         self.assertEqual(c.patch(f"/api/biblioteca/{fid}", json={"ativa": False}).json()["fonte"]["ativa"], False)
+        self.assertEqual(c.post("/api/biblioteca/naoexiste/ler").status_code, 404)
         self.assertEqual(c.delete(f"/api/biblioteca/{fid}").status_code, 200)
         self.assertEqual(c.delete("/api/biblioteca/naoexiste").status_code, 404)
         g = c.get("/api/chats/geral").json()["chat"]

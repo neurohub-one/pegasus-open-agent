@@ -42,6 +42,7 @@ NEW_ROUTES = {("GET", "/api/vault/lixeira"), ("POST", "/api/vault/lixeira/{item_
               # biblioteca simples e chat geral
               ("GET", "/api/biblioteca"), ("POST", "/api/biblioteca"), ("PATCH", "/api/biblioteca/{fid}"),
               ("DELETE", "/api/biblioteca/{fid}"), ("POST", "/api/biblioteca/{fid}/insights"),
+              ("POST", "/api/biblioteca/{fid}/ler"), ("POST", "/api/biblioteca/{fid}/vetores"),
               ("GET", "/api/chats/geral"), ("POST", "/api/chats/{chat_id}/virar-conversa"),
               ("GET", "/api/pesquisa"),
               ("POST", "/api/maos/pastas"), ("DELETE", "/api/maos/pastas/{nome}"),

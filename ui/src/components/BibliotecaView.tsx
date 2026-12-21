@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileText, Loader2, MessageSquare, RotateCw, Trash2, Upload } from 'lucide-react';
+import { BookOpen, FileText, Loader2, MessageSquare, RotateCw, Trash2, Upload } from 'lucide-react';
 import { api, type Fonte } from '../api';
+import { porcentagemLeitura, situacaoVetores } from '../biblioteca';
 import { Toggle } from './Toggle';
 
 const SITUACAO: Record<Fonte['insights'], string> = {
@@ -23,6 +24,7 @@ export function BibliotecaView(p: { onOpenNote: (path: string) => void; onConver
   const [enviando, setEnviando] = useState<string[]>([]);
   const [erro, setErro] = useState('');
   const [arrastando, setArrastando] = useState(false);
+  const [lerAoEnviar, setLerAoEnviar] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   const carregar = useCallback(async () => {
@@ -41,8 +43,15 @@ export function BibliotecaView(p: { onOpenNote: (path: string) => void; onConver
     void carregar();
   }, [carregar]);
 
-  // Enquanto algum insight estiver sendo feito, confere de novo a cada 3 segundos.
-  const trabalhando = (fontes || []).some((f) => f.insights === 'esperando' || f.insights === 'gerando');
+  // Enquanto algum insight, vetor ou leitura estiver sendo feito, confere de novo a cada 3 segundos.
+  const trabalhando = (fontes || []).some(
+    (f) =>
+      f.insights === 'esperando' ||
+      f.insights === 'gerando' ||
+      f.vetores === 'esperando' ||
+      f.vetores === 'gerando' ||
+      f.leitura === 'lendo',
+  );
   useEffect(() => {
     if (!trabalhando) return;
     const t = window.setInterval(() => void carregar(), 3000);
@@ -54,7 +63,7 @@ export function BibliotecaView(p: { onOpenNote: (path: string) => void; onConver
     for (const f of Array.from(arquivos)) {
       setEnviando((x) => [...x, f.name]);
       try {
-        await api.enviarFonte(f);
+        await api.enviarFonte(f, lerAoEnviar);
       } catch (e) {
         setErro(`${f.name}: ${(e as Error).message}`);
       } finally {
@@ -80,8 +89,8 @@ export function BibliotecaView(p: { onOpenNote: (path: string) => void; onConver
         <div>
           <h2>Biblioteca</h2>
           <p className="muted">
-            Envie livros, artigos e anotações. O Pegasus lê, a IA tira os insights e as fontes ligadas entram em qualquer
-            conversa.
+            Envie livros, artigos e anotações. O Pegasus acha os trechos pelo sentido, e um livro só entra na conversa
+            quando toca o assunto. Com Ler livro, a IA faz o resumo e uma nota por capítulo no Obsidian.
           </p>
         </div>
         <button type="button" className="btn primary" onClick={() => input.current?.click()}>
@@ -122,6 +131,11 @@ export function BibliotecaView(p: { onOpenNote: (path: string) => void; onConver
         <small className="muted">{extensoes.join(', ').replace(/\./g, '').toUpperCase() || 'PDF, EPUB, DOCX, TXT, MD'}</small>
       </div>
 
+      <label className="ler-ao-enviar small">
+        <input type="checkbox" checked={lerAoEnviar} onChange={(e) => setLerAoEnviar(e.target.checked)} /> Ler o livro inteiro
+        ao enviar (resumo e notas por capítulo no Obsidian; roda em segundo plano)
+      </label>
+
       {erro && (
         <div className="error" role="alert">
           {erro}
@@ -155,8 +169,30 @@ export function BibliotecaView(p: { onOpenNote: (path: string) => void; onConver
                     {SITUACAO[f.insights]}
                     {f.insights === 'falhou' && f.erro ? `: ${f.erro}` : ''}
                   </span>
+                  {situacaoVetores(f) && (
+                    <span className={f.vetores === 'falhou' ? 'err-text' : ''} title={f.vetores_erro || undefined}>
+                      {' · '}
+                      {situacaoVetores(f)}
+                    </span>
+                  )}
                 </span>
                 {f.resumo && <p className="fonte-resumo">{f.resumo}</p>}
+                {f.leitura === 'lendo' && (
+                  <div className="leitura-progresso" role="status">
+                    <div className="barra" aria-hidden>
+                      <div style={{ width: `${porcentagemLeitura(f)}%` }} />
+                    </div>
+                    <span className="muted small">
+                      Lendo o livro: {porcentagemLeitura(f)}%{f.leitura_texto ? ` · ${f.leitura_texto}` : ''}
+                    </span>
+                  </div>
+                )}
+                {f.leitura === 'falhou' && f.leitura_erro && <span className="err-text small">A leitura parou: {f.leitura_erro}</span>}
+                {f.leitura === 'pronta' && !!f.leitura_avisos && (
+                  <span className="muted small">
+                    {f.leitura_avisos} citação(ões) saíram porque não estavam no texto do livro.
+                  </span>
+                )}
                 <div className="fonte-acoes">
                   {f.nota_insights && (
                     <button type="button" className="link" onClick={() => p.onOpenNote(f.nota_insights)}>
@@ -166,6 +202,21 @@ export function BibliotecaView(p: { onOpenNote: (path: string) => void; onConver
                   {f.nota && (
                     <button type="button" className="link" onClick={() => p.onOpenNote(f.nota)}>
                       Ficha
+                    </button>
+                  )}
+                  {f.nota_resumo && f.leitura === 'pronta' && (
+                    <button type="button" className="link" onClick={() => p.onOpenNote(f.nota_resumo || '')}>
+                      Resumo do livro
+                    </button>
+                  )}
+                  {f.leitura !== 'lendo' && (
+                    <button type="button" className="link" onClick={() => void mudar(f, () => api.lerLivro(f.id))}>
+                      <BookOpen size={13} aria-hidden /> {f.leitura === 'pronta' ? 'Ler de novo' : 'Ler livro'}
+                    </button>
+                  )}
+                  {f.vetores === 'falhou' && (
+                    <button type="button" className="link" onClick={() => void mudar(f, () => api.refazerVetores(f.id))}>
+                      <RotateCw size={13} aria-hidden /> Busca pelo sentido
                     </button>
                   )}
                   <button type="button" className="link" onClick={() => p.onConversar(`Sobre a fonte "${f.titulo}" da minha biblioteca: `)}>

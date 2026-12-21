@@ -720,6 +720,10 @@ textarea#maos-pastas { flex: 1; min-width: 240px; font: .85em var(--mono); }
 .fonte-resumo { margin: 4px 0 0; color: var(--text-muted); font-size: .9em; line-height: 1.5; }
 .fonte-acoes { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; font-size: .84em; }
 .fonte-ativa { display: flex; align-items: center; gap: 8px; flex-shrink: 0; cursor: pointer; }
+.ler-ao-enviar { display: flex; align-items: center; gap: 8px; margin: 10px 0 4px; color: var(--text-muted); cursor: pointer; }
+.leitura-progresso { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.leitura-progresso .barra { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; max-width: 320px; }
+.leitura-progresso .barra > div { height: 100%; background: var(--accent); transition: width .3s; }
 .vazio { padding: 24px 0; text-align: center; }
 
 /* ---- tela inicial */

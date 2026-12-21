@@ -23,6 +23,7 @@ CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000) if IS_WIN
 AVAILABLE_MODELS = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]  # console.groq.com, dez/2026
 CHAT_PROVIDERS = ["auto", "claude", "gemini", "groq", "nvidia", "local", "opencode"]
 MODELOS_RESERVA = ["todos", "privados"]
+BIBLIOTECA_VETORES = ["local", "desligado"]  # "nuvem" (serviço de embeddings) fica para depois
 CONFERENTE_MODOS = ["auto", "sempre", "desligado"]
 PESQUISA_MODOS = ["auto", "desligado"]
 LEITORES = ["auto", "crawl4ai", "simples"]
@@ -94,6 +95,9 @@ DEFAULTS = {
     # Sem o SearXNG, a pesquisa usa a busca reserva (ddgs, sem Docker e sem chave). "desligado" = só SearXNG.
     "pesquisa_reserva": "ddgs",
     "embeddings_modelo": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
+    # Biblioteca: busca pelo sentido nos livros enviados. "local" = vetores gerados neste computador com o modelo
+    # acima (o texto do livro não sai do PC); "desligado" = só a busca por palavra. Um serviço na nuvem vem depois.
+    "biblioteca_vetores": "local",
     "pegasus_host": LOOPBACK,
     "pegasus_port": "4790",
     "obsidian_vault_path": str(_HOME / "Documents" / "Pegasus-Vault"),
@@ -337,6 +341,9 @@ def load_config() -> dict:
     if cfg["modelos_reserva"] not in MODELOS_RESERVA:
         cfg["modelos_reserva"] = "todos"
     cfg["busca_semantica"] = _as_bool(raw["busca_semantica"])
+    cfg["biblioteca_vetores"] = str(cfg.get("biblioteca_vetores") or "").strip().lower()
+    if cfg["biblioteca_vetores"] not in BIBLIOTECA_VETORES:
+        cfg["biblioteca_vetores"] = "local"
     cfg["perfil_ativo"] = _as_bool(raw["perfil_ativo"])
     if cfg.get("terminal_shell") not in TERMINAL_SHELLS:
         cfg["terminal_shell"] = "powershell"

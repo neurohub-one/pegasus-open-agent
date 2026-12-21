@@ -554,7 +554,8 @@ def create_app() -> FastAPI:
         from urllib.parse import unquote
         dados = await read_body(request, biblioteca.MAX_ARQUIVO)
         nome = unquote(request.headers.get("x-filename") or "")
-        fonte = await call(_bib, biblioteca.adicionar, config.load_config(), nome, dados)
+        ler = (request.headers.get("x-ler-livro") or "").strip().lower() in ("1", "true", "sim")
+        fonte = await call(_bib, biblioteca.adicionar, config.load_config(), nome, dados, True, ler)
         return json_response(201, {"ok": True, "fonte": fonte})
 
     @r.patch("/api/biblioteca/{fid}")
@@ -565,6 +566,17 @@ def create_app() -> FastAPI:
     @r.post("/api/biblioteca/{fid}/insights")
     async def biblioteca_insights(fid: str):
         return json_response(200, {"ok": True, "fonte": await call(_bib, biblioteca.refazer_insights,
+                                                                    config.load_config(), fid)})
+
+    @r.post("/api/biblioteca/{fid}/ler")
+    async def biblioteca_ler(fid: str):
+        """Ler livro: resumo e uma nota por capítulo no Obsidian, em segundo plano (progresso na lista)."""
+        return json_response(200, {"ok": True, "fonte": await call(_bib, biblioteca.ler_livro,
+                                                                    config.load_config(), fid)})
+
+    @r.post("/api/biblioteca/{fid}/vetores")
+    async def biblioteca_vetores(fid: str):
+        return json_response(200, {"ok": True, "fonte": await call(_bib, biblioteca.refazer_vetores,
                                                                     config.load_config(), fid)})
 
     @r.delete("/api/biblioteca/{fid}")
