@@ -165,7 +165,6 @@ export function MessageView({ msg, steps, streaming, onOpenNote, onVaultChanged,
             <span>
               {msg.meta.provider}
               {msg.model ? ` · ${msg.model}` : ''}
-              {msg.meta.reasoning ? ` · raciocínio ${msg.meta.reasoning}` : ''}
               {typeof msg.meta.modo_conversa === 'string' ? ` · modo ${nomeModo(msg.meta.modo_conversa)}` : ''}
             </span>
           )}

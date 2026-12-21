@@ -111,6 +111,8 @@ export function TerminalDock(p: {
           ? 'reconectando…'
           : 'encerrado';
   const podeAbrir = !!p.chave && !!info && !info.erro;
+  // Fechado, o terminal não ocupa a tela: abre pelo ícone do topo, pelo "+" ou com Ctrl+'.
+  if (!dock.aberto || !p.chave) return null;
 
   return (
     <div className={'term-dock' + (dock.aberto && p.chave ? ' aberto' : '')} style={dock.aberto && p.chave ? { height: dock.altura } : undefined}>

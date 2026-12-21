@@ -238,6 +238,7 @@ export interface Health {
   ok: boolean;
   app: string;
   ai?: { configured: string[]; chain: string[]; active: string | null };
+  vault_ok?: boolean;
 }
 
 export const PROVIDER_NAMES: Record<string, string> = {

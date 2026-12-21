@@ -1,1 +1,0 @@
-import{t as e}from"./_.contribution.js";import{t}from"./index.js";e({id:`sql`,extensions:[`.sql`],aliases:[`SQL`],loader:()=>t(()=>import(`./sql.js`),[])});

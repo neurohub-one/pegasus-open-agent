@@ -1,5 +1,7 @@
 # Voz (Fase 8)
 
+> **21/12/2026:** a "Minha voz" (XTTS) saiu do Pegasus, a pedido do Lucas (simplificar). O ditado agora é ao vivo pelo navegador, com o Whisper do Groq de reserva. O resto deste documento é histórico.
+
 O plano ("Voz: modelo open source e a própria voz") troca a voz robótica do navegador por uma voz natural,
 gratuita e rodando no computador, e depois pela voz do próprio dono do projeto.
 

@@ -1,2 +1,0 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/typescript.js","assets/editor.api.js","assets/index.js","assets/index.css","assets/editor.css"])))=>i.map(i=>d[i]);
-import{t as e}from"./_.contribution.js";import{t}from"./index.js";e({id:`typescript`,extensions:[`.ts`,`.tsx`,`.cts`,`.mts`],aliases:[`TypeScript`,`ts`,`typescript`],mimetypes:[`text/typescript`],loader:()=>t(()=>import(`./typescript.js`),__vite__mapDeps([0,1,2,3,4]))});

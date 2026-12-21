@@ -22,14 +22,11 @@ import { MessageView } from './components/MessageView';
 import { NoteView, type NoteTarget } from './components/NoteView';
 import { OcLiveView } from './components/OcLiveView';
 import { OcPanelView } from './components/OcPanelView';
-import { AgentesView } from './components/AgentesView';
 import { TerminalDock } from './components/TerminalDock';
 import { BibliotecaView } from './components/BibliotecaView';
-import { EspelhoView } from './components/EspelhoView';
 import { StatusView } from './components/StatusView';
 import { ErroChat, type ChatErro } from './components/ErroChat';
 import { LixeiraView } from './components/LixeiraView';
-import { ComputerView } from './components/ComputerView';
 import { ProjectView } from './components/ProjectView';
 import { SettingsView } from './components/SettingsView';
 import { SidePanel } from './components/SidePanel';
@@ -62,11 +59,8 @@ type View =
   | NoteTarget
   | ({ kind: 'spec' } & SpecSource)
   | { kind: 'oc-panel'; runId: string | null }
-  | { kind: 'agentes' }
   | { kind: 'biblioteca' }
-  | { kind: 'computador' }
   | { kind: 'lixeira' }
-  | { kind: 'espelho' }
   | { kind: 'status' }
   | { kind: 'project'; id: string | null };
 
@@ -377,7 +371,7 @@ export function App() {
       setThinkMore(false);
       void refreshChats();
       if (!activeId && draftProjectId) void refreshProjects();
-      if (done.assistant_message.actions?.length) void refreshVault(search.trim() || undefined);
+      void refreshVault(search.trim() || undefined); // a nota da conversa (07-Conversas) muda a cada resposta
       return done.assistant_message.content;
     } catch (e) {
       setMessages((m) => m.filter((x) => x.id !== DRAFT_ID || x.content));
@@ -453,16 +447,10 @@ export function App() {
             ? 'Novo SPEC'
             : view.kind === 'oc-panel'
               ? 'Painel dos agentes'
-              : view.kind === 'computador'
-                ? 'Terminal e editor'
-                  : view.kind === 'agentes'
-                    ? 'Agentes'
-                    : view.kind === 'biblioteca'
-                      ? 'Biblioteca'
-                      : view.kind === 'lixeira'
-                        ? 'Lixeira'
-                      : view.kind === 'espelho'
-                        ? 'Espelho'
+              : view.kind === 'biblioteca'
+                ? 'Biblioteca'
+                : view.kind === 'lixeira'
+                  ? 'Lixeira'
                       : view.kind === 'status'
                         ? 'Status do Pegasus'
               : view.kind === 'project'
@@ -605,7 +593,7 @@ export function App() {
                         </button>
                       </div>
                     )}
-                    {!ocMode && !chatProject && (
+                    {!ocMode && !chatProject && activeChat?.kind !== 'geral' && (!health?.ai?.chain?.length || health?.vault_ok === false) && (
                       <PrimeiroUso
                         onConfigurar={(secao) => setView({ kind: 'settings', secao })}
                         onStatus={() => setView({ kind: 'status' })}
@@ -690,7 +678,7 @@ export function App() {
         ) : (
           <div className="messages">
             {view.kind === 'settings' ? (
-              <SettingsView secao={view.secao} />
+              <SettingsView secao={view.secao} onLixeira={() => setView({ kind: 'lixeira' })} />
             ) : view.kind === 'spec' ? (
               <SpecView
                 key={view.notePaths.join('|') + view.excerpt.length}
@@ -723,19 +711,14 @@ export function App() {
                 onNewChat={(id) => newChat(false, id)}
                 onOpenNote={openNote}
               />
-            ) : view.kind === 'computador' ? (
-              <ComputerView />
-            ) : view.kind === 'agentes' ? (
-              <AgentesView />
             ) : view.kind === 'lixeira' ? (
               <LixeiraView onRestaurada={() => void refreshChats()} />
-            ) : view.kind === 'espelho' ? (
-              <EspelhoView onConfiguracoes={() => setView({ kind: 'settings' })} />
             ) : view.kind === 'status' ? (
               <StatusView onConfiguracoes={() => setView({ kind: 'settings' })} />
             ) : view.kind === 'biblioteca' ? (
               <BibliotecaView
                 onOpenNote={openNote}
+                onMudou={() => void refreshVault(search.trim() || undefined)}
                 onConversar={(text) => {
                   newChat(false);
                   putDraft({ text, mode: 'rapido' });

@@ -1,2 +1,0 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/html.js","assets/editor.api.js","assets/index.js","assets/index.css","assets/editor.css"])))=>i.map(i=>d[i]);
-import{t as e}from"./_.contribution.js";import{t}from"./index.js";e({id:`html`,extensions:[`.html`,`.htm`,`.shtml`,`.xhtml`,`.mdoc`,`.jsp`,`.asp`,`.aspx`,`.jshtm`],aliases:[`HTML`,`htm`,`html`,`xhtml`],mimetypes:[`text/html`,`text/x-jshtm`,`text/template`,`text/ng-template`],loader:()=>t(()=>import(`./html.js`),__vite__mapDeps([0,1,2,3,4]))});

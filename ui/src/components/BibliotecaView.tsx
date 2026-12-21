@@ -17,7 +17,7 @@ function tamanho(bytes: number) {
 }
 
 /** Biblioteca: envie arquivos, a IA tira os insights e as fontes ativas valem em qualquer conversa. */
-export function BibliotecaView(p: { onOpenNote: (path: string) => void; onConversar: (texto: string) => void }) {
+export function BibliotecaView(p: { onOpenNote: (path: string) => void; onConversar: (texto: string) => void; onMudou?: () => void }) {
   const [fontes, setFontes] = useState<Fonte[] | null>(null);
   const [extensoes, setExtensoes] = useState<string[]>([]);
   const [enviando, setEnviando] = useState<string[]>([]);
@@ -30,6 +30,7 @@ export function BibliotecaView(p: { onOpenNote: (path: string) => void; onConver
       const d = await api.fontes();
       setFontes(d.fontes);
       setExtensoes(d.extensoes);
+      p.onMudou?.();
     } catch (e) {
       setErro((e as Error).message);
       setFontes((f) => f || []);

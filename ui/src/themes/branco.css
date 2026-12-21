@@ -1,0 +1,25 @@
+/* Tema Branco: as mesmas telas no claro. Carregado só quando ativado. */
+:root[data-theme='branco'] {
+  color-scheme: light;
+  --bg-canvas: #ffffff;
+  --bg-surface: #f7f7f6;
+  --bg-elevated: #f0f0ef;
+  --bg-input: #ffffff;
+  --bg-hover: rgba(0, 0, 0, 0.05);
+  --bg-active: rgba(0, 0, 0, 0.08);
+  --border: rgba(0, 0, 0, 0.09);
+  --border-hover: rgba(0, 0, 0, 0.16);
+  --border-strong: rgba(0, 0, 0, 0.32);
+  --text: #171717;
+  --text-muted: #5c5c5c;
+  --text-faint: #8f8f8f;
+  --accent: #171717;
+  --accent-contrast: #ffffff;
+  --accent-hover: #000000;
+  --danger: #dc2626;
+  --success: #16a34a;
+  --warning: #b45309;
+  --logo-filter: invert(1);
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
+}

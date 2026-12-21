@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
-import { Plus } from 'lucide-react';
+import { ArrowUp, Loader2, Mic, Plus, Square } from 'lucide-react';
 import { PROVIDER_NAMES, type Mode, type OcAgent } from '../api';
 import { findMention, mentionCandidates, removeMention, type NoteRef } from '../mention';
 import { micErrorMessage, startRecording, transcribe, type Recording } from '../voice';
+import { ditadoAoVivoDisponivel, ERROS_DITADO, iniciarDitado, juntarDitado, type Ditado } from '../ditado';
 
 /** Texto posto no campo por fora (atalhos da tela inicial, próximo passo de uma nota). */
 export interface Draft {
@@ -119,7 +120,12 @@ export function Composer(p: Props) {
   };
   const ref = useRef<HTMLTextAreaElement>(null);
   const rec = useRef<Recording | null>(null);
-  const [voice, setVoice] = useState<'idle' | 'recording' | 'transcribing'>('idle');
+  const [voice, setVoice] = useState<'idle' | 'recording' | 'transcribing' | 'ditando'>('idle');
+  const ditado = useRef<Ditado | null>(null);
+  const textoAtual = useRef('');
+  textoAtual.current = text;
+  // Sem o ditado do navegador (ou se ele falhar), o microfone grava e o Whisper do Groq transcreve no fim.
+  const [soGravacao, setSoGravacao] = useState(() => !ditadoAoVivoDisponivel());
   const [seconds, setSeconds] = useState(0);
 
   useEffect(() => {
@@ -129,9 +135,46 @@ export function Composer(p: Props) {
     return () => clearInterval(t);
   }, [voice]);
 
-  useEffect(() => () => rec.current?.cancel(), []);
+  useEffect(() => () => {
+    rec.current?.cancel();
+    ditado.current?.parar();
+  }, []);
+
+  const comecarDitado = () => {
+    const base = textoAtual.current;
+    const d = iniciarDitado({
+      onTexto: (finais, parcial) => setText(juntarDitado(base, finais, parcial)),
+      onFim: (erro) => {
+        ditado.current = null;
+        setVoice('idle');
+        if (erro?.reserva) {
+          setSoGravacao(true);
+          onError('O ditado ao vivo não respondeu aqui. Toque no microfone de novo: eu gravo e transcrevo no fim.');
+          return;
+        }
+        if (erro) return onError(ERROS_DITADO[erro.codigo] || 'O ditado parou com erro.');
+        const final = textoAtual.current.trim();
+        if (autoSendVoice && final && !busy) {
+          onSend(final, mode);
+          setText('');
+        } else ref.current?.focus();
+      },
+    });
+    if (!d) {
+      setSoGravacao(true);
+      return false;
+    }
+    ditado.current = d;
+    setVoice('ditando');
+    return true;
+  };
 
   const toggleMic = async () => {
+    if (voice === 'ditando') {
+      ditado.current?.parar();
+      return;
+    }
+    if (voice === 'idle' && !soGravacao && comecarDitado()) return;
     if (voice === 'recording') {
       rec.current?.stop();
       return;
@@ -234,7 +277,7 @@ export function Composer(p: Props) {
               ? 'Transcrevendo sua voz…'
               : agents
                 ? 'Descreva a tarefa para o OpenCode…'
-                : 'Anote, avalie ou decida uma ideia… (@ fixa uma nota)'
+                : 'Como posso ajudar hoje?'
           }
           aria-label="Mensagem"
           onChange={(e) => {
@@ -284,8 +327,8 @@ export function Composer(p: Props) {
                 <Dropdown.Content className="plus-pop" side="top" align="start" sideOffset={8} aria-label="Opções da conversa" onCloseAutoFocus={(e) => { e.preventDefault(); ref.current?.focus(); }}>
                   <Dropdown.Group className="plus-sec">
                     <Dropdown.Label className="plus-head">Modelo</Dropdown.Label>
-                    {MODELOS.map((m) => {
-                      const ok = !m.id || (p.provedores || []).includes(m.id);
+                    {MODELOS.filter((m) => !m.id || (p.provedores || []).includes(m.id)).map((m) => {
+                      const ok = true;
                       return (
                         <Dropdown.Item key={m.id || 'auto'}
                           className="plus-item"
@@ -381,35 +424,37 @@ export function Composer(p: Props) {
           <div className="spacer" />
           {voice === 'recording' && (
             <span className="rec-time" aria-live="polite">
-              ● {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+              {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}
+            </span>
+          )}
+          {voice === 'ditando' && (
+            <span className="ouvindo" aria-live="polite">
+              <span className="onda" aria-hidden><i /><i /><i /><i /></span> Ouvindo…
             </span>
           )}
           <button
             type="button"
-            className={'mic' + (voice === 'recording' ? ' on' : '')}
+            className={'mic' + (voice === 'recording' || voice === 'ditando' ? ' on' : '')}
             onClick={() => void toggleMic()}
-            disabled={voice === 'transcribing' || !!p.voiceLive}
-            aria-pressed={voice === 'recording'}
-            aria-label={voice === 'recording' ? 'Parar e transcrever' : 'Falar'}
-            title={voice === 'recording' ? 'Parar e transcrever' : voice === 'transcribing' ? 'Transcrevendo…' : 'Falar (Groq Whisper)'}
+            disabled={voice === 'transcribing'}
+            aria-pressed={voice === 'recording' || voice === 'ditando'}
+            aria-label={voice === 'ditando' ? 'Parar o ditado' : voice === 'recording' ? 'Parar e transcrever' : 'Ditar'}
+            title={
+              voice === 'ditando'
+                ? 'Parar o ditado'
+                : voice === 'recording'
+                  ? 'Parar e transcrever'
+                  : voice === 'transcribing'
+                    ? 'Transcrevendo…'
+                    : soGravacao
+                      ? 'Gravar e transcrever (Groq Whisper)'
+                      : 'Ditar: o texto aparece enquanto você fala'
+            }
           >
-            {voice === 'transcribing' ? '…' : '🎙'}
+            {voice === 'transcribing' ? <Loader2 size={17} className="girando" aria-hidden /> : voice === 'recording' || voice === 'ditando' ? <Square size={14} aria-hidden /> : <Mic size={17} aria-hidden />}
           </button>
-          {p.onVoiceLive && (
-            <button
-              type="button"
-              className={'mic' + (p.voiceLive ? ' live' : '')}
-              onClick={p.onVoiceLive}
-              disabled={voice !== 'idle'}
-              aria-pressed={!!p.voiceLive}
-              aria-label={p.voiceLive ? 'Encerrar conversa por voz' : 'Conversa por voz'}
-              title={p.voiceLive ? 'Encerrar conversa por voz' : 'Conversa por voz: fale, o Pegasus responde em voz alta e volta a ouvir'}
-            >
-              🗣
-            </button>
-          )}
-          <button type="button" className="send" onClick={send} disabled={busy || !text.trim()}>
-            {busy ? 'Respondendo…' : 'Enviar'}
+          <button type="button" className="send" onClick={send} disabled={busy || !text.trim()} aria-label={busy ? 'Respondendo' : 'Enviar'} title={busy ? 'Respondendo…' : 'Enviar (Enter)'}>
+            {busy ? <Loader2 size={17} className="girando" aria-hidden /> : <ArrowUp size={18} aria-hidden />}
           </button>
         </div>
       </div>

@@ -2,10 +2,10 @@ import { useState } from 'react';
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import {
   ChevronDown, ChevronRight, Check, Ellipsis, MessageSquarePlus,
-  Pencil, Pin, PinOff, Plus, Settings, Trash2, Search, Activity, Lightbulb, Library,
+  Pencil, Pin, PinOff, Plus, Settings, Trash2, Search, Activity, Lightbulb, Library, Moon, Sun,
 } from 'lucide-react';
 import { OC_ACTIVE, type Chat, type VaultFolder } from '../api';
-import { THEMES, type Theme } from '../theme';
+import type { Theme } from '../theme';
 
 /** Menu lateral enxuto (pedido do Lucas, 20/12/2026): conversas, notas, Status e Configurações. */
 interface Props {
@@ -260,13 +260,15 @@ export function Sidebar(p: Props) {
           <button type="button" className="mini-btn" onClick={p.onSettings}>
             <Settings size={13} aria-hidden /> Configurações
           </button>
-          <select aria-label="Tema" title="Tema" value={p.theme} onChange={(e) => p.onTheme(e.target.value as Theme)}>
-            {THEMES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-              </option>
-            ))}
-          </select>
+          <button
+            type="button"
+            className="icon-btn tema-btn"
+            onClick={() => p.onTheme(p.theme === 'branco' ? 'padrao' : 'branco')}
+            aria-label={p.theme === 'branco' ? 'Usar o tema preto' : 'Usar o tema branco'}
+            title={p.theme === 'branco' ? 'Tema preto' : 'Tema branco'}
+          >
+            {p.theme === 'branco' ? <Moon size={16} aria-hidden /> : <Sun size={16} aria-hidden />}
+          </button>
         </div>
       </div>
     </aside>
