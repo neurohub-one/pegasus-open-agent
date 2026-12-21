@@ -29,7 +29,9 @@ from starlette.responses import Response, StreamingResponse
 import agentes
 import brain
 import celular
+import biblioteca
 import chat_store
+import conversas
 import config
 import importador
 import conhecimento
@@ -528,6 +530,61 @@ def create_app() -> FastAPI:
     async def create_chat(request: Request):
         await read_body(request, MAX_JSON_BYTES)
         return json_response(201, {"ok": True, "chat": await call(chat_store.create_chat)})
+
+    # ---- biblioteca simples: enviar arquivos, insights da IA, fontes ativas valem em qualquer conversa
+    def _bib(fn, *a):
+        try:
+            return fn(*a)
+        except LookupError as e:
+            raise HttpError(404, str(e))
+        except biblioteca.BibliotecaErro as e:
+            raise HttpError(400, str(e))
+
+    @r.get("/api/biblioteca")
+    async def biblioteca_lista():
+        return json_response(200, {"ok": True, "fontes": await call(biblioteca.listar),
+                                   "extensoes": list(biblioteca.EXTENSOES)})
+
+    @r.post("/api/biblioteca")
+    async def biblioteca_enviar(request: Request):
+        from urllib.parse import unquote
+        dados = await read_body(request, biblioteca.MAX_ARQUIVO)
+        nome = unquote(request.headers.get("x-filename") or "")
+        fonte = await call(_bib, biblioteca.adicionar, config.load_config(), nome, dados)
+        return json_response(201, {"ok": True, "fonte": fonte})
+
+    @r.patch("/api/biblioteca/{fid}")
+    async def biblioteca_mudar(fid: str, request: Request):
+        body = await json_body(request)
+        return json_response(200, {"ok": True, "fonte": await call(_bib, biblioteca.ativar, fid, bool(body.get("ativa")))})
+
+    @r.post("/api/biblioteca/{fid}/insights")
+    async def biblioteca_insights(fid: str):
+        return json_response(200, {"ok": True, "fonte": await call(_bib, biblioteca.refazer_insights,
+                                                                    config.load_config(), fid)})
+
+    @r.delete("/api/biblioteca/{fid}")
+    async def biblioteca_apagar(fid: str):
+        await call(_bib, biblioteca.apagar, config.load_config(), fid)
+        return json_response(200, {"ok": True})
+
+    @r.get("/api/chats/geral")
+    async def chat_geral():
+        """A conversa geral (fixa): cria na primeira vez."""
+        return json_response(200, {"ok": True, "chat": await call(chat_store.chat_geral)})
+
+    @r.post("/api/chats/{chat_id}/virar-conversa")
+    async def virar_conversa(chat_id: str, request: Request):
+        """Uma ideia séria vira conversa própria, com as duas notas ligadas no Obsidian."""
+        chat_id = _chat_id(chat_id)
+        body = await json_body(request)
+        try:
+            nova = await call(conversas.virar_conversa, config.load_config(), chat_id, str(body.get("texto") or ""))
+        except LookupError as e:
+            raise HttpError(404, str(e))
+        except ValueError as e:
+            raise HttpError(400, str(e))
+        return json_response(201, {"ok": True, "chat": nova})
 
     @r.get("/api/chats/{chat_id}")
     async def get_chat(chat_id: str):

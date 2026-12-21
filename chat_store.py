@@ -107,6 +107,7 @@ CHAT_MIGRATIONS = (
     ("project_id", "TEXT"),  # Fase 3: projetos de verdade (projetos.py)
     ("deleted_at", "INTEGER"),  # lixeira: conversa apagada, guardada por LIXEIRA_DIAS antes de sumir de vez
     ("pasta", "TEXT"),  # Fase 6: pasta vinculada (apelido/sub), onde abre o terminal da conversa
+    ("origem", "TEXT"),  # conversa que nasceu de uma ideia do chat geral: id da conversa de origem
 )
 PROJECT_MIGRATIONS = (
     ("pasta", "TEXT"),  # Fase 6: pasta do projeto; as conversas dele herdam
@@ -125,10 +126,10 @@ RUN_MIGRATIONS = (
 MESSAGE_MIGRATIONS = (
     ("meta_json", "TEXT"),  # Fase 1: provedor, raciocínio, fontes citadas, uso de tokens
 )
-CHAT_KINDS = ("chat", "opencode")
+CHAT_KINDS = ("chat", "opencode", "geral")
 LIXEIRA_DIAS = 30
 CHAT_UPDATABLE = ("title", "kind", "pinned", "opencode_session_id", "opencode_agent", "opencode_run_id", "project_id",
-                  "pasta")
+                  "pasta", "origem")
 
 
 def _migrate(conn, table: str, columns) -> None:
@@ -170,6 +171,7 @@ def _chat_dict(row) -> dict:
         "opencode_run_id": col("opencode_run_id"),
         "project_id": col("project_id"),
         "pasta": col("pasta") or "",
+        "origem": col("origem") or "",
         **({"deleted_at": col("deleted_at")} if col("deleted_at") else {}),
         **({"oc_status": col("oc_status")} if "oc_status" in keys else {}),
     }
@@ -208,6 +210,20 @@ def create_chat(title: str = "Nova conversa", kind: str = "chat", **fields) -> d
     if extra:
         update_chat(chat_id, **extra)
     return get_chat(chat_id)
+
+
+def chat_geral() -> dict:
+    """A conversa geral (uma só, fixada no topo): onde a pessoa despeja ideias. Cria na primeira vez."""
+    with _lock:
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT * FROM chats WHERE kind = 'geral' AND deleted_at IS NULL "
+                               "ORDER BY created_at LIMIT 1").fetchone()
+        finally:
+            conn.close()
+    if row:
+        return _chat_dict(row)
+    return create_chat("Chat geral", kind="geral", pinned=True)
 
 
 def get_chat(chat_id: str, incluir_lixeira: bool = False):

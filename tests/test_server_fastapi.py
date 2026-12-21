@@ -39,6 +39,10 @@ EXPECTED_ROUTES = {
 NEW_ROUTES = {("GET", "/api/vault/lixeira"), ("POST", "/api/vault/lixeira/{item_id}/restaurar"),
               ("DELETE", "/api/vault/lixeira/{item_id}"), 
               ("GET", "/api/diagnostico"),
+              # biblioteca simples e chat geral
+              ("GET", "/api/biblioteca"), ("POST", "/api/biblioteca"), ("PATCH", "/api/biblioteca/{fid}"),
+              ("DELETE", "/api/biblioteca/{fid}"), ("POST", "/api/biblioteca/{fid}/insights"),
+              ("GET", "/api/chats/geral"), ("POST", "/api/chats/{chat_id}/virar-conversa"),
               ("GET", "/api/pesquisa"),
               ("POST", "/api/maos/pastas"), ("DELETE", "/api/maos/pastas/{nome}"),
               ("POST", "/api/celular/sair"),

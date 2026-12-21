@@ -12,7 +12,9 @@ import re
 
 import assets
 import chat_store
+import biblioteca
 import conferente
+import conversas
 import curadoria
 import conhecimento
 import contexto
@@ -851,6 +853,12 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
                                  visual=payload.get("visual") is True, modo=modo)
     if resultados_maos:
         convo[-1]["content"] = resultados_maos + "\n\n" + message
+    try:
+        system += biblioteca.contexto(message)  # fontes ativas da biblioteca valem em qualquer conversa
+    except Exception as e:  # noqa: BLE001 - a biblioteca é extra
+        log.warning("Biblioteca indisponível: %s", type(e).__name__)
+    if chat and chat.get("kind") == "geral":  # o chat geral enxerga as outras conversas pelas notas do cofre
+        system += conversas.contexto_geral(cfg, chat["id"])
     if mode != "avaliar" and perfil.ativo(cfg):  # Fase 7: formato que a pessoa aprovou (nunca no placar)
         try:
             system += evolucao.instrucoes(cfg)
@@ -1048,6 +1056,7 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
             on_event({"type": "actions", "actions": salvos})
     user_msg = chat_store.add_message(chat["id"], "user", message, mode)
     assistant = chat_store.add_message(chat["id"], "assistant", clean, mode, executed, first.model, meta=meta)
+    conversas.gravar(cfg, chat_store.get_chat(chat["id"]) or chat)  # memória da conversa no Obsidian
     if perfil.ativo(cfg):  # Fase 7: só sinais, num banco local à parte; nunca derruba a conversa
         try:
             perfil.registrar(cfg, message, modo=modo.id if modo else mode, chat_id=chat["id"],
