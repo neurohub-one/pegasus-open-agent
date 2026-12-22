@@ -33,7 +33,8 @@ def corrida(alvo: Path, texto_de_fora: str, vezes: int = 1):
     restam = [vezes]
 
     def no_meio(target, texto, esperado):
-        if restam[0] > 0 and Path(target) == alvo:
+        # resolve(): no Windows o caminho do teste pode vir curto (RUNNER~1) e o do Pegasus, resolvido.
+        if restam[0] > 0 and Path(target).resolve() == alvo.resolve():
             restam[0] -= 1
             fora = texto_de_fora(restam[0]) if callable(texto_de_fora) else texto_de_fora
             alvo.write_text(fora, encoding="utf-8")
