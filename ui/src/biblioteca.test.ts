@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Fonte } from './api';
-import { porcentagemLeitura, situacaoVetores } from './biblioteca';
+import { porcentagemLeitura, rotuloLerLivro, situacaoLeitura, situacaoVetores } from './biblioteca';
 
 const base: Fonte = {
   id: 'a1',
@@ -32,5 +32,32 @@ describe('biblioteca', () => {
     expect(porcentagemLeitura({ ...base, leitura: 'lendo', leitura_feito: 3, leitura_total: 12 })).toBe(25);
     expect(porcentagemLeitura({ ...base, leitura: 'lendo', leitura_total: 0 })).toBe(0);
     expect(porcentagemLeitura({ ...base, leitura: 'pronta', leitura_feito: 15, leitura_total: 12 })).toBe(100);
+  });
+
+  it('mostra a leitura pausada como pausa, não como erro', () => {
+    const pausada: Fonte = {
+      ...base,
+      leitura: 'pausada',
+      leitura_motivo: 'orcamento',
+      leitura_feito: 3,
+      leitura_total: 12,
+      leitura_pausa: 'Parei: chegou no limite de 400 chamadas ao modelo.',
+    };
+    expect(situacaoLeitura(pausada)).toEqual({
+      texto: 'Leitura pausada (3 de 12 blocos lidos): Parei: chegou no limite de 400 chamadas ao modelo.',
+      erro: false,
+    });
+    expect(rotuloLerLivro(pausada)).toBe('Continuar leitura');
+  });
+
+  it('separa falha de pausa e não mostra nada lendo ou pronta', () => {
+    expect(situacaoLeitura({ ...base, leitura: 'falhou', leitura_erro: 'Nenhum modelo configurado.' })).toEqual({
+      texto: 'A leitura falhou: Nenhum modelo configurado.',
+      erro: true,
+    });
+    expect(situacaoLeitura({ ...base, leitura: 'lendo' })).toBeNull();
+    expect(situacaoLeitura({ ...base, leitura: 'pronta' })).toBeNull();
+    expect(rotuloLerLivro({ ...base, leitura: 'pronta' })).toBe('Ler de novo');
+    expect(rotuloLerLivro({ ...base, leitura: 'falhou' })).toBe('Ler livro');
   });
 });

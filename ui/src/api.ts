@@ -38,11 +38,14 @@ export interface Fonte {
   vetores_total?: number;
   vetores_erro?: string;
   /** Ler livro: resumo e uma nota por capítulo no Obsidian, em segundo plano. */
-  leitura?: 'nao' | 'lendo' | 'pronta' | 'falhou';
+  leitura?: 'nao' | 'lendo' | 'pronta' | 'falhou' | 'pausada';
   leitura_feito?: number;
   leitura_total?: number;
   leitura_texto?: string;
   leitura_erro?: string;
+  /** Fase 2: por que a leitura pausou (continua de onde parou ao clicar em Ler livro) e a frase da tela. */
+  leitura_motivo?: '' | 'orcamento' | 'cota_dia' | 'fechou';
+  leitura_pausa?: string;
   leitura_avisos?: number;
   nota_resumo?: string;
 }
@@ -386,9 +389,10 @@ export interface FichaAgente {
   id: string;
   nome: string;
   onde: 'opencode' | 'pegasus';
-  papel: 'decide' | 'revisa' | 'executa' | 'busca' | 'resume';
-  classe_recomendada: 'forte' | 'barato' | 'qualquer';
-  classe_atual: 'forte' | 'barato' | 'desconhecido';
+  papel: 'decide' | 'revisa' | 'executa' | 'busca' | 'resume' | 'regras';
+  /** 'nenhum': regras em Python, sem modelo (o roteador, Fase 2). */
+  classe_recomendada: 'forte' | 'barato' | 'qualquer' | 'nenhum';
+  classe_atual: 'forte' | 'barato' | 'desconhecido' | 'nenhum';
   modelo?: string | null;
   descricao?: string;
   instrucoes?: string;

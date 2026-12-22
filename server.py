@@ -947,6 +947,18 @@ def create_app() -> FastAPI:
         await call(vault.apagar_da_lixeira, _vp(), item_id)
         return json_response(200, {"ok": True})
 
+    @r.get("/api/vault/conflitos")
+    async def vault_conflitos():
+        """Fase 2: notas geradas que a pessoa editou no Obsidian. A edição ficou; a versão nova está na cópia."""
+        return json_response(200, {"ok": True, "conflitos": await call(vault.listar_conflitos, _vp())})
+
+    @r.delete("/api/vault/conflitos")
+    async def vault_conflito_dispensar(request: Request):
+        """Tira o aviso da lista (as duas notas ficam como estão)."""
+        if not await call(vault.dispensar_conflito, _vp(), _query(request).get("original", "")):
+            raise HttpError(404, "Esse aviso não está na lista.")
+        return json_response(200, {"ok": True})
+
     @r.get("/api/vault/memory")
     async def get_memory():
         content = await call(vault.read_memory, _vp(), max_chars=None)

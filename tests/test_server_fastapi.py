@@ -38,6 +38,8 @@ EXPECTED_ROUTES = {
 # Rotas novas da Fase 1.
 NEW_ROUTES = {("GET", "/api/vault/lixeira"), ("POST", "/api/vault/lixeira/{item_id}/restaurar"),
               ("DELETE", "/api/vault/lixeira/{item_id}"), 
+              # Fase 2: aviso de conflito em nota gerada
+              ("GET", "/api/vault/conflitos"), ("DELETE", "/api/vault/conflitos"),
               ("GET", "/api/diagnostico"),
               # biblioteca simples e chat geral
               ("GET", "/api/biblioteca"), ("POST", "/api/biblioteca"), ("PATCH", "/api/biblioteca/{fid}"),
@@ -126,6 +128,14 @@ class TestFastApiServer(unittest.TestCase):
         self.assertEqual(len(EXPECTED_ROUTES), 28)
         self.assertLessEqual(EXPECTED_ROUTES, routes)  # as 28 rotas antigas continuam
         self.assertEqual(routes - EXPECTED_ROUTES, NEW_ROUTES)
+
+    def test_conflitos_do_cofre(self):
+        # Fase 2: lista de notas geradas editadas fora do Pegasus (vazia aqui) e 404 ao dispensar o que não existe.
+        s, body, _ = self.req("GET", "/api/vault/conflitos")
+        self.assertEqual(s, 200)
+        self.assertEqual(json.loads(body)["conflitos"], [])
+        s, body, _ = self.req("DELETE", "/api/vault/conflitos?original=07-Conversas%2Fnada.md")
+        self.assertEqual(s, 404)
 
     def test_barra_no_fim_e_head(self):
         s, body, h = self.req("GET", "/api/health/")

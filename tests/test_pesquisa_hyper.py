@@ -173,6 +173,18 @@ class TestHyperResearch(unittest.TestCase):
             self.assertNotIn("tools", env)
         self.assertEqual(rel.usage["input_tokens"], 10 * len(ia.enviados))
 
+    def test_teto_de_chamadas_ao_modelo(self):
+        # Fase 2: orçamento da pesquisa. Com teto 2, o plano e um filtro gastam tudo; o resto não chama o modelo.
+        ia = FakeIA(self, plano={"subperguntas": [{"pergunta": "Qual a versão mais nova?", "consultas": ["fastapi release"]},
+                                                  {"pergunta": "Que Python exige?", "consultas": ["fastapi python versão"]}]},
+                    filtro=filtro_padrao, sintese=sintese_padrao)
+        rel = self.rodar(cfg=cfg_base(pesquisa_max_chamadas=2))
+        self.assertEqual(len(ia.enviados), 2)
+        self.assertEqual((rel.chamadas, rel.meta()["chamadas"]), (2, 2))
+        self.assertTrue(any("limite de 2 chamadas" in a for a in rel.avisos))
+        self.assertEqual(hyper._max_chamadas(cfg_base(), hyper.MODOS["profundo"]), 150)
+        self.assertEqual(hyper._max_chamadas(cfg_base(), hyper.MODOS["rapido"]), 40)
+
     def test_pergunta_limpa_e_mensagem_do_usuario_nao_sai(self):
         ia = FakeIA(self, plano={"subperguntas": [{"pergunta": "versão do fastapi", "consultas": ["fastapi"]}]},
                     filtro=filtro_padrao, sintese=sintese_padrao)

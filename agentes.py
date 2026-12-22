@@ -25,7 +25,8 @@ import vault
 _lock = threading.Lock()
 
 # Papéis: decide e revisa pedem modelo forte; busca e resume, barato; executa, qualquer um que dê conta.
-PAPEIS = {"decide": "forte", "revisa": "forte", "executa": "qualquer", "busca": "barato", "resume": "barato"}
+PAPEIS = {"decide": "forte", "revisa": "forte", "executa": "qualquer", "busca": "barato", "resume": "barato",
+          "regras": "nenhum"}  # Fase 2: "regras" = decisão feita pelo Python, sem modelo (o roteador)
 
 FICHAS_OPENCODE = {
     "gerente": {"papel": "decide", "ferramentas": ["delegar a subagentes", "ler arquivos", "editar arquivos"],
@@ -34,7 +35,8 @@ FICHAS_OPENCODE = {
     "estrategista": {"papel": "decide", "ferramentas": ["ler arquivos", "pesquisar"],
                      "permissoes": ["só leitura"], "descricao": "Estratégia e planejamento."},
     "copy": {"papel": "executa", "ferramentas": ["ler arquivos", "editar arquivos"],
-             "permissoes": ["edita textos na pasta de trabalho"], "descricao": "Textos e persuasão."},
+             "permissoes": ["edita textos e roteiros na pasta de trabalho"],
+             "descricao": "Textos, persuasão e roteiros de vídeo (o antigo agente Vídeo foi fundido aqui na Fase 2)."},
     "pesquisador": {"papel": "busca", "ferramentas": ["pesquisar na web", "ler arquivos"],
                     "permissoes": ["só leitura"], "descricao": "Busca fatos com fonte; não decide."},
     "dev": {"papel": "executa", "ferramentas": ["ler arquivos", "editar arquivos", "terminal"],
@@ -42,8 +44,6 @@ FICHAS_OPENCODE = {
             "descricao": "Desenvolvimento."},
     "revisor": {"papel": "revisa", "ferramentas": ["ler arquivos", "terminal (testes)"],
                 "permissoes": ["só leitura", "roda testes"], "descricao": "Revisão e qualidade."},
-    "video": {"papel": "executa", "ferramentas": ["ler arquivos", "editar arquivos"],
-              "permissoes": ["edita roteiros na pasta de trabalho"], "descricao": "Roteiro e vídeo."},
 }
 
 FICHAS_PEGASUS = [
@@ -54,8 +54,15 @@ FICHAS_PEGASUS = [
     {"id": "conferente", "nome": "Conferente e revisor", "papel": "revisa", "chave": "claude_modelo_especialista",
      "descricao": "Confere afirmações contra as fontes e julga os critérios [manual] dos SPECs.",
      "ferramentas": ["nenhuma"], "permissoes": ["só leitura"]},
-    {"id": "roteador", "nome": "Roteador e resumos", "papel": "resume", "chave": "claude_modelo_rapido",
-     "descricao": "Escolhe raciocínio curto ou longo e resume textos longos.",
+    # Fase 2: a ficha antiga dizia que o roteador usava o Claude Haiku. Não usa: roteador.py decide raciocínio
+    # curto ou longo (e a dica de pesquisa) com regras em Python, sem chamar modelo. O modelo rápido (Haiku) fica
+    # com os resumos (importador de conversas) e é a reserva dos auxiliares da pesquisa.
+    {"id": "roteador", "nome": "Roteador", "papel": "regras", "chave": None,
+     "descricao": "Escolhe raciocínio curto ou longo e dá a dica de pesquisa com regras em Python (roteador.py), "
+                  "sem chamar modelo e sem custo.",
+     "ferramentas": ["nenhuma"], "permissoes": ["só lê a mensagem"]},
+    {"id": "resumos", "nome": "Resumos (modelo rápido)", "papel": "resume", "chave": "claude_modelo_rapido",
+     "descricao": "Resume conversas importadas de outros chats e é a reserva dos auxiliares da pesquisa.",
      "ferramentas": ["nenhuma"], "permissoes": ["só leitura"]},
     {"id": "auxiliar_pesquisa", "nome": "Auxiliares da pesquisa", "papel": "busca", "chave": "groq_chat_model",
      "descricao": "Leem páginas públicas e resumem com fonte (Hyper Research). Nunca recebem notas nem perfil.",
@@ -253,7 +260,7 @@ def exportar_para_opencode(cfg: dict, aid: str) -> dict:
 
 
 def ids_validos(cfg: dict) -> list[str]:
-    """Agentes aceitos numa execução: os 7 fixos e os especialistas já exportados para o OpenCode."""
+    """Agentes aceitos numa execução: os 6 fixos e os especialistas já exportados para o OpenCode."""
     extras = [e["id"] for e in listar_especialistas()
               if ler_arquivo_agente(str(cfg.get("opencode_agents_dir") or ""), e["id"]).get("criado_pelo_pegasus")]
     return list(FICHAS_OPENCODE) + extras
@@ -283,8 +290,13 @@ def fichas(cfg: dict) -> dict:
         })
     pegasus = []
     for f in FICHAS_PEGASUS:
-        modelo = cfg.get(f["chave"])
         item = {k: v for k, v in f.items() if k != "chave"}
+        if not f["chave"]:  # regras em Python: não há modelo para comparar
+            item.update({"onde": "pegasus", "modelo": None, "classe_recomendada": PAPEIS[f["papel"]],
+                         "classe_atual": "nenhum", "configurado": True, "alertas": []})
+            pegasus.append(item)
+            continue
+        modelo = cfg.get(f["chave"])
         if f["id"] == "orquestrador" and not cfg.get("anthropic_api_key") and cfg.get("gemini_api_key"):
             modelo = cfg.get("gemini_modelo")
         item.update({"onde": "pegasus", "modelo": modelo, "classe_recomendada": PAPEIS[f["papel"]],

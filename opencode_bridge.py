@@ -23,12 +23,14 @@ log = logging.getLogger("pegasus.opencode")
 AGENTS = [
     {"id": "gerente", "label": "Gerente", "role": "Orquestrador Principal", "icon": "target"},
     {"id": "estrategista", "label": "Estrategista", "role": "Estratégia e Planejamento", "icon": "compass"},
-    {"id": "copy", "label": "Copy", "role": "Textos e Persuasão", "icon": "pen"},
+    {"id": "copy", "label": "Copy", "role": "Textos, Persuasão e Roteiros", "icon": "pen"},
     {"id": "pesquisador", "label": "Pesquisador", "role": "Pesquisa e Dados", "icon": "search"},
     {"id": "dev", "label": "Dev", "role": "Desenvolvimento", "icon": "code"},
     {"id": "revisor", "label": "Revisor", "role": "Revisão e Qualidade", "icon": "shield"},
-    {"id": "video", "label": "Vídeo", "role": "Roteiro e Vídeo", "icon": "film"},
 ]
+# Fase 2: o "video" foi fundido ao "copy" (roteiro é texto e não havia ferramenta de mídia). Pedidos antigos com
+# "video" (tela velha, .env, SPEC guardado) vão para o "copy" em vez de dar "Agente inválido".
+AGENT_ALIASES = dict(config.AGENT_ALIASES)
 AGENT_IDS = [a["id"] for a in AGENTS]
 AGENT_META = {a["id"]: a for a in AGENTS}
 
@@ -80,7 +82,7 @@ def _agent_file_meta(agents_dir: str, agent_id: str) -> dict:
 
 
 def _agentes_validos(cfg: dict) -> list[str]:
-    """Os 7 agentes fixos e os especialistas salvos já exportados para o OpenCode (Fase 4)."""
+    """Os 6 agentes fixos e os especialistas salvos já exportados para o OpenCode (Fase 4)."""
     try:
         import agentes
         return agentes.ids_validos(cfg)
@@ -309,6 +311,7 @@ def start_run(cfg: dict, payload: dict) -> dict:
     if not title:
         raise ValueError("Informe o título do projeto.")
     agent = str(payload.get("agent") or cfg.get("opencode_default_agent") or "gerente").strip()
+    agent = AGENT_ALIASES.get(agent, agent)
     validos = _agentes_validos(cfg)
     if agent not in validos:
         raise ValueError(f"Agente inválido. Use um destes: {', '.join(validos)}.")
@@ -1122,6 +1125,7 @@ def chat_turn(cfg: dict, payload: dict) -> dict:
     if len(message) > MAX_CHAT_CHARS:
         raise ValueError("Mensagem grande demais (máx. 20.000 caracteres).")
     agent = str(payload.get("agent") or "").strip() or CHAT_DEFAULT_AGENT
+    agent = AGENT_ALIASES.get(agent, agent)
     validos = _agentes_validos(cfg)
     if agent not in validos:
         raise ValueError(f"Agente inválido. Use um destes: {', '.join(validos)}.")

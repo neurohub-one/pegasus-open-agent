@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import logging
 import re
 import secrets
 import threading
@@ -48,6 +49,8 @@ from pathlib import Path
 
 import config
 import vault
+
+log = logging.getLogger("pegasus.conhecimento")
 
 PASTA = vault.CONHECIMENTO_FOLDER  # "06-Conhecimento"
 PASTA_CONCEITOS = "_conceitos"
@@ -364,11 +367,25 @@ def _mapa(fonte: dict, fslug: str) -> dict:
     }
 
 
+# Fase 2: nada aqui sobrescreve em silêncio o que a pessoa mexeu no Obsidian.
+# - Estado (dados.json, mapa.json): só o Pegasus escreve; gravação atômica com novas tentativas no Windows.
+# - Fichas geradas (fonte.md, cap-NN.md): vault.gravar_gerada (hash no frontmatter; editada fora, a versão nova
+#   vai para "<nome> (versão do Pegasus).md" com aviso e registro em .pegasus/conflitos.json).
+# - Conceitos (Conceitos/<x>.md): a pessoa escreve a definição. Criar só se não existe e mudar só a seção da
+#   definição padrão, com compare-and-swap por hash (vault.modificar_nota).
+
 def _escrever(path: Path, texto: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name("." + path.name + ".pegasus.tmp")
-    tmp.write_text(texto, encoding="utf-8", newline="\n")
-    tmp.replace(path)
+    """Arquivo de estado (JSON) que só o Pegasus escreve."""
+    vault.escrever_atomico(path, texto)
+
+
+def _escrever_gerada(cfg: dict, path: Path, texto: str) -> Path:
+    """Ficha que o Pegasus gera e regera (fonte.md, cap-NN.md): CAS por hash, sem apagar edição manual."""
+    return vault.gravar_gerada(cfg["obsidian_vault_path"], path, texto)
+
+
+def _copia_do_pegasus(p: Path) -> bool:
+    return vault.SUFIXO_COPIA.strip(" ") in p.stem
 
 
 def _gravar_fonte(cfg: dict, fonte: dict, fslug: str) -> None:
@@ -378,11 +395,19 @@ def _gravar_fonte(cfg: dict, fonte: dict, fslug: str) -> None:
         # Capítulo que saiu numa revisão: a ficha antiga sai também (o mapa é a lista oficial).
         validos = {f"cap-{c['numero']:02d}.md" for c in fonte["capitulos"]}
         for velho in d.glob("cap-*.md"):
-            if velho.name not in validos:
-                velho.unlink()
+            if velho.name in validos or _copia_do_pegasus(velho):
+                continue  # cópia "(versão do Pegasus)" é de um conflito aberto: fica até a pessoa resolver
+            try:
+                editada = vault.editada_fora(velho.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                editada = True
+            if editada:
+                log.warning("Ficha %s saiu do mapa, mas foi editada no Obsidian: ficou no lugar.", velho.name)
+                continue
+            velho.unlink()
         for c in fonte["capitulos"]:
-            _escrever(d / f"cap-{c['numero']:02d}.md", _ficha_md(fonte, c, fslug))
-        _escrever(d / "fonte.md", _fonte_md(fonte, fslug))
+            _escrever_gerada(cfg, d / f"cap-{c['numero']:02d}.md", _ficha_md(fonte, c, fslug))
+        _escrever_gerada(cfg, d / "fonte.md", _fonte_md(fonte, fslug))
         _escrever(d / "dados.json", json.dumps(fonte, ensure_ascii=False, indent=2) + "\n")
         _escrever(d / "mapa.json", json.dumps(_mapa(fonte, fslug), ensure_ascii=False, indent=2) + "\n")
         for c in fonte["capitulos"]:
@@ -462,7 +487,11 @@ def garantir_conceito(cfg: dict, conceito: str) -> None:
     fm = {"tipo": "conceito", "titulo": conceito.replace("-", " ")}
     corpo = (f"# {fm['titulo'].capitalize()}\n\n## Definição padrão\n\n\n"
              "## Observações\n\nAs visões de cada autor ficam nas fichas das fontes.\n")
-    _escrever(p, vault.compose_note(fm, corpo))
+    p.parent.mkdir(parents=True, exist_ok=True)
+    try:  # CAS "não pode existir": se o Obsidian criou a nota agora, a dela vale
+        vault._gravar_se_igual(p, vault.compose_note(fm, corpo), None)
+    except vault.NotaMudou:
+        pass
 
 
 _SECAO_PADRAO = re.compile(r"^##\s+Defini[cç][aã]o padr[aã]o\s*$(.*?)(?=^##\s|\Z)", re.M | re.S | re.I)
@@ -483,12 +512,16 @@ def definir_padrao(cfg: dict, conceito: str, definicao: str) -> None:
         raise AcervoErro("Definição padrão vazia ou longa demais.")
     garantir_conceito(cfg, conceito)
     p = _conceito_path(cfg, conceito)
-    with _lock:
-        fm, corpo = vault.split_frontmatter(p.read_text(encoding="utf-8"))
-        novo = f"## Definição padrão\n\n{definicao}\n\n"
+    novo = f"## Definição padrão\n\n{definicao}\n\n"
+
+    def trocar(atual: str) -> str:
+        fm, corpo = vault.split_frontmatter(atual)
         corpo = _SECAO_PADRAO.sub(lambda _m: novo, corpo, count=1) if _SECAO_PADRAO.search(corpo) else \
             corpo.rstrip() + "\n\n" + novo
-        _escrever(p, vault.compose_note(fm, corpo))
+        return vault.compose_note(fm, corpo)
+    vp = cfg["obsidian_vault_path"]
+    with _lock:  # CAS: se o Obsidian salvou no meio, a troca é refeita sobre o texto novo (só a seção muda)
+        vault.modificar_nota(vp, vault.rel_of(vp, p), trocar)
 
 
 def conceito(cfg: dict, nome: str, lente: str = "padrao") -> dict:

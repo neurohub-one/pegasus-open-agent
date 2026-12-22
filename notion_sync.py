@@ -37,6 +37,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+import vault
+
 log = logging.getLogger("pegasus.notion")
 
 API = "https://api.notion.com/v1"
@@ -476,10 +478,9 @@ def _ler_json(p: Path, padrao):
 
 
 def _gravar(p: Path, texto: str):
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(texto, encoding="utf-8", newline="\n")
-    os.replace(tmp, p)
+    """Estado da sincronização (JSON em PASTA_ESTADO): só o Pegasus escreve. Atômico, com novas tentativas
+    quando o OneDrive/Obsidian seguram o arquivo no Windows (vault.escrever_atomico)."""
+    vault.escrever_atomico(p, texto)
 
 
 class Sincronizador:
@@ -747,7 +748,7 @@ class Sincronizador:
                 if o["object"] == "database":
                     self.resumo["bancos"] += 1
                     if not self.simular:
-                        _gravar(self.raiz / (self._caminho(oid) + "/_banco.md"), self._nota_banco(o))
+                        self._gravar_nota(self.raiz / (self._caminho(oid) + "/_banco.md"), self._nota_banco(o))
                     continue
                 vistas += 1
                 editado = o.get("last_edited_time", "")
@@ -760,7 +761,7 @@ class Sincronizador:
                 feitos += 1
                 self.resumo["paginas"] += 1
                 if not self.simular:
-                    _gravar(self.raiz / rel, texto)
+                    self._gravar_nota(self.raiz / rel, texto)
                     self.estado["paginas"][oid] = editado
                     if feitos % 10 == 0:
                         self._salvar_estado()
@@ -775,6 +776,19 @@ class Sincronizador:
         self.resumo["pedidos"] = getattr(self.cliente, "pedidos", 0)
         self.resumo["minutos"] = round((time.monotonic() - inicio) / 60, 1)
         return self.resumo
+
+    def _gravar_nota(self, p: Path, texto: str) -> None:
+        """Nota de página ou de banco (Fase 2): compare-and-swap por hash, como as notas geradas do Pegasus.
+        Se a pessoa editou a nota no Obsidian depois da última sincronização, a edição fica e a versão nova do
+        Notion vai para "<nome> (versão do Pegasus).md", com aviso na tela e no resumo (nada some em silêncio)."""
+        try:
+            onde = vault.gravar_gerada(self.raiz, p, texto)
+        except vault.NotaMudou as e:
+            raise NotionErro(f"{p.name}: {e}") from None
+        if onde != p:
+            rel = onde.resolve().relative_to(self.raiz).as_posix()
+            self.resumo.setdefault("conflitos", []).append(rel)
+            self.aviso(f"  {p.name} foi editada no Obsidian e ficou como estava; a versão do Notion foi para {onde.name}.")
 
     def _progresso(self, feitos: int, vistas: int, total: int, inicio: float) -> str:
         gasto = time.monotonic() - inicio

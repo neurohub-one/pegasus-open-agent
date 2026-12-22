@@ -106,13 +106,13 @@ score = round((retorno * 0.45) + (velocidade * 0.35) + ((11 - esforco) * 0.20), 
 1. O usuário clica em `🚀 Enviar ao OpenCode` (a partir de uma nota do Vault, de uma decisão ou do chip inicial).
 2. O Pegasus abre o **Modal de Prévia de SPEC**:
    - Botão/auto-geração usa o Modo Rápido (Groq) para transformar as notas selecionadas em um SPEC objetivo (Objetivo, Contexto do Vault, Entregáveis, Critérios de Pronto).
-   - O usuário revisa/edita o texto livremente, escolhe o **Agente** (padrão `gerente`; lista os 7 agentes configurados: `gerente`, `estrategista`, `copy`, `pesquisador`, `dev`, `revisor`, `video`) e confirma o diretório de trabalho.
+   - O usuário revisa/edita o texto livremente, escolhe o **Agente** (padrão `gerente`; lista os 6 agentes configurados: `gerente`, `estrategista`, `copy`, `pesquisador`, `dev`, `revisor`; o `video` foi fundido ao `copy` na Fase 2) e confirma o diretório de trabalho.
 3. Ao clicar em **Confirmar e Disparar OpenCode**:
    - O backend grava o arquivo final em `04-Projetos-OpenCode/YYYY-MM-DD-<slug>-spec.md`.
    - Dispara `opencode-cli.exe run --agent <agente> --title "[Pegasus] <título>" --file "<caminho_spec>" --auto "<mensagem>"` em background silencioso (`CREATE_NO_WINDOW`).
 4. O **Drawer OpenCode Ao Vivo** faz polling a cada `2.5s` em `/api/opencode/status`, exibindo:
    - Status geral (`working`, `done`, `error`), duração, tokens, alertas de travamento/erro do provedor.
-   - Cards compactos dos 7 agentes envolvidos e timeline de ferramentas/delegações.
+   - Cards compactos dos 6 agentes envolvidos e timeline de ferramentas/delegações.
    - Ao finalizar (`done`), botão `📝 Salvar Resumo no Vault` anexa o resumo final da entrega na pasta `04-Projetos-OpenCode/`.
 
 ### 4.4 Configurações e Inicialização Windows

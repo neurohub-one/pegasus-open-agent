@@ -18,6 +18,7 @@ import time
 from dataclasses import dataclass, field
 from itertools import zip_longest
 
+import fluxo
 import providers
 from providers.base import NIVEL_PUBLICO, ProviderError
 from research import busca as busca_mod
@@ -29,10 +30,13 @@ log = logging.getLogger("pegasus.pesquisa")
 
 MODOS = {
     "rapido": {"sub_min": 1, "sub_max": 3, "consultas": 1, "paginas": 2, "max_paginas": 6, "extras": 0,
-               "prazo_s": 90},
+               "prazo_s": 90, "max_chamadas": 40},
     "profundo": {"sub_min": 3, "sub_max": 6, "consultas": 3, "paginas": None, "max_paginas": 18, "extras": 2,
-                 "prazo_s": 360},
+                 "prazo_s": 360, "max_chamadas": 150},
 }
+# Fase 2: além do prazo, cada pesquisa tem um teto de chamadas ao modelo (fluxo.Orcamento). O padrão de cada
+# modo fica bem acima do uso normal; PESQUISA_MAX_CHAMADAS no .env (maior que 0) troca o teto dos dois modos.
+AVISO_ORCAMENTO = "Chegou no limite de {n} chamadas ao modelo; o relatório traz o que deu para juntar."
 TEXTO_POR_PAGINA = 8000  # caracteres de cada página enviados ao filtro
 MAX_TRECHOS = 4
 MAX_TRECHO = 400
@@ -103,6 +107,7 @@ class Relatorio:
     rodadas: int = 0
     buscas: int = 0
     paginas_lidas: int = 0
+    chamadas: int = 0  # Fase 2: chamadas ao modelo gastas (teto em MODOS[modo]["max_chamadas"])
     sem_fonte: int = 0
     trechos_recusados: int = 0
     avisos: list = field(default_factory=list)
@@ -165,7 +170,7 @@ class Relatorio:
         """Resumo guardado na mensagem (sem o texto das páginas)."""
         return {"pergunta": self.pergunta, "modo": self.modo, "executor": self.executor, "motivo": self.motivo,
                 "modelos": self.modelos, "rodadas": self.rodadas, "buscas": self.buscas,
-                "paginas_lidas": self.paginas_lidas, "lacunas": len(self.lacunas),
+                "paginas_lidas": self.paginas_lidas, "chamadas": self.chamadas, "lacunas": len(self.lacunas),
                 "contradicoes": len(self.contradicoes),
                 "fontes": [{"id": f.id, "url": f.url, "title": f.titulo or f.dominio}
                            for f in self.fontes.values()]}
@@ -220,6 +225,14 @@ def _espalhar(tarefas: list, n: int) -> list:
     return out
 
 
+def _max_chamadas(cfg: dict, p: dict) -> int:
+    try:
+        n = int(str(cfg.get("pesquisa_max_chamadas") or 0).strip())
+    except (TypeError, ValueError):
+        n = 0
+    return n if n > 0 else int(p["max_chamadas"])
+
+
 # ------------------------------------------------------------------ a skill
 
 class HyperResearch:
@@ -244,11 +257,20 @@ class HyperResearch:
         self.on_progress = on_progress or (lambda texto: None)
         self.relogio = relogio
         self._prazo = 0.0
+        self._orcamento = fluxo.Orcamento()
         self._lock = threading.Lock()
         self.rel: Relatorio | None = None
 
     # -------------------------------------------------------------- chamadas aos modelos
     def _chamar(self, system: str, conteudo: str) -> dict | None:
+        with self._lock:  # os filtros rodam em paralelo: a conta do orçamento é uma só
+            try:
+                self._orcamento.gastar()
+            except fluxo.OrcamentoEsgotado:
+                aviso = AVISO_ORCAMENTO.format(n=self._orcamento.max_chamadas)
+                if aviso not in self.rel.avisos:
+                    self.rel.avisos.append(aviso)
+                return None
         try:
             r = providers.chat(self.cfg, system=system, messages=[{"role": "user", "content": conteudo}],
                                temperature=0.1, reasoning="curto", role=self.role, chain=list(self.chain),
@@ -265,7 +287,16 @@ class HyperResearch:
                 self.rel.modelos.append(nome)
         return _json(r.text)
 
+    def _sem_orcamento(self) -> bool:
+        o = self._orcamento
+        return o.max_chamadas is not None and o.chamadas >= o.max_chamadas
+
     def _estourou(self) -> bool:
+        if self._sem_orcamento():
+            aviso = AVISO_ORCAMENTO.format(n=self._orcamento.max_chamadas)
+            if aviso not in self.rel.avisos:
+                self.rel.avisos.append(aviso)
+            return True
         if self.relogio() > self._prazo:
             if "Prazo da pesquisa estourou; o relatório traz o que deu tempo de juntar." not in self.rel.avisos:
                 self.rel.avisos.append("Prazo da pesquisa estourou; o relatório traz o que deu tempo de juntar.")
@@ -435,6 +466,7 @@ class HyperResearch:
         self._lidas: set = set()
         self._trechos: dict = {}
         self._prazo = self.relogio() + p["prazo_s"]
+        self._orcamento = fluxo.Orcamento(max_chamadas=_max_chamadas(self.cfg, p))
         subs = self._plano(pergunta, p)
         self.rel.subs = subs
         self._rodada(subs, p)
@@ -458,8 +490,9 @@ class HyperResearch:
                 break
             self.on_progress(f"Pesquisa: rodada extra para {len(alvo)} lacuna(s)")
             self._rodada(alvo, p)
-        log.info("Pesquisa %s/%s: %s buscas, %s páginas, %s fontes, %s rodadas.", modo, executor, self.rel.buscas,
-                 self.rel.paginas_lidas, len(self.rel.fontes), self.rel.rodadas)
+        self.rel.chamadas = self._orcamento.chamadas
+        log.info("Pesquisa %s/%s: %s buscas, %s páginas, %s fontes, %s rodadas, %s chamadas.", modo, executor,
+                 self.rel.buscas, self.rel.paginas_lidas, len(self.rel.fontes), self.rel.rodadas, self.rel.chamadas)
         return self.rel
 
 

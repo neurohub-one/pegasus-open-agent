@@ -222,8 +222,9 @@ class TestLerLivro(Base):
         f = biblioteca.adicionar(c, "Guia da casa.md", LIVRO.encode("utf-8"), gerar_insights=False)
         biblioteca._atualizar(f["id"], leitura="lendo")  # o Pegasus fechou no meio
         f = biblioteca.obter(f["id"])
-        self.assertEqual(f["leitura"], "falhou")
-        self.assertIn("Ler livro", f["leitura_erro"])
+        self.assertEqual(f["leitura"], "pausada")  # Fase 2: continua de onde parou, não é falha
+        self.assertEqual(f["leitura_motivo"], "fechou")
+        self.assertIn("Ler livro", f["leitura_pausa"])
 
 
 if __name__ == "__main__":

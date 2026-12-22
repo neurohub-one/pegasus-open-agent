@@ -293,9 +293,11 @@ class TestLerLivroRetoma(unittest.TestCase):
         fid = self.f["id"]
         biblioteca.rodar_leitura(self.cfg, fid, self.chamar, orcamento=fluxo.Orcamento(max_chamadas=1))
         f = biblioteca.obter(fid)
-        self.assertEqual(f["leitura"], "falhou")
-        self.assertIn("limite de 1 chamadas", f["leitura_erro"])
-        self.assertIn("continuar de onde parou", f["leitura_erro"])
+        self.assertEqual(f["leitura"], "pausada")  # Fase 2: estado explícito (antes "falhou")
+        self.assertEqual(f["leitura_motivo"], "orcamento")
+        self.assertEqual(f["leitura_erro"], "")
+        self.assertIn("limite de 1 chamadas", f["leitura_pausa"])
+        self.assertIn("continuar de onde parou", f["leitura_pausa"])
         self.assertTrue(biblioteca._arquivo_checkpoint(fid).is_file())
         self.assertEqual(self.pedidos, [biblioteca.LER_SISTEMA])
         # Segunda rodada: o capítulo 1 vem do checkpoint; só o capítulo 2 e o resumo chamam o modelo.
@@ -312,8 +314,8 @@ class TestLerLivroRetoma(unittest.TestCase):
         fid = self.f["id"]
         biblioteca.rodar_leitura(self.cfg, fid, self.chamar, orcamento=fluxo.Orcamento(max_chamadas=2))
         f = biblioteca.obter(fid)
-        self.assertEqual(f["leitura"], "falhou")
-        self.assertIn("resumo", f["leitura_erro"])
+        self.assertEqual(f["leitura"], "pausada")
+        self.assertIn("resumo", f["leitura_pausa"])
         self.pedidos.clear()
         biblioteca.rodar_leitura(self.cfg, fid, self.chamar)
         self.assertEqual(self.pedidos, [biblioteca.RESUMO_SISTEMA])

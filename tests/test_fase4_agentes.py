@@ -57,7 +57,7 @@ class TestAgentes(unittest.TestCase):
     def test_fichas_e_alertas(self):
         f = agentes.fichas(self.cfg)
         oc = {x["id"]: x for x in f["opencode"]}
-        self.assertEqual(len(oc), 7)
+        self.assertEqual(len(oc), 6)  # Fase 2: o Vídeo foi fundido ao Copy
         rev = oc["revisor"]
         self.assertEqual((rev["papel"], rev["classe_recomendada"], rev["classe_atual"]), ("revisa", "forte", "barato"))
         self.assertTrue(any("modelo barato" in a for a in rev["alertas"]))
@@ -69,7 +69,10 @@ class TestAgentes(unittest.TestCase):
         self.assertFalse(oc["dev"]["configurado"])
         peg = {x["id"]: x for x in f["pegasus"]}
         self.assertEqual(peg["orquestrador"]["alertas"], [])
-        self.assertEqual(peg["roteador"]["classe_atual"], "barato")
+        # Fase 2: o roteador é regra em Python (sem modelo); o modelo rápido ficou na ficha dos resumos.
+        self.assertEqual((peg["roteador"]["modelo"], peg["roteador"]["classe_atual"]), (None, "nenhum"))
+        self.assertEqual(peg["roteador"]["alertas"], [])
+        self.assertEqual(peg["resumos"]["classe_atual"], "barato")
 
     def test_desempenho_no_ciclo(self):
         def run(agent, tentativa, falhas, origem=None):

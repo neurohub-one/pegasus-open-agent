@@ -341,7 +341,7 @@ Salva a edição manual do usuário (escrita atômica UTF-8).
 ### 1.5 Ponte OpenCode (Modo Profundo)
 
 #### `GET /api/opencode/agents`
-Lista os 7 agentes configurados e seus metadados (mesma ordem da Hub: `gerente`, `estrategista`, `copy`, `pesquisador`, `dev`, `revisor`, `video`).
+Lista os 6 agentes configurados e seus metadados (mesma ordem da Hub: `gerente`, `estrategista`, `copy`, `pesquisador`, `dev`, `revisor`). Fase 2: o `video` foi fundido ao `copy`; um pedido com `agent: "video"` (aqui, em `/api/opencode/run` e no chat do OpenCode) vai para o `copy`.
 ```json
 {
   "ok": true,
@@ -388,7 +388,7 @@ Salva o SPEC confirmado em `04-Projetos-OpenCode/` e dispara `opencode-cli.exe` 
 ```
 
 #### `GET /api/opencode/status?run_id=<opcional>`
-Retorna estado ao vivo combinando execuções disparadas pelo Pegasus + leitura read-only do `opencode.db` (sessão correlacionada, 7 agentes, timeline recente, totais de tokens e alertas).
+Retorna estado ao vivo combinando execuções disparadas pelo Pegasus + leitura read-only do `opencode.db` (sessão correlacionada, 6 agentes, timeline recente, totais de tokens e alertas).
 ```json
 {
   "ok": true,
@@ -635,6 +635,8 @@ linha no fim) do que está no disco é o hash do que foi lido.
 | "Aplicar a biblioteca a uma ideia" (`conhecimento.salvar_aplicacao`) | `modificar_nota` | a seção entra no texto novo |
 | Marca de conferência do SPEC (`verificacao._marcar_spec`) | `modificar_nota` | refeita sobre o texto novo |
 | Notas geradas: conversa (`07-Conversas`), ficha, insights, capítulos e resumo do livro, conversa importada | `vault.gravar_gerada` | ver abaixo |
+| Fase 2: fichas do `06-Conhecimento` (`fonte.md`, `cap-NN.md`) e notas do Notion | `vault.gravar_gerada` | ver 6.1 |
+| Fase 2: conceitos do `06-Conhecimento` (criar e trocar a definição padrão) | CAS "não existe" e `modificar_nota` | ver 6.1 |
 
 **Notas geradas.** O Pegasus regera essas notas sozinho. Cada uma leva no frontmatter `pegasus_hash: <sha256>` do
 que o Pegasus escreveu. Se o hash não bate (a pessoa mexeu no Obsidian) ou a nota muda no meio da gravação, a
@@ -652,8 +654,8 @@ janela de microssegundos em que outro programa ainda pode gravar.
   também para). `0` = sem limite.
 - Cada bloco lido vai na hora para `PEGASUS_DATA_DIR/biblioteca/<id>/leitura.json` (`{"versao", "assinatura",
   "blocos": {"<cap>.<bloco>": {"ficha", "tiradas"}}}`). A assinatura muda se o livro ou o tamanho do bloco mudar.
-- Parou (limite, cota do dia, Pegasus fechado): `leitura: "falhou"` com a mensagem "clique em Ler livro para
-  continuar de onde parou". A próxima rodada só chama o modelo para os blocos que faltam (e os que falharam).
+- Parou (limite, cota do dia, Pegasus fechado): desde a Fase 2, `leitura: "pausada"` (veja 6.2). A próxima
+  rodada só chama o modelo para os blocos que faltam (e os que falharam).
 - Terminou sem falhas: o checkpoint sai, e "Ler de novo" começa do zero.
 - Fila: `LER_LIVRO_SIMULTANEOS` livros por vez (padrão 1). Os outros ficam `lendo` com "Na fila: esperando outro
   livro terminar", sem gastar cota.
@@ -676,3 +678,73 @@ Saida(etapa, ok, dados: dict, gravados: [str], pendentes: [dict], avisos: [str],
 |---|---|---|
 | `leitura.bloco` (`biblioteca.etapa_ler_bloco`) | `{paginas: [[rótulo, texto]], livro, capitulo}` | `{ficha: {ideia, conceitos, citacoes}, tiradas}` |
 | `registro` (`brain.etapa_registrar`; `execute_actions` passa por ela) | `{vault_path, acoes: [dict], fixadas: [str], memoria_livre}` | `{resultados: [dict]}` + `gravados`, `pendentes`, `avisos` |
+
+---
+
+## 6. Fase 2: cofre fechado, retomada clara e higiene dos agentes
+
+### 6.1 CAS no `06-Conhecimento` e no Notion; escrita no Windows
+
+| Arquivo | Como grava | Se a pessoa mexeu |
+|---|---|---|
+| `06-Conhecimento/<fonte>/fonte.md` e `cap-NN.md` (`conhecimento._gravar_fonte`) | `vault.gravar_gerada` | a edição fica; a versão nova vai para a cópia (6.4) |
+| Ficha `cap-NN.md` que saiu do mapa numa revisão | apaga só se não foi editada | editada no Obsidian: fica no lugar (log) |
+| `06-Conhecimento/_conceitos/<x>.md`, criação (`garantir_conceito`) | CAS "o arquivo não pode existir" | o Obsidian criou antes: a nota dele vale |
+| Definição padrão do conceito (`definir_padrao`) | `vault.modificar_nota` (só a seção `## Definição padrão` muda) | refeita sobre o texto novo (até 3 vezes) |
+| `dados.json`, `mapa.json` do conhecimento e o estado do Notion (`.notion/*.json`) | `vault.escrever_atomico` | só o Pegasus escreve |
+| Notas de página e `_banco.md` do Notion (`notion_sync._gravar_nota`) | `vault.gravar_gerada` com o cofre do Notion como raiz | a edição fica; a versão do Notion vai para a cópia, o aviso sai na tela e em `resumo["conflitos"]` |
+
+`vault._atomic_write` (e `escrever_atomico`) tenta de novo quando o Windows devolve `PermissionError` (OneDrive
+ou Obsidian segurando o arquivo): esperas de 0,05, 0,1, 0,2, 0,4 e 0,8 s (`vault.ESPERAS_ESCRITA`, ~1,5 s no total).
+Depois disso o erro sobe e o temporário é apagado.
+
+### 6.2 Estado `"pausada"` do Ler livro
+
+`GET /api/biblioteca` devolve, em cada fonte:
+
+| Campo | Valores |
+|---|---|
+| `leitura` | `"nao"`, `"lendo"`, `"pronta"`, `"falhou"`, `"pausada"` |
+| `leitura_motivo` | só em `"pausada"`: `"orcamento"` (limite de chamadas/tempo), `"cota_dia"` (a cota do dia acabou), `"fechou"` (o Pegasus fechou no meio) |
+| `leitura_pausa` | a frase para a tela em `"pausada"` |
+| `leitura_erro` | só em `"falhou"` (sem modelo, cota esgotada, nenhum bloco lido); vazio em `"pausada"` |
+
+`"pausada"` não é erro: o lido está no checkpoint e `POST /api/biblioteca/<id>/ler` continua de onde parou. A tela
+mostra "Leitura pausada (N de M blocos lidos): ..." e o botão vira **Continuar leitura**. Antes da Fase 2 esses
+casos vinham como `"falhou"`.
+
+### 6.3 Orçamento dos insights e da pesquisa
+
+- Insights de uma fonte da biblioteca (`biblioteca._rodar_insights`): `fluxo.Orcamento` com
+  `INSIGHTS_MAX_CHAMADAS` (padrão 4, cada nova tentativa conta) e `INSIGHTS_MAX_MINUTOS` (padrão 10). A chamada
+  passa por `_chamar_paciente` (espera a cota por minuto, sem passar do tempo). Estourou: `insights: "falhou"`
+  com "Os insights pararam: ... Clique em Refazer insights". A cota do dia acabou: o mesmo, com o motivo.
+- Pesquisa (`research/hyper.py`): além do prazo, teto de chamadas ao modelo por pesquisa: 40 na rápida e 150 na
+  profunda (`MODOS[modo]["max_chamadas"]`); `PESQUISA_MAX_CHAMADAS` > 0 troca o teto dos dois. Chegou no teto: as
+  etapas seguintes não chamam o modelo e o relatório sai com o aviso "Chegou no limite de N chamadas ao
+  modelo...". `Relatorio.chamadas` e `meta()["chamadas"]` dizem quantas foram gastas.
+
+### 6.4 Conflito em nota gerada: aviso explícito
+
+Quando uma nota gerada foi editada fora do Pegasus (6.1 e 5.1):
+
+1. a nota da pessoa fica como está;
+2. a versão nova vai para `<nome> (versão do Pegasus).md` com `pegasus_aviso: "A nota <nome>.md foi editada fora
+   do Pegasus ... compare as duas e junte à mão."` no frontmatter;
+3. o cofre registra o conflito em `<cofre>/.pegasus/conflitos.json` (`[{original, copia, em, vezes}]`, uma linha
+   por nota, no máximo 200; o Obsidian esconde pastas com ponto);
+4. `GET /api/vault/conflitos` lista os conflitos cuja cópia ainda existe; `DELETE /api/vault/conflitos?original=<rel>`
+   tira o aviso da lista (as duas notas ficam). O log continua com o `WARNING`.
+
+### 6.5 Fichas dos agentes
+
+- `roteador`: papel `"regras"`, `modelo: null`, `classe_recomendada` e `classe_atual` `"nenhum"`. É o
+  `roteador.py` (regras em Python, sem chamar modelo). A ficha antiga dizia Claude Haiku.
+- `resumos` (nova): papel `"resume"`, chave `CLAUDE_MODELO_RAPIDO` (Haiku): resumo de conversa importada e reserva
+  dos auxiliares da pesquisa.
+- OpenCode: 6 agentes. O `video` foi fundido ao `copy` (que passa a "Textos, Persuasão e Roteiros");
+  `config.AGENT_ALIASES = {"video": "copy"}` vale em `/api/opencode/run`, no chat do OpenCode e em
+  `OPENCODE_DEFAULT_AGENT`.
+- `agentes/opencode/`: modelo (`_modelo.md`) e instruções (`README.md`) para versionar os `.md` dos agentes sem
+  chaves nem caminhos do PC. Os arquivos reais continuam só no PC até a pessoa copiá-los para lá.
+
