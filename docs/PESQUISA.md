@@ -82,7 +82,8 @@ relatório e responde. Sem chave da Groq nem da NVIDIA, o próprio modelo forte 
 
 Chave da NVIDIA (grátis): crie em build.nvidia.com (entre na conta, abra um modelo e clique em "Get API Key";
 a chave começa com `nvapi-`). Cole em Configurações › Modelos, no campo NVIDIA, ou no `.env` como
-`NVIDIA_API_KEY=nvapi-...`. O modelo padrão é `NVIDIA_MODELO=meta/llama-3.3-70b-instruct`.
+`NVIDIA_API_KEY=nvapi-...`. Modelos: `NVIDIA_MODELO` (Nemotron 3.5 Super) e `NVIDIA_MODELO_RESERVA` (Kimi K3.1 Pro).
+Detalhes e teste rápido em [NVIDIA.md](NVIDIA.md).
 
 ## 4b. Pesquisar uma pessoa pelo nome
 

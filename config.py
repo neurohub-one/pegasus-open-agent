@@ -64,9 +64,11 @@ DEFAULTS = {
     # estiver ligado (Groq, NVIDIA, OpenCode inclusive); "privados" = só Claude, Gemini ou modelo local.
     "modelos_reserva": "todos",
     "groq_tpm": "8000",  # limite de tokens por minuto da conta Groq (grátis: 8 mil); o Pegasus corta o contexto para caber
-    # NVIDIA (build.nvidia.com): chave nvapi-..., modelo no formato da NVIDIA.
+    # NVIDIA (build.nvidia.com): chave nvapi-..., modelo no formato da NVIDIA. Pedido do Lucas (22/12/2026):
+    # Nemotron 3.5 Super (com visão) na frente e o Kimi K3.1 Pro de reserva, os dois na mesma chave.
     "nvidia_api_key": "",
-    "nvidia_modelo": "meta/llama-3.3-70b-instruct",
+    "nvidia_modelo": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "nvidia_modelo_reserva": "moonshotai/kimi-k3.1-pro",  # "desligado" = sem segundo modelo
     # Modelo local (Ollama, LM Studio, NIM local): vazio = o Pegasus procura sozinho; "desligado" = não procura.
     "local_ia_url": "",
     "local_ia_modelo": "",
@@ -432,7 +434,7 @@ def save_config(updates: dict) -> dict:
                 value = str(value).strip()
                 if value not in MODELOS_RESERVA:
                     raise ValueError("Opção de reserva inválida.")
-            elif key in ("nvidia_modelo", "local_ia_modelo", "opencode_modelo"):
+            elif key in ("nvidia_modelo", "nvidia_modelo_reserva", "local_ia_modelo", "opencode_modelo"):
                 value = str(value or "").strip()
                 if value and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/\-]{0,149}", value):
                     raise ValueError("Nome de modelo inválido.")
@@ -645,6 +647,7 @@ def public_config(cfg=None) -> dict:
         "nvidia_key_configured": bool(cfg["nvidia_api_key"]),
         "nvidia_key_masked": mask_key(cfg["nvidia_api_key"], "nvidia_api_key"),
         "nvidia_modelo": cfg["nvidia_modelo"],
+        "nvidia_modelo_reserva": cfg["nvidia_modelo_reserva"],
         "local_ia_url": cfg["local_ia_url"],
         "local_ia_modelo": cfg["local_ia_modelo"],
         "opencode_modelo": cfg["opencode_modelo"],
