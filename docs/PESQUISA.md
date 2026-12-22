@@ -54,6 +54,10 @@ uv run crawl4ai-setup      # baixa o navegador que ele usa (uma vez)
 Com `PESQUISA_LEITOR=auto` (padrão), o Pegasus usa o Crawl4AI quando ele está instalado e cai no leitor
 simples se ele falhar numa página.
 
+Com `NAVEGADOR=ligado` (padrão `desligado`), o OpenCode Navegador só de leitura vira a última reserva: só para as
+páginas que nenhum dos dois leu, no máximo 3 por pesquisa, devagar e parando em CAPTCHA, 403 ou 429
+([INTENCAO_E_NAVEGADOR.md](INTENCAO_E_NAVEGADOR.md), seção 5.3).
+
 > Depois de instalar o extra, rode sempre `uv sync --extra pesquisa` (um `uv sync` puro remove o Crawl4AI).
 
 ## 3. Configuração no `.env`

@@ -872,3 +872,38 @@ Chaves novas no `.env`: `NAVEGADOR` (`desligado` | `ligado`, padrão `desligado`
 navegador` e `uv run playwright install chromium`). Nenhuma rota HTTP nova; o card `navegador` continua
 `disponivel: false`. Contrato completo em [INTENCAO_E_NAVEGADOR.md](INTENCAO_E_NAVEGADOR.md), seção 4.
 
+## 10. Fase 6: rotação do log, trava de subrecursos e leitor de reserva na pesquisa
+
+Contrato completo em [INTENCAO_E_NAVEGADOR.md](INTENCAO_E_NAVEGADOR.md), seção 5. Nenhuma rota HTTP nova.
+
+### 10.1 Log com rotação
+
+- Chaves novas no `.env`: `NAVEGADOR_LOG_MAX_KB` (padrão 1024, faixa 16 a 10240), `NAVEGADOR_LOG_MAX_ARQUIVOS`
+  (200, faixa 10 a 2000) e `NAVEGADOR_LOG_DIAS` (30, faixa 1 a 365).
+- Por sessão: `sessao.jsonl` e até 3 antigos (`sessao.jsonl.1` a `.3`). A rotação vem antes da linha que não cabe;
+  nenhuma linha se perde; `registro_da_decisao` segue antes de cada chamada ao driver. Formato v2 sem mudança.
+- `ExecutorNavegador(..., log_max_bytes=None, log_max_arquivos=None, log_dias=None)` (para testes; o padrão vem
+  do `.env`).
+
+### 10.2 Subrecursos
+
+- `PlaywrightDriver._filtrar(route)`: todo pedido (navegação e subrecurso) passa por `checar_url`; interno é
+  `abort("blockedbyclient")`. `_filtrar_ws(ws)`: WebSocket interno fecha (1008). `data:` e `blob:` passam.
+  POST de navegação continua abortado; downloads, service workers, cookies, stealth e proxy continuam fora.
+
+### 10.3 Leitor de reserva
+
+- `research/leitor.ler_varias(cfg, urls, ler_url=None, crawl=None, navegador=None)`: o navegador é a última
+  reserva, só com `cfg["navegador"] == "ligado"` e só para páginas vazias ou curtas (máximo 3 por pesquisa).
+  Página lida: `{url, titulo, texto, leitor: "navegador"}`, grava no cache.
+- `research/leitor.ler_com_navegador(urls, criar_executor=None) -> dict`; bloqueio anti-robô para a reserva sem
+  dados da página bloqueada.
+- `config.load_config()["navegador"]`: `ligado` | `desligado`, de `NAVEGADOR` (ambiente por cima do `.env`). Não
+  está em `DEFAULTS`: `POST /api/config` não liga o navegador.
+
+### 10.4 Status
+
+- `GET /api/diagnostico` ganha o item `navegador` (grupo "Extras"): `desligado`, `falta` (ligado sem Playwright
+  ou sem Chromium) ou `ok`; detalhe com a quantidade e o tamanho aproximado dos logs. Sem caminho, sem conteúdo de
+  log, sem abrir navegador. (A rota de Status do Pegasus é `/api/diagnostico`; não existe `/api/status`.)
+

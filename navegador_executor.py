@@ -15,6 +15,13 @@ O ritmo é fixo (pelo menos `INTERVALO_MIN_S` entre ações) e só pode ser conf
 
 Ligar: `NAVEGADOR=ligado` no `.env` (padrão `desligado`). Navegador real (opcional):
 `uv sync --extra navegador` e `uv run playwright install chromium`. Os testes usam um driver falso.
+
+Fase 6: o log em `PEGASUS_DATA_DIR/navegador/` gira por tamanho (`NAVEGADOR_LOG_MAX_KB`, até `LOG_ROTACOES`
+arquivos antigos por sessão) e a pasta é limpa por idade e quantidade (`NAVEGADOR_LOG_DIAS`,
+`NAVEGADOR_LOG_MAX_ARQUIVOS`), sem nunca perder a linha que está sendo escrita. O `PlaywrightDriver` passa TODO
+pedido da página (navegação e subrecurso: fetch, xhr, imagem, script, estilo, fonte, WebSocket) por
+`research/seguranca.checar_url`; endereço interno é abortado. A pesquisa usa este executor como leitor de reserva
+(`research/leitor.py`), só com `NAVEGADOR=ligado`.
 """
 from __future__ import annotations
 
@@ -23,6 +30,7 @@ import json
 import os
 import re
 import secrets
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -44,6 +52,15 @@ MAX_ESPERA_S = 30.0
 MAX_ROLAGEM_PX = 5_000
 TIMEOUT_PAGINA_S = 30.0
 AGENTE_ROBOTS = "PegasusNavegador"  # nome usado só para ler o robots.txt (o navegador não troca o user-agent)
+
+# Fase 6: limites do log em PEGASUS_DATA_DIR/navegador/ (padrão, mínimo, máximo). Valor fora da faixa vira o limite.
+LOG_MAX_KB = (1024, 16, 10_240)        # tamanho máximo de um arquivo antes de girar
+LOG_MAX_ARQUIVOS = (200, 10, 2_000)    # arquivos de log guardados na pasta (os mais antigos saem)
+LOG_DIAS = (30, 1, 365)                # arquivo mais velho que isso sai
+LOG_ROTACOES = 3                       # por sessão: sessao.jsonl.1 (mais novo) até sessao.jsonl.3 (mais velho)
+_ARQUIVO_LOG = re.compile(r"^[A-Za-z0-9_.-]+\.jsonl(?:\.\d+)?$")
+SUBRECURSOS_SEM_REDE = ("data", "blob")  # não saem do navegador: não há endereço para checar
+_DESTINO_TTL_S = 60.0                   # quanto tempo vale a resposta de `checar_url` para um mesmo host
 
 
 class NavegadorDesligado(RuntimeError):
@@ -82,6 +99,147 @@ def intervalo_do_ambiente(env=None) -> float:
     except ValueError:
         valor = 0.0
     return max(nav.INTERVALO_MIN_S, valor)
+
+
+def _int_do_ambiente(amb: dict, chave: str, faixa: tuple[int, int, int]) -> int:
+    padrao, minimo, maximo = faixa
+    try:
+        valor = int(float(str(amb.get(chave) or padrao).replace(",", ".")))
+    except ValueError:
+        valor = padrao
+    return max(minimo, min(maximo, valor))
+
+
+def limites_do_log(env=None) -> dict:
+    """`NAVEGADOR_LOG_MAX_KB`, `NAVEGADOR_LOG_MAX_ARQUIVOS` e `NAVEGADOR_LOG_DIAS`, sempre dentro da faixa segura."""
+    amb = ambiente(env)
+    return {"max_bytes": _int_do_ambiente(amb, "NAVEGADOR_LOG_MAX_KB", LOG_MAX_KB) * 1024,
+            "max_arquivos": _int_do_ambiente(amb, "NAVEGADOR_LOG_MAX_ARQUIVOS", LOG_MAX_ARQUIVOS),
+            "dias": _int_do_ambiente(amb, "NAVEGADOR_LOG_DIAS", LOG_DIAS)}
+
+
+def pasta_de_logs() -> Path:
+    import config  # noqa: PLC0415
+    return Path(config.DATA_DIR) / "navegador"
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Log com rotação (Fase 6). Só mexe em arquivos com nome de log do navegador; o resto da pasta fica intacto.
+# ---------------------------------------------------------------------------------------------------------------
+
+def arquivos_de_log(pasta: Path | str) -> list[Path]:
+    """Os arquivos de log (`sessao.jsonl` e `sessao.jsonl.N`) da pasta. Pasta ausente: lista vazia."""
+    try:
+        return [f for f in Path(pasta).iterdir() if _ARQUIVO_LOG.match(f.name) and f.is_file()]
+    except OSError:
+        return []
+
+
+def resumo_logs(pasta: Path | str) -> dict:
+    """Quantos arquivos de log e quantos bytes, sem abrir nenhum (o Status mostra só isso)."""
+    arquivos, total = 0, 0
+    for f in arquivos_de_log(pasta):
+        try:
+            total += f.stat().st_size
+            arquivos += 1
+        except OSError:
+            pass
+    return {"arquivos": arquivos, "bytes": total}
+
+
+def limpar_logs(pasta: Path | str, *, max_arquivos: int, dias: float, agora: float | None = None,
+                manter=()) -> int:
+    """Apaga logs mais velhos que `dias` e, se ainda sobrar mais que `max_arquivos`, os mais antigos.
+
+    `manter`: arquivos que nunca saem (o log que a sessão está escrevendo agora). Devolve quantos apagou. Um arquivo
+    travado (Windows, antivírus) fica para a próxima limpeza: a limpeza nunca impede o log de ser escrito."""
+    agora = time.time() if agora is None else agora
+    manter = {Path(m).name for m in manter}
+    com_data = []
+    for f in arquivos_de_log(pasta):
+        try:
+            com_data.append((f.stat().st_mtime, f))
+        except OSError:
+            pass
+    apagados = 0
+
+    def apagar(f: Path) -> bool:
+        nonlocal apagados
+        try:
+            f.unlink()
+        except OSError:
+            return False
+        apagados += 1
+        return True
+
+    restantes = []
+    for mtime, f in com_data:
+        if f.name not in manter and agora - mtime > float(dias) * 86_400 and apagar(f):
+            continue
+        restantes.append((mtime, f))
+    restantes.sort(key=lambda x: x[0], reverse=True)  # mais novo primeiro
+    sobra = len(restantes) - max(1, int(max_arquivos))
+    for mtime, f in reversed(restantes):  # do mais velho para o mais novo
+        if sobra <= 0:
+            break
+        if f.name not in manter and apagar(f):
+            sobra -= 1
+    return apagados
+
+
+def girar_log(arquivo: Path, rotacoes: int = LOG_ROTACOES) -> None:
+    """`sessao.jsonl` vira `sessao.jsonl.1`, o `.1` vira `.2`... e o mais velho (`.rotacoes`) é sobrescrito."""
+    arquivo = Path(arquivo)
+    for i in range(rotacoes - 1, 0, -1):
+        origem = arquivo.with_name(f"{arquivo.name}.{i}")
+        if origem.exists():
+            os.replace(origem, arquivo.with_name(f"{arquivo.name}.{i + 1}"))
+    if arquivo.exists():
+        os.replace(arquivo, arquivo.with_name(f"{arquivo.name}.1"))
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Navegador real: está instalado? (o Status pergunta sem abrir navegador nenhum)
+# ---------------------------------------------------------------------------------------------------------------
+
+def pasta_navegadores_playwright(environ=None) -> Path | None:
+    """Onde o `playwright install` guarda o Chromium. None quando fica dentro do pacote (não dá para saber)."""
+    environ = os.environ if environ is None else environ
+    caminho = str(environ.get("PLAYWRIGHT_BROWSERS_PATH") or "").strip()
+    if caminho == "0":
+        return None
+    if caminho:
+        return Path(os.path.expanduser(caminho))
+    casa = Path.home()
+    if os.name == "nt":
+        return Path(environ.get("LOCALAPPDATA") or casa / "AppData" / "Local") / "ms-playwright"
+    if sys.platform == "darwin":
+        return casa / "Library" / "Caches" / "ms-playwright"
+    return Path(environ.get("XDG_CACHE_HOME") or casa / ".cache") / "ms-playwright"
+
+
+def navegador_real(environ=None, achar_modulo=None) -> dict:
+    """{"playwright": bool, "chromium": True | False | None}. Não abre navegador nem processo: só olha o disco.
+
+    `chromium` None = não deu para confirmar (pasta própria do pacote). Sem o Playwright, `PlaywrightDriver()`
+    levanta `NavegadorIndisponivel`."""
+    import importlib.util  # noqa: PLC0415
+    achar = achar_modulo or importlib.util.find_spec
+    try:
+        tem_playwright = achar("playwright") is not None
+    except (ImportError, ValueError):
+        tem_playwright = False
+    if not tem_playwright:
+        return {"playwright": False, "chromium": False}
+    pasta = pasta_navegadores_playwright(environ)
+    if pasta is None:
+        return {"playwright": True, "chromium": None}
+    try:
+        achou = any(p.is_dir() and p.name.startswith(("chromium-", "chromium_headless_shell-"))
+                    for p in pasta.iterdir())
+    except OSError:
+        achou = False
+    return {"playwright": True, "chromium": achou}
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -129,8 +287,11 @@ class PlaywrightDriver(DriverLeitura):
     """Chromium sem janela, num perfil NOVO e vazio a cada vez (sem cookies, sem sessão, sem senha guardada).
 
     Sem disfarce: user-agent, impressão digital e rede são os do Chromium, sem proxy e sem plugin "stealth".
-    Downloads recusados; caixas de diálogo da página fechadas; navegação por POST (envio de formulário) e
-    navegação para endereço interno (`research/seguranca.checar_url`, SSRF) abortadas."""
+    Downloads recusados; service workers bloqueados (assim todo pedido passa pela rota); caixas de diálogo da página
+    fechadas; navegação por POST (envio de formulário) abortada. Fase 6: TODO pedido, navegação ou subrecurso
+    (fetch, xhr, imagem, script, estilo, fonte, mídia, WebSocket), passa por `research/seguranca.checar_url` e é
+    abortado se apontar para endereço interno, rede local ou loopback (SSRF). `data:` e `blob:` não saem do
+    navegador e passam."""
 
     sessao_da_pessoa = False  # perfil novo: nunca é a sessão da pessoa
 
@@ -149,6 +310,7 @@ class PlaywrightDriver(DriverLeitura):
             self._browser = self._pw.chromium.launch(headless=True)
             self._ctx = self._browser.new_context(accept_downloads=False, service_workers="block")
             self._ctx.route("**/*", self._filtrar)
+            self._ctx.route_web_socket("**/*", self._filtrar_ws)
             self._page = self._ctx.new_page()
             self._page.on("dialog", lambda d: d.dismiss())
         except Exception:
@@ -157,14 +319,46 @@ class PlaywrightDriver(DriverLeitura):
 
     def _filtrar(self, route) -> None:
         req = route.request
-        if req.is_navigation_request():
-            if req.method.upper() not in ("GET", "HEAD"):
-                return route.abort("blockedbyclient")
-            try:
-                self._checar(req.url)
-            except Exception:
-                return route.abort("blockedbyclient")
+        if req.is_navigation_request() and req.method.upper() not in ("GET", "HEAD"):
+            return route.abort("blockedbyclient")
+        if not self._destino_ok(req.url):  # navegação E subrecurso (Fase 6)
+            return route.abort("blockedbyclient")
         return route.continue_()
+
+    def _filtrar_ws(self, ws) -> None:
+        """WebSocket aberto pela página: mesma trava de rede interna (ws vira http, wss vira https)."""
+        url = str(ws.url or "")
+        http = "https" + url[3:] if url[:4].lower() == "wss:" else "http" + url[2:] if url[:3].lower() == "ws:" else url
+        if not self._destino_ok(http):
+            return ws.close(code=1008, reason="endereço interno recusado")
+        ws.connect_to_server()
+
+    def _destino_ok(self, url: str) -> bool:
+        """True se o pedido pode sair: `data:`/`blob:` (não saem do navegador) ou endereço público http(s).
+
+        A resposta vale `_DESTINO_TTL_S` por esquema+host+porta, para não consultar o DNS em cada imagem."""
+        try:
+            partes = urllib.parse.urlsplit(str(url or ""))
+        except ValueError:
+            return False
+        esquema = partes.scheme.lower()
+        if esquema in SUBRECURSOS_SEM_REDE:
+            return True
+        cache = self.__dict__.setdefault("_destinos", {})
+        chave = (esquema, partes.netloc.lower())
+        agora = time.monotonic()
+        guardado = cache.get(chave)
+        if guardado is not None and agora - guardado[0] < _DESTINO_TTL_S:
+            return guardado[1]
+        try:
+            self._checar(url)
+            ok = True
+        except Exception:
+            ok = False
+        if len(cache) >= 500:
+            cache.clear()
+        cache[chave] = (agora, ok)
+        return ok
 
     def abrir(self, url: str, timeout_s: float) -> Pagina:
         resp = self._page.goto(url, wait_until="domcontentloaded", timeout=int(timeout_s * 1000))
@@ -277,7 +471,8 @@ class ExecutorNavegador:
                  autenticada: bool | None = None, dominios_permitidos=(), pasta_log: Path | str | None = None,
                  intervalo_s: float | None = None, max_passos: int = nav.MAX_PASSOS_POR_TAREFA,
                  max_paginas_por_minuto: int = nav.MAX_PAGINAS_POR_MINUTO, timeout_pagina_s: float = TIMEOUT_PAGINA_S,
-                 checar_destino=None, robots=None, relogio=time.monotonic, relogio_log=time.time, dormir=time.sleep):
+                 checar_destino=None, robots=None, relogio=time.monotonic, relogio_log=time.time, dormir=time.sleep,
+                 log_max_bytes: int | None = None, log_max_arquivos: int | None = None, log_dias: float | None = None):
         amb = ambiente(env)
         if not navegador_ligado(amb):
             raise NavegadorDesligado("O OpenCode Navegador está desligado (NAVEGADOR=desligado). Para ligar, ponha "
@@ -301,6 +496,10 @@ class ExecutorNavegador:
             import config  # noqa: PLC0415
             pasta_log = Path(config.DATA_DIR) / "navegador"
         self.arquivo_log: Path | None = Path(pasta_log) / f"{self.sessao}.jsonl" if pasta_log is not False else None
+        limites = limites_do_log(amb)
+        self.log_max_bytes = int(log_max_bytes) if log_max_bytes else limites["max_bytes"]
+        self.log_max_arquivos = int(log_max_arquivos) if log_max_arquivos else limites["max_arquivos"]
+        self.log_dias = float(log_dias) if log_dias else limites["dias"]
         self.linhas: list[str] = []
         self._passo = 0
         self._executadas = 0
@@ -511,11 +710,34 @@ class ExecutorNavegador:
         self._log(nav.registro_da_decisao(self.sessao, passo, acao, decisao, relogio=self._relogio_log))
 
     def _log(self, linha: str) -> None:
+        """Grava a linha. Se ela não couber no arquivo atual, gira ANTES e escreve no arquivo novo: a linha atual
+        nunca se perde. Falha de rotação (arquivo travado) não impede a escrita; falha de escrita levanta erro e o
+        passo não acontece (sem log, sem ação)."""
         self.linhas.append(linha)
-        if self.arquivo_log is not None:
-            self.arquivo_log.parent.mkdir(parents=True, exist_ok=True)
-            with self.arquivo_log.open("a", encoding="utf-8") as f:
-                f.write(linha + "\n")
+        if self.arquivo_log is None:
+            return
+        self.arquivo_log.parent.mkdir(parents=True, exist_ok=True)
+        tamanho_linha = len((linha + "\n").encode("utf-8"))
+        limpar = False
+        try:
+            atual = self.arquivo_log.stat().st_size if self.arquivo_log.exists() else 0
+            limpar = atual == 0  # arquivo novo: a pasta ganha um log, então confere idade e quantidade
+            if atual and atual + tamanho_linha > self.log_max_bytes:
+                girar_log(self.arquivo_log)
+                limpar = True
+        except OSError:
+            pass
+        with self.arquivo_log.open("a", encoding="utf-8") as f:
+            f.write(linha + "\n")
+        if limpar:
+            self._limpar_logs()  # depois de escrever: a linha atual já está salva e o arquivo dela nunca sai
+
+    def _limpar_logs(self) -> None:
+        try:
+            limpar_logs(self.arquivo_log.parent, max_arquivos=self.log_max_arquivos, dias=self.log_dias,
+                        agora=self._relogio_log(), manter=[self.arquivo_log])
+        except OSError:
+            pass
 
     def _resultado(self, ok: bool, acao: dict, decisao: dict, passo: int, *, pagina: Pagina | None = None,
                    dados=None, resultado_ok: bool = True) -> Resultado:

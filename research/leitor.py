@@ -5,6 +5,11 @@
 - `simples`: só a biblioteca padrão do Python (HTML estático). É a reserva quando o Crawl4AI não está
   instalado ou falha numa página.
 - `auto` (padrão): Crawl4AI se estiver instalado, senão o simples.
+- `navegador` (Fase 6, reserva da reserva): o executor do OpenCode Navegador (`navegador_executor.py`, nível 1,
+  só leitura pública). Só entra com `NAVEGADOR=ligado` e só para as páginas que os leitores acima não conseguiram
+  ler (vazias ou curtas demais). Respeita o cache, o ritmo fixo (`NAVEGADOR_INTERVALO_S`) e o robots.txt; num
+  bloqueio anti-robô (CAPTCHA, 403, 429) para na hora, sem dados daquela página e sem tentar as seguintes.
+  Com `NAVEGADOR=desligado` (padrão) nada muda: o navegador nem é importado.
 
 Toda URL passa por `seguranca.checar_url` antes de abrir (e cada redirecionamento do leitor simples
 também): nada de localhost, rede local ou o próprio Pegasus.
@@ -17,6 +22,8 @@ import html.parser
 import importlib.util
 import logging
 import re
+import secrets
+import time
 import urllib.error
 import urllib.request
 
@@ -30,6 +37,8 @@ MAX_BYTES = 3 * 1024 * 1024
 MAX_TEXTO = 20000
 USER_AGENT = "Mozilla/5.0 (compatible; Pegasus/1.0; leitura local)"
 TIPOS_OK = ("text/html", "application/xhtml+xml", "text/plain")
+MIN_TEXTO = 200             # página com menos texto que isso conta como não lida
+NAVEGADOR_MAX_PAGINAS = 3   # páginas por pesquisa que a reserva do navegador tenta (ritmo fixo: é devagar de propósito)
 
 
 class LeituraErro(Exception):
@@ -163,6 +172,61 @@ async def _crawl4ai_varias(urls: list[str]) -> dict:
     return out
 
 
+# ------------------------------------------------------------------ navegador (reserva, Fase 6)
+
+def navegador_ligado(cfg: dict) -> bool:
+    """Só `navegador == "ligado"` no cfg (vem de NAVEGADOR no .env via `config.load_config`). Ausente: desligado."""
+    return str((cfg or {}).get("navegador") or "").strip().lower() == "ligado"
+
+
+def _texto_suficiente(pagina) -> bool:
+    return bool(pagina) and len(str(pagina.get("texto") or "").strip()) >= MIN_TEXTO
+
+
+def ler_com_navegador(urls: list[str], criar_executor=None) -> dict:
+    """Lê até `NAVEGADOR_MAX_PAGINAS` páginas públicas, uma por vez, pelo executor só-leitura.
+
+    Cada `abrir` passa pelo protocolo, pelo `checar_url`, pelo robots.txt e pelo ritmo fixo do executor. Bloqueio
+    anti-robô: a página bloqueada não devolve nada e a reserva para (as próximas URLs não são abertas). Navegador
+    desligado ou não instalado: devolve {} sem erro. `criar_executor` existe para os testes (driver falso)."""
+    import navegador_executor as nx  # noqa: PLC0415 (só com NAVEGADOR=ligado)
+
+    try:
+        if criar_executor is not None:
+            ex = criar_executor()
+        else:
+            sessao = f"pesquisa-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
+            ex = nx.ExecutorNavegador(nx.PlaywrightDriver(), sessao=sessao)
+    except (nx.NavegadorDesligado, nx.NavegadorIndisponivel) as e:
+        log.info("Leitor navegador fora: %s", e)
+        return {}
+    except Exception as e:
+        log.warning("Leitor navegador não abriu (%s).", type(e).__name__)
+        return {}
+    out: dict = {}
+    with ex:
+        for url in list(dict.fromkeys(urls))[:NAVEGADOR_MAX_PAGINAS]:
+            aberta = ex.abrir(url, motivo="pesquisa: leitor de reserva")
+            if aberta.desfecho == "bloqueado_anti_bot" or ex.bloqueio:
+                log.info("Leitor navegador parou: o site barrou a automação (%s).", ex.bloqueio or "bloqueio")
+                break
+            if not aberta.ok:
+                if ex.encerrado:
+                    break
+                continue
+            lida = ex.ler()
+            if lida.desfecho == "bloqueado_anti_bot" or ex.bloqueio:
+                log.info("Leitor navegador parou: o site barrou a automação (%s).", ex.bloqueio or "bloqueio")
+                break
+            if lida.ok and isinstance(lida.dados, str):
+                texto = re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t\r\f\v]+", " ", lida.dados)).strip()
+                out[url] = {"url": url, "titulo": " ".join(str(lida.titulo or aberta.titulo or "").split())[:200],
+                            "texto": texto[:MAX_TEXTO], "leitor": "navegador"}
+            elif ex.encerrado:
+                break
+    return out
+
+
 # ------------------------------------------------------------------ entrada principal
 
 def _usar_crawl4ai(cfg: dict) -> bool:
@@ -172,10 +236,12 @@ def _usar_crawl4ai(cfg: dict) -> bool:
     return crawl4ai_instalado()
 
 
-def ler_varias(cfg: dict, urls: list[str], ler_url=None, crawl=None) -> dict:
+def ler_varias(cfg: dict, urls: list[str], ler_url=None, crawl=None, navegador=None) -> dict:
     """Lê várias páginas. Devolve {url: {url, titulo, texto, leitor}} só das que deram certo.
 
-    `ler_url` e `crawl` existem para os testes (sem rede).
+    Ordem: cache > Crawl4AI > simples > navegador (só com `NAVEGADOR=ligado`, só para o que ficou vazio ou curto).
+    `ler_url`, `crawl` e `navegador` existem para os testes (sem rede). `navegador` é só a implementação: com o
+    navegador desligado no cfg ele NÃO é chamado, nem se for passado.
     """
     horas = float(cfg.get("pesquisa_cache_horas") or 0)
     out, faltam = {}, []
@@ -212,8 +278,20 @@ def ler_varias(cfg: dict, urls: list[str], ler_url=None, crawl=None) -> dict:
                     log.info("Página não lida (%s).", e)
                 except Exception as e:
                     log.warning("Erro inesperado ao ler página: %s", type(e).__name__)
+    insuficientes = [u for u in faltam if not _texto_suficiente(lidas.get(u))]
+    if insuficientes and navegador_ligado(cfg):
+        try:
+            # Thread própria: o Playwright síncrono não roda dentro de um laço asyncio que já esteja ativo.
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                extras = pool.submit(navegador or ler_com_navegador, insuficientes).result()
+        except Exception as e:
+            log.warning("Leitor navegador falhou (%s).", type(e).__name__)
+            extras = {}
+        for url, pagina in (extras or {}).items():
+            if url in insuficientes and _texto_suficiente(pagina):
+                lidas[url] = pagina
     for url, pagina in lidas.items():
-        if pagina and len((pagina.get("texto") or "").strip()) >= 200:
+        if _texto_suficiente(pagina):
             out[url] = pagina
             cache.gravar("pagina", url, pagina)
     return out
