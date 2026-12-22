@@ -27,6 +27,8 @@ aparecer. No fim, as fichas viram um resumo do livro com os pontos principais.
 from __future__ import annotations
 
 import datetime as _dt
+import functools
+import hashlib
 import json
 import logging
 import re
@@ -37,6 +39,7 @@ import unicodedata
 from pathlib import Path
 
 import config
+import fluxo
 import vault
 
 log = logging.getLogger("pegasus.biblioteca")
@@ -72,6 +75,16 @@ class BibliotecaErro(ValueError):
     pass
 
 
+class CotaDoDia(BibliotecaErro):
+    """A cota do dia dos modelos acabou: não adianta seguir para o próximo bloco."""
+    code = "cota_dia"
+
+
+class LeituraPausada(BibliotecaErro):
+    """A leitura chegou no limite de chamadas ou de tempo (fluxo.Orcamento). O lido está no checkpoint."""
+    code = "orcamento"
+
+
 def _pasta() -> Path:
     return Path(config.DATA_DIR) / "biblioteca"
 
@@ -98,8 +111,8 @@ def _gravar(fontes: list[dict]) -> None:
 def _ao_vivo(f: dict) -> dict:
     """Uma etapa marcada como em andamento, mas sem thread rodando, parou quando o Pegasus fechou."""
     if f.get("leitura") == "lendo" and f"leitura-{f.get('id')}" not in _rodando:
-        f = {**f, "leitura": "falhou", "leitura_erro": "A leitura parou quando o Pegasus fechou. "
-                                                         "Clique em Ler livro para recomeçar."}
+        f = {**f, "leitura": "falhou", "leitura_erro": "A leitura parou quando o Pegasus fechou. Clique em Ler "
+                                                         "livro para continuar de onde parou."}
     if f.get("vetores") == "gerando" and f"vetores-{f.get('id')}" not in _rodando:
         f = {**f, "vetores": "esperando"}
     return f
@@ -345,11 +358,8 @@ def _escrever_nota(cfg: dict, pasta: str, titulo: str, conteudo: str) -> str | N
         return None
     try:
         alvo = vault._root(vp) / pasta / f"{titulo}.md"
-        alvo.parent.mkdir(parents=True, exist_ok=True)
-        tmp = alvo.with_suffix(".md.tmp")
-        tmp.write_text(conteudo, encoding="utf-8")
-        tmp.replace(alvo)
-        return vault.rel_of(vp, alvo)
+        # Compare-and-swap: nota que a pessoa editou no Obsidian não é sobrescrita (a nova vai para a cópia).
+        return vault.rel_of(vp, vault.gravar_gerada(vp, alvo, conteudo))
     except (OSError, ValueError) as e:
         log.warning("Nota da biblioteca não gravada: %s", type(e).__name__)
         return None
@@ -750,11 +760,15 @@ def _chamar_modelo(cfg: dict, sistema: str, pedido: str) -> str:
     return r.text or ""
 
 
-def _chamar_paciente(cfg: dict, chamar, sistema: str, pedido: str, aviso=None) -> str:
-    """Um livro inteiro passa da cota por minuto dos planos grátis: espera e tenta de novo, em vez de pular."""
+def _chamar_paciente(cfg: dict, chamar, sistema: str, pedido: str, aviso=None,
+                     orcamento: fluxo.Orcamento | None = None) -> str:
+    """Um livro inteiro passa da cota por minuto dos planos grátis: espera e tenta de novo, em vez de pular.
+    Com `orcamento`, cada tentativa conta como uma chamada e nenhuma espera passa do tempo que sobra."""
     import leitura
     tentativas, esperado = 0, 0.0
     while True:
+        if orcamento is not None:
+            orcamento.gastar()  # passou do limite: OrcamentoEsgotado (o progresso já está no checkpoint)
         try:
             return chamar(cfg, sistema, pedido)
         except Exception as e:
@@ -763,8 +777,8 @@ def _chamar_paciente(cfg: dict, chamar, sistema: str, pedido: str, aviso=None) -
                 import providers
                 seg = cota.espera(cfg, providers.chat_chain(cfg))
                 if seg is None:
-                    raise BibliotecaErro("A cota do dia dos modelos acabou no meio da leitura. Clique em Ler "
-                                         "livro de novo quando a cota voltar: ele recomeça do início.") from e
+                    raise CotaDoDia("A cota do dia dos modelos acabou no meio da leitura. Clique em Ler livro "
+                                    "de novo quando a cota voltar: ele continua de onde parou.") from e
                 if esperado >= leitura.ESPERA_COTA_MAX:
                     raise
                 seg = min(max(float(seg), 5.0), leitura.ESPERA_COTA_MAX - esperado + 5.0)
@@ -774,18 +788,21 @@ def _chamar_paciente(cfg: dict, chamar, sistema: str, pedido: str, aviso=None) -
                 tentativas += 1
             else:
                 raise
+            if orcamento is not None and not orcamento.cabe_espera(seg):
+                raise fluxo.OrcamentoEsgotado(f"a espera de {int(seg)} s pelo provedor passaria do limite de "
+                                              "tempo", orcamento.chamadas, orcamento.segundos) from e
             if aviso:
                 aviso(f"esperando o provedor ({int(seg)} s)")
             leitura._dormir(seg)
 
 
 def ler_bloco(cfg: dict, paginas: list, titulo_livro: str, titulo_cap: str, chamar=None,
-              aviso=None) -> tuple[dict, int]:
+              aviso=None, orcamento: fluxo.Orcamento | None = None) -> tuple[dict, int]:
     """Ficha de um bloco. Devolve (ficha, quantas citações saíram por não estarem no texto)."""
     import leitura
     corpo = "\n".join(f"[[pág {r}]]\n{t}" for r, t in paginas)
     pedido = f"Livro: {titulo_livro}\nCapítulo: {titulo_cap}\n\n<bloco>\n{corpo}\n</bloco>"
-    dados = _json_obj(_chamar_paciente(cfg, chamar or _chamar_modelo, LER_SISTEMA, pedido, aviso))
+    dados = _json_obj(_chamar_paciente(cfg, chamar or _chamar_modelo, LER_SISTEMA, pedido, aviso, orcamento))
     ficha = {"ideia": str(dados.get("ideia_principal") or "").strip()[:600],
              "conceitos": [str(c).strip()[:80] for c in (dados.get("conceitos") or []) if str(c).strip()][:5],
              "citacoes": []}
@@ -803,6 +820,82 @@ def ler_bloco(cfg: dict, paginas: list, titulo_livro: str, titulo_cap: str, cham
         if len(ficha["citacoes"]) < CITACOES_POR_BLOCO:
             ficha["citacoes"].append({"texto": c, "pagina": pagina})
     return ficha, tiradas
+
+
+def etapa_ler_bloco(entrada: fluxo.Entrada, cfg: dict | None = None, chamar=None, aviso=None) -> fluxo.Saida:
+    """Etapa "leitura.bloco" do contrato (fluxo.py). O modelo propõe a ficha; o Python confere as citações.
+
+    Entrada.dados: {"paginas": [[rótulo, texto]], "livro": str, "capitulo": str}
+    Saida.dados:   {"ficha": {"ideia", "conceitos", "citacoes"}, "tiradas": int}
+    Falhas viram Saida(ok=False) com `codigo`: "orcamento", "cota_dia", "ai_key_missing", "cota_esgotada"...
+    """
+    d = entrada.dados
+    if not isinstance(d.get("paginas"), list) or not d["paginas"]:
+        return fluxo.falha(entrada.etapa, "Bloco sem páginas.", "contrato")
+    ficha, tiradas = ler_bloco(cfg or {}, d["paginas"], str(d.get("livro") or ""), str(d.get("capitulo") or ""),
+                               chamar, aviso, entrada.orcamento)
+    return fluxo.Saida(etapa=entrada.etapa, dados={"ficha": ficha, "tiradas": tiradas},
+                       avisos=[f"{tiradas} citação(ões) fora do texto"] if tiradas else [])
+
+
+# ------------------------------------------------------------------ checkpoint e orçamento da leitura (Fase 1)
+
+PARA_A_LEITURA = ("ai_key_missing", "cota_esgotada", "cota_dia", "orcamento")
+_fila_leitura: threading.Semaphore | None = None
+
+
+def orcamento_leitura(cfg: dict) -> fluxo.Orcamento:
+    """Limite de uma rodada de "Ler livro" (LER_LIVRO_MAX_CHAMADAS e LER_LIVRO_MAX_MINUTOS no .env)."""
+    def numero(chave, padrao):
+        try:
+            return max(0, int(str(cfg.get(chave, padrao)).strip()))
+        except (TypeError, ValueError):
+            return padrao
+    return fluxo.Orcamento(numero("ler_livro_max_chamadas", 400), numero("ler_livro_max_minutos", 120) * 60)
+
+
+def _arquivo_checkpoint(fid: str) -> Path:
+    return _pasta() / fid / "leitura.json"
+
+
+def _assinatura(plano: list) -> str:
+    """Muda se o livro (ou o tamanho dos blocos) mudou: aí o checkpoint não vale mais."""
+    forma = [[c.get("titulo"), [[r for r, _ in b] for b in blocos]] for c, blocos in plano]
+    return hashlib.sha256(json.dumps([LER_BLOCO_CHARS, forma], ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _ler_checkpoint(fid: str, assinatura: str) -> dict:
+    try:
+        dados = json.loads(_arquivo_checkpoint(fid).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(dados, dict) or dados.get("assinatura") != assinatura or not isinstance(dados.get("blocos"), dict):
+        return {}
+    return dados["blocos"]
+
+
+def _gravar_checkpoint(fid: str, assinatura: str, blocos: dict) -> None:
+    arq = _arquivo_checkpoint(fid)
+    try:
+        tmp = arq.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"versao": 1, "assinatura": assinatura, "blocos": blocos}, ensure_ascii=False),
+                       encoding="utf-8")
+        tmp.replace(arq)
+    except OSError as e:  # sem checkpoint a leitura segue; só não retoma
+        log.warning("Checkpoint da leitura não gravado: %s", type(e).__name__)
+
+
+def _vaga_leitura(cfg: dict) -> threading.Semaphore:
+    """A fila do "Ler livro": LER_LIVRO_SIMULTANEOS livros por vez (padrão 1), para não disputarem a cota."""
+    global _fila_leitura
+    with _lock:
+        if _fila_leitura is None:
+            try:
+                n = int(str(cfg.get("ler_livro_simultaneos", 1)).strip())
+            except (TypeError, ValueError):
+                n = 1
+            _fila_leitura = threading.Semaphore(min(max(n, 1), 4))
+        return _fila_leitura
 
 
 def _nome_resumo(fonte: dict) -> str:
@@ -840,8 +933,12 @@ def _progresso(fid: str, feito: int, total: int, texto_: str) -> None:
 PARA_TUDO = ("ai_key_missing", "cota_esgotada")  # sem modelo ou sem cota: não adianta seguir para o próximo bloco
 
 
-def rodar_leitura(cfg: dict, fid: str, chamar=None) -> None:
-    """Lê o livro inteiro por blocos, escreve uma nota por capítulo e o resumo no Obsidian."""
+def rodar_leitura(cfg: dict, fid: str, chamar=None, orcamento: fluxo.Orcamento | None = None) -> None:
+    """Lê o livro inteiro por blocos, escreve uma nota por capítulo e o resumo no Obsidian.
+
+    Fase 1: cada bloco lido vai para o checkpoint (`<id>/leitura.json`) na hora. Se a leitura para (Pegasus
+    fechou, cota do dia, limite de chamadas/tempo do `orcamento`), clicar em Ler livro continua de onde parou:
+    os blocos já lidos não chamam o modelo de novo. Bloco que falhou é tentado de novo na rodada seguinte."""
     try:
         fonte = obter(fid)
         doc = _documento(fid)
@@ -849,29 +946,49 @@ def rodar_leitura(cfg: dict, fid: str, chamar=None) -> None:
         caps = [c for c in doc.get("capitulos") or [] if any(t.strip() for _, t in c.get("paginas") or [])]
         plano = [(c, _blocos(c["paginas"])) for c in caps]
         total = sum(len(b) for _, b in plano)
-        _atualizar(fid, leitura="lendo", leitura_erro="", leitura_feito=0, leitura_total=total,
-                   leitura_texto="Começando", leitura_avisos=0)
+        orcamento = orcamento or orcamento_leitura(cfg)
+        assinatura = _assinatura(plano)
+        prontos = _ler_checkpoint(fid, assinatura)
+        ja_lidos = sum(1 for n, (_, blocos) in enumerate(plano, 1) for k in range(1, len(blocos) + 1)
+                       if f"{n}.{k}" in prontos)
+        _atualizar(fid, leitura="lendo", leitura_erro="", leitura_feito=ja_lidos, leitura_total=total,
+                   leitura_texto="Continuando de onde parou" if ja_lidos else "Começando", leitura_avisos=0)
         notas, resumo_cap, feito, tiradas, falhas = [], [], 0, 0, 0
         for n, (cap, blocos) in enumerate(plano, 1):
             fichas = []
             for k, bloco in enumerate(blocos, 1):
+                chave = f"{n}.{k}"
+                if chave in prontos:  # lido numa rodada anterior: vem do checkpoint, sem chamar o modelo
+                    ficha, t = dict(prontos[chave]["ficha"]), int(prontos[chave].get("tiradas") or 0)
+                    tiradas += t
+                    ficha["intervalo"] = _intervalo(fonte, bloco)
+                    fichas.append(ficha)
+                    feito += 1
+                    continue
                 rotulo = f"Capítulo {n} de {len(plano)}, bloco {k} de {len(blocos)}"
                 _progresso(fid, feito, total, rotulo)
 
                 def aviso(msg, rotulo=rotulo, feito=feito):
                     _progresso(fid, feito, total, f"{rotulo}: {msg}")
-                try:
-                    ficha, t = ler_bloco(cfg, bloco, fonte["titulo"], cap["titulo"], chamar, aviso)
+                etapa = functools.partial(etapa_ler_bloco, cfg=cfg, chamar=chamar, aviso=aviso)
+                saida = fluxo.executar(etapa, fluxo.Entrada(
+                    "leitura.bloco", {"paginas": bloco, "livro": fonte["titulo"], "capitulo": cap["titulo"]},
+                    origem=f"biblioteca:{fid}", orcamento=orcamento))
+                if saida.ok:
+                    ficha, t = saida.dados["ficha"], int(saida.dados.get("tiradas") or 0)
                     tiradas += t
-                except BibliotecaErro as e:
-                    if "cota do dia" in str(e):
-                        raise
-                    ficha, falhas = {"erro": str(e)[:120]}, falhas + 1
-                except Exception as e:  # noqa: BLE001 - um bloco ruim não derruba o livro
-                    if getattr(e, "code", "") in PARA_TUDO:
-                        raise
-                    ficha = {"erro": (getattr(e, "message", None) or type(e).__name__)[:120]}
+                    prontos[chave] = {"ficha": ficha, "tiradas": t}
+                    _gravar_checkpoint(fid, assinatura, prontos)
+                elif saida.codigo == "orcamento":
+                    raise LeituraPausada(f"{saida.erro[:-1] if saida.erro.endswith('.') else saida.erro} depois "
+                                         f"de {feito} de {total} blocos. O que já foi lido está guardado: clique "
+                                         "em Ler livro para continuar de onde parou.")
+                elif saida.codigo in PARA_A_LEITURA:
+                    raise BibliotecaErro(saida.erro)
+                else:  # um bloco ruim não derruba o livro (e é tentado de novo na próxima rodada)
+                    ficha = {"erro": saida.erro[:120]}
                     falhas += 1
+                ficha = dict(ficha)
                 ficha["intervalo"] = _intervalo(fonte, bloco)
                 fichas.append(ficha)
                 feito += 1
@@ -887,8 +1004,12 @@ def rodar_leitura(cfg: dict, fid: str, chamar=None) -> None:
         _progresso(fid, feito, total, "Juntando as fichas no resumo do livro")
         entrada = "\n\n".join(f"Capítulo {n}: {t} ({iv})\n" + "\n".join(f"- {i}" for i in ideias)
                               for n, t, iv, _, ideias in resumo_cap)[:RESUMO_ENTRADA_MAX]
-        saida = _chamar_paciente(cfg, chamar or _chamar_modelo, RESUMO_SISTEMA,
-                                 f"Livro: {fonte['titulo']}\n\n{entrada}")
+        try:
+            saida = _chamar_paciente(cfg, chamar or _chamar_modelo, RESUMO_SISTEMA,
+                                     f"Livro: {fonte['titulo']}\n\n{entrada}", orcamento=orcamento)
+        except fluxo.OrcamentoEsgotado as e:
+            raise LeituraPausada(f"Parei antes do resumo final: {e.motivo}. Os {total} blocos já estão guardados: "
+                                 "clique em Ler livro para fazer só o resumo.") from e
         saida = re.sub(r"<think>.*?</think>", "", saida or "", flags=re.S).strip()
         if not saida:
             raise BibliotecaErro("O modelo não devolveu o resumo do livro.")
@@ -913,6 +1034,8 @@ def rodar_leitura(cfg: dict, fid: str, chamar=None) -> None:
         nota = _gravar_ficha(cfg, fonte, texto(fid), fonte.get("resumo", ""))
         if nota:
             _atualizar(fid, nota=nota)
+        if not falhas:  # tudo lido: "Ler de novo" começa do zero. Com falhas, a próxima rodada só refaz as que faltaram
+            _arquivo_checkpoint(fid).unlink(missing_ok=True)
     except LookupError:
         return  # a fonte foi apagada no meio
     except Exception as e:  # noqa: BLE001 - vira aviso na tela, com botão para ler de novo
@@ -940,8 +1063,18 @@ def ler_livro(cfg: dict, fid: str, chamar=None) -> dict:
         raise
 
     def rodar():
+        vaga = _vaga_leitura(cfg)
         try:
-            rodar_leitura(cfg, fid, chamar)
+            if not vaga.acquire(blocking=False):  # outro livro está sendo lido: espera a vez, sem gastar cota
+                try:
+                    _atualizar(fid, leitura_texto="Na fila: esperando outro livro terminar")
+                except LookupError:
+                    return
+                vaga.acquire()
+            try:
+                rodar_leitura(cfg, fid, chamar)
+            finally:
+                vaga.release()
         finally:
             _rodando.discard(chave)
     threading.Thread(target=rodar, daemon=True, name=chave).start()

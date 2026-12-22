@@ -98,6 +98,11 @@ DEFAULTS = {
     # Biblioteca: busca pelo sentido nos livros enviados. "local" = vetores gerados neste computador com o modelo
     # acima (o texto do livro não sai do PC); "desligado" = só a busca por palavra. Um serviço na nuvem vem depois.
     "biblioteca_vetores": "local",
+    # Fase 1: limite de uma rodada de "Ler livro" (chamadas ao modelo e minutos). Chegou no limite, a leitura para
+    # e guarda o que já leu; clicar em Ler livro continua de onde parou. 0 = sem limite. E quantos livros por vez.
+    "ler_livro_max_chamadas": "400",
+    "ler_livro_max_minutos": "120",
+    "ler_livro_simultaneos": "1",
     "pegasus_host": LOOPBACK,
     "pegasus_port": "4790",
     "obsidian_vault_path": str(_HOME / "Documents" / "Pegasus-Vault"),
@@ -332,7 +337,10 @@ def load_config() -> dict:
                                       ("pesquisa_paginas_por_consulta", 3, 1, 8),
                                       ("terminal_max_sessoes", 6, 1, 20),
                                       ("terminal_ocioso_min", 60, 1, 24 * 60),
-                                      ("terminal_buffer_kb", 256, 16, 4096)):
+                                      ("terminal_buffer_kb", 256, 16, 4096),
+                                      ("ler_livro_max_chamadas", 400, 0, 100000),
+                                      ("ler_livro_max_minutos", 120, 0, 24 * 60),
+                                      ("ler_livro_simultaneos", 1, 1, 4)):
         try:
             cfg[k] = min(max(int(str(raw[k]).strip()), minimo), maximo)
         except ValueError:

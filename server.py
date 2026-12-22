@@ -283,6 +283,8 @@ class PegasusRoute(APIRoute):
                 response = error_response(500, "Erro interno do Pegasus. Detalhes em pegasus.log, na pasta de dados do Pegasus.")
             except (LookupError, FileNotFoundError) as e:
                 response = error_response(404, str(e) or "Não encontrado.")
+            except vault.NotaMudou as e:  # Fase 1: compare-and-swap no cofre recusou (nada foi sobrescrito)
+                response = error_response(409, str(e), code="nota_mudou")
             except ValueError as e:
                 response = error_response(400, str(e) or "Requisição inválida.")
             except asyncio.CancelledError:
@@ -916,8 +918,9 @@ def create_app() -> FastAPI:
         if not isinstance(body.get("content"), str):
             raise HttpError(400, "Campo 'content' obrigatório.")
         base = body.get("base") if isinstance(body.get("base"), str) else None
+        base_hash = body.get("base_hash") if isinstance(body.get("base_hash"), str) else None
         try:
-            rel = await call(vault.update_note, _vp(), str(body.get("path") or ""), body["content"], base)
+            rel = await call(vault.update_note, _vp(), str(body.get("path") or ""), body["content"], base, base_hash)
         except vault.NotaMudou as e:
             raise HttpError(409, str(e), code="nota_mudou")
         return json_response(200, {"ok": True, "path": rel})

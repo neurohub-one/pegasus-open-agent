@@ -952,7 +952,8 @@ export const api = {
   readNote: (path: string) => request<VaultNote>('GET', `/api/vault/note?${q(path)}`),
   createNote: (folder: string, title: string, content: string) =>
     request<{ path: string }>('POST', '/api/vault/note', { folder, title, content }),
-  /** `base`: o conteúdo que a pessoa viu no diff. Se a nota mudou desde então, o servidor recusa (409, nota_mudou). */
+  /** `base`: o conteúdo que a pessoa viu (no diff ou ao abrir no editor). Se a nota mudou desde então, o servidor
+   * recusa (409, nota_mudou) em vez de sobrescrever. */
   updateNote: (path: string, content: string, base?: string) =>
     request<{ path: string }>('PUT', '/api/vault/note', base === undefined ? { path, content } : { path, content, base }),
   /** Manda a nota para a lixeira do Vault (volta em até 30 dias). */

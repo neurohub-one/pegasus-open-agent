@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import datetime as _dt
+import hashlib
+import logging
 import os
 import re
 import threading
@@ -31,6 +33,7 @@ MAX_NOTE_BYTES = 2 * 1024 * 1024
 
 _lock = threading.RLock()
 _cache: dict = {}
+log = logging.getLogger("pegasus.vault")
 
 STOPWORDS = set("""
 a o as os um uma uns umas de da do das dos e em no na nos nas por para pra pro com sem que se
@@ -352,6 +355,7 @@ def read_note(vault_path: str, rel_path: str) -> dict:
         "title": meta["title"],
         "frontmatter": meta["frontmatter"],
         "content": meta["content"],
+        "hash": hash_texto(meta["content"]),
     }
 
 
@@ -433,28 +437,161 @@ def create_note(vault_path: str, folder: str, title: str, content: str, slug_suf
     return rel_of(vault_path, target)
 
 
-class NotaMudou(Exception):
+class NotaMudou(ValueError):
     """A nota (ou a memória) mudou desde que a alteração foi proposta: gravar agora apagaria a mudança."""
 
 
 def _normalizar_fim(texto: str) -> str:
-    return str(texto or "").replace("\r\n", "\n").rstrip("\n")
+    return str(texto or "").lstrip("\ufeff").replace("\r\n", "\n").rstrip("\n")
 
 
-def update_note(vault_path: str, rel_path: str, content: str, base: str | None = None) -> str:
-    """Grava a nota inteira. Com `base` (o conteúdo que a pessoa viu no diff), recusa se a nota mudou desde então."""
+# ------------------------------------------------------------------ compare-and-swap por hash (Fase 1)
+#
+# O cofre fica no OneDrive e a pessoa edita no Obsidian enquanto o Pegasus grava. Toda escrita que parte de uma
+# leitura (acrescentar, mudar status/tags/notas, regravar nota gerada) confere, na hora de gravar, se o arquivo
+# ainda é o que foi lido: o hash do que está no disco tem de bater com o hash da leitura. Se não bate, ninguém
+# sobrescreve nada em silêncio: a alteração é refeita sobre o texto novo (modificar_nota) ou recusada (NotaMudou).
+# O hash ignora só o que o Windows/OneDrive mudam sozinhos (BOM, CRLF e quebras de linha no fim).
+
+TENTATIVAS_CAS = 3
+
+
+def hash_texto(texto: str) -> str:
+    return hashlib.sha256(_normalizar_fim(texto).encode("utf-8")).hexdigest()
+
+
+def _ler_disco(target: Path) -> str:
+    """Lê direto do disco, sem o cache por (mtime, size): o CAS não pode confiar no cache."""
+    return target.read_text(encoding="utf-8", errors="replace")
+
+
+def _gravar_se_igual(target: Path, texto: str, esperado: str | None) -> None:
+    """Grava `texto` só se o hash do que está no disco é `esperado` (None: o arquivo não pode existir)."""
+    with _lock:
+        if esperado is None:
+            if target.exists():
+                raise NotaMudou("A nota foi criada por outro programa enquanto o Pegasus gravava.")
+        elif not target.is_file() or hash_texto(_ler_disco(target)) != esperado:
+            raise NotaMudou("A nota mudou enquanto o Pegasus gravava. Nada foi sobrescrito.")
+        _atomic_write(target, texto if texto.endswith("\n") else texto + "\n")
+        _cache.pop(str(target), None)
+
+
+def modificar_nota(vault_path: str, rel_path: str, transformar, tentativas: int = TENTATIVAS_CAS) -> str:
+    """Lê, aplica `transformar(texto_atual) -> texto_novo` e grava com compare-and-swap.
+
+    Se a nota mudou entre a leitura e a gravação (o Obsidian salvou no meio), a transformação é refeita sobre o
+    texto novo: um acréscimo, um status ou uma tag entram por cima da edição da pessoa, sem apagá-la. Depois de
+    `tentativas` colisões seguidas, desiste com NotaMudou (nada é gravado)."""
+    target = resolve_note_path(vault_path, rel_path)
+    for _ in range(max(1, tentativas)):
+        if not target.is_file():
+            raise FileNotFoundError("Nota não encontrada")
+        atual = _ler_disco(target)
+        novo = str(transformar(atual) or "")
+        if len(novo.encode("utf-8")) > MAX_NOTE_BYTES:
+            raise ValueError("Nota grande demais (máx. 2 MB).")
+        if _normalizar_fim(novo) == _normalizar_fim(atual):
+            return rel_of(vault_path, target)  # nada mudou: não regrava
+        try:
+            _gravar_se_igual(target, novo, hash_texto(atual))
+            return rel_of(vault_path, target)
+        except NotaMudou:
+            continue
+    raise NotaMudou("A nota mudou várias vezes enquanto o Pegasus gravava. Nada foi sobrescrito; tente de novo.")
+
+
+def update_note(vault_path: str, rel_path: str, content: str, base: str | None = None,
+                base_hash: str | None = None) -> str:
+    """Grava a nota inteira. Com `base` (o conteúdo que a pessoa viu) ou `base_hash` (o hash dele), recusa se a
+    nota mudou desde então. Sem nenhum dos dois, grava como antes (quem chama assume a sobrescrita)."""
     target = resolve_note_path(vault_path, rel_path)
     if not target.is_file():
         raise FileNotFoundError("Nota não encontrada")
     content = str(content or "")
     if len(content.encode("utf-8")) > MAX_NOTE_BYTES:
         raise ValueError("Nota grande demais (máx. 2 MB).")
+    esperado = base_hash or (hash_texto(base) if base is not None else None)
     with _lock:
-        if base is not None and _normalizar_fim(target.read_text(encoding="utf-8", errors="replace")) != _normalizar_fim(base):
-            raise NotaMudou("A nota mudou desde a proposta. Abra a nota e confira antes de aplicar.")
-        _atomic_write(target, content if content.endswith("\n") else content + "\n")
-        _cache.pop(str(target), None)
+        if esperado is not None:
+            try:
+                _gravar_se_igual(target, content, esperado)
+            except NotaMudou:
+                raise NotaMudou("A nota mudou desde a proposta. Abra a nota e confira antes de aplicar.") from None
+        else:
+            _atomic_write(target, content if content.endswith("\n") else content + "\n")
+            _cache.pop(str(target), None)
     return rel_of(vault_path, target)
+
+
+# ------------------------------------------------------------------ notas geradas pelo Pegasus
+
+MARCA_GERADA = "pegasus_hash"
+SUFIXO_COPIA = " (versão do Pegasus)"
+_MARCA_RE = re.compile(r"(?m)^" + MARCA_GERADA + r":[^\n]*\n")
+
+
+def _sem_marca(texto: str) -> str:
+    """O texto sem a linha `pegasus_hash:` do frontmatter (a marca não entra no próprio hash)."""
+    t = str(texto or "").lstrip("\ufeff").replace("\r\n", "\n")
+    if not t.startswith("---\n"):
+        return t
+    fim = t.find("\n---", 3)
+    if fim < 0:
+        return t
+    return _MARCA_RE.sub("", t[:fim + 1], count=1) + t[fim + 1:]
+
+
+def _com_marca(texto: str) -> str:
+    """Põe `pegasus_hash: <hash do texto>` no frontmatter (cria um se não houver)."""
+    t = _sem_marca(texto)
+    h = hash_texto(t)
+    if t.startswith("---\n") and t.find("\n---", 3) >= 0:
+        return f"---\n{MARCA_GERADA}: {h}\n" + t[4:]
+    return f"---\n{MARCA_GERADA}: {h}\n---\n" + t
+
+
+def editada_fora(texto: str) -> bool:
+    """A nota gerada foi mexida fora do Pegasus? Sem marca (nota antiga, de antes da Fase 1): não."""
+    m = re.search(r"(?m)^" + MARCA_GERADA + r":\s*([0-9a-f]{64})\s*$", str(texto or "").replace("\r\n", "\n"))
+    return bool(m) and m.group(1) != hash_texto(_sem_marca(texto))
+
+
+def gravar_gerada(vault_path, alvo: Path, conteudo: str) -> Path:
+    """Grava uma nota que o Pegasus gera e regera sozinho (conversa, ficha de livro, capítulo, insights).
+
+    A nota leva no frontmatter o hash do que o Pegasus escreveu. Se a pessoa mexeu nela no Obsidian (o hash não
+    bate), a versão dela fica intacta e a nova vai para `<nome> (versão do Pegasus).md`. A gravação em si é
+    compare-and-swap: se o arquivo muda entre a leitura e a escrita, tenta de novo do zero. Devolve onde gravou."""
+    root = _root(vault_path)
+    destino = Path(alvo)
+    if not destino.resolve().is_relative_to(root):
+        raise ValueError("Caminho de nota inválido")
+    texto = _com_marca(conteudo)
+    mexidas: set[Path] = set()  # mudaram entre a leitura e a gravação: alguém está editando, então não são do Pegasus
+    for _ in range(TENTATIVAS_CAS):
+        caminho, n = destino, 1
+        while True:
+            atual = _ler_disco(caminho) if caminho.is_file() else None
+            if atual is None or (caminho not in mexidas and not editada_fora(atual)):
+                break
+            n += 1
+            if n > 20:
+                raise NotaMudou("Muitas cópias editadas desta nota; nada foi gravado.")
+            sufixo = SUFIXO_COPIA if n == 2 else f" (versão do Pegasus {n - 1})"
+            caminho = destino.with_name(destino.stem + sufixo + destino.suffix)
+        if caminho != destino:
+            log.warning("Nota gerada editada fora do Pegasus (%s): a versão nova foi para a cópia.", destino.name)
+        caminho.parent.mkdir(parents=True, exist_ok=True)
+        if atual is not None and _normalizar_fim(atual) == _normalizar_fim(texto):
+            return caminho
+        try:
+            _gravar_se_igual(caminho, texto, hash_texto(atual) if atual is not None else None)
+            return caminho
+        except NotaMudou:
+            mexidas.add(caminho)
+            continue
+    raise NotaMudou("A nota mudou várias vezes enquanto o Pegasus gravava. Nada foi sobrescrito.")
 
 
 # ------------------------------------------------------------------ lixeira de notas
@@ -667,19 +804,32 @@ def memory_proposal(vault_path, append: str) -> tuple[str, str]:
 def update_memory(vault_path, content=None, append=None, base: str | None = None) -> str:
     """Substitui (`content`) ou acrescenta uma linha (`append`) em MEMORIA.md. Escrita atômica UTF-8."""
     target = _ensure_memory(vault_path)
-    with _lock:
-        if isinstance(content, str):
-            if base is not None and _normalizar_fim(target.read_text(encoding="utf-8", errors="replace")) != _normalizar_fim(base):
-                raise NotaMudou("A memória mudou desde a proposta. Abra a memória e confira antes de gravar.")
-            text = content
-        elif isinstance(append, str) and append.strip():
-            text = _memory_appended(target.read_text(encoding="utf-8", errors="replace"), append)
-        else:
-            raise ValueError("Nada para gravar na memória.")
+    if isinstance(content, str):
+        if len(content.encode("utf-8")) > MAX_NOTE_BYTES:
+            raise ValueError("Memória grande demais (máx. 2 MB).")
+        with _lock:
+            if base is not None:
+                try:
+                    _gravar_se_igual(target, content, hash_texto(base))
+                except NotaMudou:
+                    raise NotaMudou("A memória mudou desde a proposta. Abra a memória e confira antes de gravar.") from None
+            else:
+                _atomic_write(target, content if content.endswith("\n") else content + "\n")
+        return MEMORY_FILE
+    if not (isinstance(append, str) and append.strip()):
+        raise ValueError("Nada para gravar na memória.")
+    # Acréscimo: compare-and-swap. Se a pessoa salvou a memória no Obsidian no meio, a linha entra no texto novo.
+    for _ in range(TENTATIVAS_CAS):
+        atual = _ler_disco(target)
+        text = _memory_appended(atual, append)
         if len(text.encode("utf-8")) > MAX_NOTE_BYTES:
             raise ValueError("Memória grande demais (máx. 2 MB).")
-        _atomic_write(target, text if text.endswith("\n") else text + "\n")
-    return MEMORY_FILE
+        try:
+            _gravar_se_igual(target, text, hash_texto(atual))
+            return MEMORY_FILE
+        except NotaMudou:
+            continue
+    raise NotaMudou("A memória mudou várias vezes enquanto o Pegasus gravava. Nada foi sobrescrito.")
 
 
 # ------------------------------------------------------------------ wikilinks do Obsidian
