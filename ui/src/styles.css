@@ -288,6 +288,7 @@ button.chip:hover { color: var(--text); border-color: var(--border-hover); }
 /* ---- SPEC e painel dos agentes do OpenCode */
 .doc h3 { margin: 0 0 8px; font-size: .78em; color: var(--text-faint); }
 .spec-block { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); }
+.spec-comandos { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 .spec .doc-editor { min-height: 260px; }
 .spec > .doc-actions { justify-content: flex-end; }
 .chip-x { margin-left: 6px; padding: 0 2px; background: transparent; border: 0; color: var(--text-faint); }

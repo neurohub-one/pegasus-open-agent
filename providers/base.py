@@ -62,6 +62,7 @@ class ChatResult:
     used_fallback: bool = False
     stop_reason: str = ""
     raw: object = None  # conteúdo original do assistente (para rodadas de ferramentas no mesmo provedor)
+    fontes_enviadas: set | None = None  # ids [N#] que foram de fato no pedido, quando o contexto foi cortado
 
     def assistant_message(self) -> dict:
         msg = {"role": "assistant", "content": self.text, "tool_calls": list(self.tool_calls),

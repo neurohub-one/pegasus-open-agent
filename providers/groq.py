@@ -97,6 +97,8 @@ def sem_raciocinio(text: str) -> str:
 # contexto antes de mandar. Ajuste com GROQ_TPM no .env se a sua conta tiver limite maior.
 TPM_PADRAO = 8000
 CHARS_POR_TOKEN = 3.0  # estimativa conservadora para português com JSON
+SAIDA_CURTA = 1536     # reservado para a resposta: entra na conta do limite por minuto
+SAIDA_LONGA = 2400
 
 
 def _estimar(wire: list, tools) -> int:
@@ -106,9 +108,57 @@ def _estimar(wire: list, tools) -> int:
     return int(n / CHARS_POR_TOKEN) + 50
 
 
+HISTORICO_RECENTE = 4    # mensagens anteriores que o corte tenta preservar (2 trocas)
+HISTORICO_CHARS = 700     # tamanho de cada uma quando o pedido aperta
+INDICE_CHARS = 1200       # índice do cofre quando o pedido aperta
+AVISO_CORTE = "\n[contexto cortado para caber no limite da Groq]"
+_FONTE_RE = re.compile(r'\n?<fonte id="(N\d{1,3})"[^>]*>.*?</fonte>\n?', re.S)
+_INDICE_RE = re.compile(r"(# Índice do Vault \(todas as notas\)\n)(.*?)(?=\n<fonte |\n</vault>|\Z)", re.S)
+
+
+def _encurtar(texto: str, limite: int) -> str:
+    return texto if len(texto) <= limite else texto[:limite].rstrip() + "…"
+
+
+def _cortar_indice(texto: str) -> str:
+    """Índice menor: os títulos de pasta ficam, e cada pasta guarda só as primeiras notas (as mais novas)."""
+    m = _INDICE_RE.search(texto)
+    if not m or len(m.group(2)) <= INDICE_CHARS:
+        return texto
+    linhas = m.group(2).split("\n")
+    por_pasta = max(sum(1 for x in linhas if x.startswith("- ")), 1)
+    while True:
+        por_pasta //= 2
+        saida, n = [], 0
+        for linha in linhas:
+            if linha.startswith("## "):
+                n = 0
+            elif linha.startswith("- "):
+                n += 1
+                if n > por_pasta:
+                    continue
+            saida.append(linha)
+        if len("\n".join(saida)) <= INDICE_CHARS or por_pasta == 0:
+            break
+    return texto[: m.start(2)] + "\n".join(saida) + AVISO_CORTE + texto[m.end(2):]
+
+
+def _encurtar_fontes(texto: str, limite: int) -> str:
+    def troca(m):
+        bloco = m.group(0)
+        cabeca = bloco[: bloco.index(">") + 1]
+        corpo = bloco[len(cabeca): bloco.rindex("</fonte>")]
+        if len(corpo) <= limite:
+            return bloco
+        return f"{cabeca}{corpo[:limite].rstrip()}\n…(nota truncada)\n</fonte>\n"
+    return _FONTE_RE.sub(troca, texto)
+
+
 def caber(cfg: dict, system: str, messages: list, tools, max_saida: int, fator: float = 1.0):
-    """Corta o contexto (a parte que muda do prompt) e o histórico antigo para o pedido caber no limite de
-    tokens por minuto. Devolve (system, messages, max_saida, cortou)."""
+    """Corta o pedido para caber no limite de tokens por minuto. Devolve (system, messages, max_saida, cortou).
+
+    Ordem: o que vale menos sai primeiro (histórico antigo, índice, notas menos relevantes). A conversa recente
+    e as notas mais relevantes ficam até o fim, e as instruções do prompt nunca são cortadas no meio."""
     try:
         tpm = int(cfg.get("groq_tpm") or TPM_PADRAO)
     except (TypeError, ValueError):
@@ -118,31 +168,64 @@ def caber(cfg: dict, system: str, messages: list, tools, max_saida: int, fator: 
     teto = int(tpm * 0.9 * fator)
     max_saida = max(min(max_saida, teto // 3), 512)
     alvo = teto - max_saida
-    cortou = False
     msgs = list(messages)
-    while _estimar(_to_openai_messages(system, msgs), tools) > alvo:
-        # 1) histórico antigo sai primeiro (fica sempre a última mensagem do usuário e o que veio depois dela)
-        ultimo_user = max((i for i, m in enumerate(msgs) if m.get("role") == "user"), default=0)
-        if ultimo_user > 0:
-            msgs = msgs[1:]
-            cortou = True
-            continue
-        # 2) depois, o contexto (notas, biblioteca, memória): corta pela metade até caber
-        fixo, dinamico = base.split_system(system)
-        if len(dinamico) > 400:
-            dinamico = dinamico[: len(dinamico) // 2] + "\n[contexto cortado para caber no limite da Groq]"
-            system = fixo + base.SYSTEM_SPLIT + dinamico
-            cortou = True
-            continue
-        # 3) resultados de ferramentas longos
-        grandes = [i for i, m in enumerate(msgs) if m.get("role") == "tool" and len(str(m.get("content"))) > 1500]
-        if grandes:
-            i = grandes[0]
-            msgs[i] = {**msgs[i], "content": str(msgs[i]["content"])[:1500] + "\n[cortado]"}
-            cortou = True
-            continue
-        break
-    return system, msgs, max_saida, cortou
+
+    def cabe() -> bool:
+        return _estimar(_to_openai_messages(system, msgs), tools) <= alvo
+
+    if cabe():
+        return system, msgs, max_saida, False
+
+    def antigas() -> int:
+        """Quantas mensagens existem antes da última pergunta do usuário."""
+        return max((i for i, m in enumerate(msgs) if m.get("role") == "user"), default=0)
+
+    def mudar(fn) -> None:
+        nonlocal system
+        fixo, sep, dinamico = system.partition(base.SYSTEM_SPLIT)
+        system = fixo + sep + fn(dinamico) if sep else system
+
+    # 1) histórico além das últimas trocas, depois o tamanho das que ficam
+    while antigas() > HISTORICO_RECENTE and not cabe():
+        msgs = msgs[1:]
+    if not cabe():
+        for i in range(antigas()):
+            msgs[i] = {**msgs[i], "content": _encurtar(str(msgs[i].get("content") or ""), HISTORICO_CHARS)}
+    # 2) índice do cofre
+    if not cabe():
+        mudar(_cortar_indice)
+    # 3) notas: encurta as longas, depois tira as menos relevantes (as últimas), deixando duas
+    if not cabe():
+        mudar(lambda d: _encurtar_fontes(d, 1200))
+    while not cabe():
+        fontes = list(_FONTE_RE.finditer(split(system)))
+        if len(fontes) <= 2:
+            break
+        ultima = fontes[-1]
+        mudar(lambda d, m=ultima: d[: m.start()] + "\n" + d[m.end():])
+    if not cabe():
+        mudar(lambda d: _encurtar_fontes(d, 500))
+    # 4) resultados de ferramentas longos
+    for i, m in enumerate(msgs):
+        if cabe():
+            break
+        if m.get("role") == "tool" and len(str(m.get("content"))) > 1500:
+            msgs[i] = {**m, "content": str(m["content"])[:1500] + "\n[cortado]"}
+    # 5) só então o resto do histórico
+    while antigas() > 0 and not cabe():
+        msgs = msgs[1:]
+    # 6) último recurso: corta o contexto pela metade
+    while not cabe():
+        dinamico = split(system)
+        if len(dinamico) <= 400:
+            break
+        mudar(lambda d: d[: len(d) // 2] + AVISO_CORTE)
+    return system, msgs, max_saida, True
+
+
+def split(system: str) -> str:
+    """A parte do prompt que muda a cada mensagem (a única que pode ser cortada)."""
+    return base.split_system(system)[1]
 
 
 def _request(url: str, key: str, data=None, content_type=None, timeout: int = CHAT_TIMEOUT, method=None):
@@ -359,6 +442,7 @@ def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: flo
     fallback = cfg.get("groq_fallback_model") or ""
     t0 = time.perf_counter()
     emitted = []
+    enviadas: dict = {"fontes": None}
 
     def tracked(piece):
         emitted.append(piece)
@@ -366,9 +450,11 @@ def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: flo
 
     def run(m, fator=1.0):
         sys_, msgs, max_saida, cortou = caber(cfg, system, messages, tools,
-                                              2048 if reasoning == "curto" else 6144, fator)
+                                              SAIDA_CURTA if reasoning == "curto" else SAIDA_LONGA, fator)
         if cortou:
             log.info("Groq: contexto cortado para caber no limite por minuto (%s).", m)
+        # Que notas o modelo de fato recebeu: as citações e o conferente valem só sobre elas.
+        enviadas["fontes"] = set(re.findall(r'<fonte id="(N\d{1,3})"', sys_)) if cortou else None
         wire = _to_openai_messages(sys_, msgs)
         for tentativa in range(2):
             try:
@@ -408,7 +494,7 @@ def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: flo
     used_fallback = used != primary
     return ChatResult(text=content, model=used, provider=NAME, tool_calls=calls, usage=usage,
                       latency_ms=int((time.perf_counter() - t0) * 1000), used_fallback=used_fallback,
-                      stop_reason=finish)
+                      stop_reason=finish, fontes_enviadas=enviadas["fontes"])
 
 
 def chat_completion(cfg: dict, messages: list, temperature: float = 0.3) -> dict:

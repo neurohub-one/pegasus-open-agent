@@ -76,11 +76,26 @@ def _parse(text: str) -> dict | None:
     return {"ok": bool(data.get("ok")) and not probs, "problemas": probs[:5]}
 
 
-def conferir(cfg: dict, resposta: str, ctx, provider: str, modelo: str | None = None) -> dict | None:
+FONTES_CHARS_GROQ = 9000  # o pedido do conferente também precisa caber no limite por minuto da Groq
+
+
+def _fontes(ctx, enviadas, limite: int | None) -> str:
+    """O que o modelo que respondeu recebeu: o contexto inteiro ou, se foi cortado, a memória e as notas enviadas."""
+    if enviadas is None and (limite is None or len(ctx.texto) <= limite):
+        return ctx.texto
+    partes = [f"[{p.id}] {p.origem}\n{p.texto}" for p in ctx.pecas
+              if p.tipo == "memoria" or (p.tipo != "indice" and (enviadas is None or p.id in enviadas))]
+    texto = "\n\n".join(partes)
+    return texto if limite is None else texto[:limite]
+
+
+def conferir(cfg: dict, resposta: str, ctx, provider: str, modelo: str | None = None,
+             enviadas: set | None = None) -> dict | None:
     """Devolve {"ok", "problemas", "model"} ou None se não deu para conferir (nunca derruba o chat).
     `modelo`: o modelo que escreveu a resposta (só com a Groq, o conferente usa o outro)."""
-    prompt = f"FONTES:\n{ctx.texto}\n\nRESPOSTA:\n{resposta}"
     chain = cadeia(cfg, provider)
+    limite = FONTES_CHARS_GROQ if chain[0] == "groq" else None
+    prompt = f"FONTES:\n{_fontes(ctx, enviadas, limite)}\n\nRESPOSTA:\n{resposta}"
     cfg_conf = cfg
     if chain == ["groq"] and provider == "groq":
         outro = outro_groq(cfg, modelo)

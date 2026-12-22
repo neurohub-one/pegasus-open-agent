@@ -812,7 +812,11 @@ def create_app() -> FastAPI:
         loop = asyncio.get_running_loop()
         queue: asyncio.Queue = asyncio.Queue()
 
+        parou = threading.Event()  # a janela fechou ou a pessoa apertou Parar
+
         def emit(event: dict) -> None:
+            if parou.is_set() and event["type"] != "_end":
+                raise brain.Cancelado()  # interrompe a leitura do modelo: não gasta mais cota
             loop.call_soon_threadsafe(queue.put_nowait, event)
 
         def worker() -> None:
@@ -822,7 +826,8 @@ def create_app() -> FastAPI:
                 emit({"type": "error", "status": e.status, "error": config.redact(e.message)})
             except ProviderError as e:
                 log.warning("IA (%s): %s (%s)", e.provider or "?", e.message, e.code)
-                emit({"type": "error", "status": e.status, "error": config.redact(e.message), "code": e.code})
+                emit({"type": "error", "status": e.status, "error": config.redact(e.message), "code": e.code,
+                      "chat_id": getattr(e, "chat_id", None)})
             except (LookupError, FileNotFoundError) as e:
                 emit({"type": "error", "status": 404, "error": config.redact(str(e) or "Não encontrado.")})
             except ValueError as e:
@@ -833,14 +838,31 @@ def create_app() -> FastAPI:
             finally:
                 emit({"type": "_end"})
 
-        threading.Thread(target=worker, name="pegasus-chat-stream", daemon=True).start()
+        def rodar() -> None:
+            try:
+                worker()
+            except brain.Cancelado:
+                log.info("Resposta interrompida pela pessoa.")
+
+        threading.Thread(target=rodar, name="pegasus-chat-stream", daemon=True).start()
 
         async def events():
-            while True:
-                event = await queue.get()
-                if event.get("type") == "_end":
-                    return
-                yield "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
+            terminou = False
+            try:
+                while True:
+                    try:
+                        event = await asyncio.wait_for(queue.get(), 0.5)
+                    except asyncio.TimeoutError:
+                        if await request.is_disconnected():
+                            return
+                        continue
+                    if event.get("type") == "_end":
+                        terminou = True
+                        return
+                    yield "data: " + json.dumps(event, ensure_ascii=False) + "\n\n"
+            finally:
+                if not terminou:
+                    parou.set()
 
         return StreamingResponse(events(), media_type="text/event-stream; charset=utf-8",
                                  headers={"X-Accel-Buffering": "no"})

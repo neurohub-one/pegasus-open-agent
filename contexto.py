@@ -75,6 +75,17 @@ def _truncate(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit].rstrip() + "\n…(nota truncada)"
 
 
+_RESPOSTA_IA_RE = re.compile(r"\n## Última resposta\n.*?(?=\n## |\Z)", re.S)
+
+
+def _sem_resposta_da_ia(path: str, content: str) -> str:
+    """A nota de conversa que o Pegasus gera guarda a última resposta do modelo. Ela fica no Obsidian, mas não
+    volta como fonte: uma invenção viraria "fato citado" na conversa seguinte."""
+    if path.startswith(vault.CONVERSAS_FOLDER + "/") and re.search(r"^tipo:\s*conversa\s*$", content, re.M):
+        return _RESPOSTA_IA_RE.sub("", content)
+    return content
+
+
 def _relevantes(cfg: dict, message: str, exclude: set) -> tuple[list, bool]:
     """Funde busca por significado e por palavra-chave (Reciprocal Rank Fusion)."""
     vp = cfg["obsidian_vault_path"]
@@ -183,7 +194,7 @@ def montar(cfg: dict, message: str, mode: str, pinned_notes=None, projeto=None,
     for n in candidates:
         if n["path"] in ctx.included:
             continue
-        if not add_note(n["path"], n["title"], n["content"], motivo, "Nota relevante (conteúdo completo)"):
+        if not add_note(n["path"], n["title"], _sem_resposta_da_ia(n["path"], n["content"]), motivo, "Nota relevante (conteúdo completo)"):
             break
 
     parts.append("</vault>")

@@ -11,7 +11,7 @@ const CHAVE: Record<string, string> = { claude: 'ANTHROPIC_API_KEY', gemini: 'GE
 export function explicarErro(code: string | undefined, status: number, mensagem: string): ErroExplicado {
   const c = (code || '').toLowerCase();
   const prov = Object.keys(PROVEDOR).find((p) => c.startsWith(p + '_'));
-  const nome = prov ? PROVEDOR[prov] : 'o modelo';
+  const nome = prov ? PROVEDOR[prov] : 'modelo';
 
   if (c === 'offline' || status === 0 && c !== 'stream_cut') {
     return {
