@@ -35,6 +35,7 @@ import re
 import secrets
 import shutil
 import threading
+import time
 import unicodedata
 from pathlib import Path
 
@@ -93,19 +94,33 @@ def _indice() -> Path:
     return _pasta() / "fontes.json"
 
 
+TENTATIVAS_WINDOWS = 10  # no Windows, ler e trocar o mesmo arquivo ao mesmo tempo dá PermissionError por um instante
+
+
 def _ler() -> list[dict]:
-    try:
-        dados = json.loads(_indice().read_text(encoding="utf-8"))
-        return dados if isinstance(dados, list) else []
-    except (OSError, ValueError):
-        return []
+    for _ in range(TENTATIVAS_WINDOWS):
+        try:
+            dados = json.loads(_indice().read_text(encoding="utf-8"))
+            return dados if isinstance(dados, list) else []
+        except PermissionError:  # o arquivo está sendo trocado agora (Windows): sem isso a fonte "some" da lista
+            time.sleep(0.02)
+        except (OSError, ValueError):
+            return []
+    return []
 
 
 def _gravar(fontes: list[dict]) -> None:
     _pasta().mkdir(parents=True, exist_ok=True)
     tmp = _indice().with_suffix(".tmp")
     tmp.write_text(json.dumps(fontes, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(_indice())
+    for tentativa in range(TENTATIVAS_WINDOWS):
+        try:
+            tmp.replace(_indice())
+            return
+        except PermissionError:  # alguém está lendo a lista neste instante (Windows)
+            if tentativa == TENTATIVAS_WINDOWS - 1:
+                raise
+            time.sleep(0.02)
 
 
 def _ao_vivo(f: dict) -> dict:
@@ -1027,13 +1042,13 @@ def rodar_leitura(cfg: dict, fid: str, chamar=None, orcamento: fluxo.Orcamento |
         rel = _escrever_nota(cfg, _pasta_livro(fonte), _nome_resumo(fonte), "\n".join(linhas) + "\n")
         if rel:
             notas.append(rel)
-        fonte = _atualizar(fid, leitura="pronta", leitura_feito=total, leitura_total=total,
-                           leitura_texto="Pronto", resumo_livro=saida[:2500], nota_resumo=rel or "",
-                           notas_leitura=notas, leitura_avisos=tiradas, leitura_falhas=falhas,
-                           lido=_dt.datetime.now().isoformat(timespec="seconds"))
-        nota = _gravar_ficha(cfg, fonte, texto(fid), fonte.get("resumo", ""))
-        if nota:
-            _atualizar(fid, nota=nota)
+        # A ficha com o link do resumo é gravada ANTES de marcar "pronta": quem vê "pronta" já acha tudo no cofre.
+        atual = {**obter(fid), "nota_resumo": rel or ""}
+        nota = _gravar_ficha(cfg, atual, texto(fid), atual.get("resumo", ""))
+        _atualizar(fid, leitura="pronta", leitura_feito=total, leitura_total=total,
+                   leitura_texto="Pronto", resumo_livro=saida[:2500], nota_resumo=rel or "",
+                   notas_leitura=notas, leitura_avisos=tiradas, leitura_falhas=falhas,
+                   lido=_dt.datetime.now().isoformat(timespec="seconds"), nota=nota or atual.get("nota", ""))
         if not falhas:  # tudo lido: "Ler de novo" começa do zero. Com falhas, a próxima rodada só refaz as que faltaram
             _arquivo_checkpoint(fid).unlink(missing_ok=True)
     except LookupError:
