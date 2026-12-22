@@ -15,6 +15,7 @@ if "PEGASUS_DATA_DIR" not in os.environ:  # rodando sozinho: isola dados e .env 
     _TMP = Path(tempfile.mkdtemp(prefix="pegasus_fastapi_"))
     os.environ["PEGASUS_DATA_DIR"] = str(_TMP / "data")
     os.environ["PEGASUS_ENV_PATH"] = str(_TMP / ".env")
+os.environ.setdefault("PEGASUS_OPENCODE_PROCURAR", "0")  # não enxerga o OpenCode instalado neste PC
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import config  # noqa: E402
