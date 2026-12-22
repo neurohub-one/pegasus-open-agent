@@ -819,3 +819,29 @@ com `--gravar`. Não mexe na pasta do OpenCode e não faz commit.
 
 `proposta_agente` (resposta do chat e `meta`) e o protocolo do navegador (`navegador_protocolo.py`): contrato em
 [INTENCAO_E_NAVEGADOR.md](INTENCAO_E_NAVEGADOR.md).
+
+## 8. Fase 4: card de intenção, permissões do navegador e os 6 agentes
+
+### 8.1 Card de intenção na tela nova
+
+A tela nova lê `proposta_agente` (de `meta.proposta_agente` da resposta, já guardada na mensagem) e mostra um card
+abaixo da última resposta: rótulo, pergunta, motivo, disponibilidade, **Confirmar e acionar** (desabilitado com
+`disponivel: false`) e **Ignorar / Manter no chat**. Nada é acionado sem o clique. O formato `proposta_agente` v1 não
+mudou; `ChatDone` (evento `done` do streaming) passou a declarar o campo `proposta_agente` como opcional. Regras e
+rotas em [INTENCAO_E_NAVEGADOR.md](INTENCAO_E_NAVEGADOR.md), seção 1. Nenhuma rota nova.
+
+### 8.2 Permissões do navegador em 3 níveis
+
+`navegador_protocolo.avaliar(acao, autenticada, url_atual, politica, dominios_permitidos, bloqueio)` devolve a
+decisão `{v: 2, nivel, nome_nivel, desfecho, motivo, requer_confirmacao, proximo, assinatura}`;
+`confirmar(decisao, acao, resposta)` aplica o "sim"/"não" da pessoa. `desfecho` ∈ `aprovado`, `negado`,
+`bloqueado_anti_bot`, `aguardando_confirmacao`. O log (`registro`, linha `v: 2`) ganhou `nivel` e `desfecho`, e
+esconde campos com cara de segredo. `SENSIVEIS` ganhou `enviar_mensagem`, `comentar`, `curtir`, `seguir`,
+`compartilhar`, `alterar_configuracao` e `excluir`; `login` é sempre negado. Chaves novas no `.env`:
+`NAVEGADOR_NIVEL1` (`direto` | `confirmar`) e `NAVEGADOR_SITES_AUTENTICADOS` (opt-in por domínio). Matriz completa em
+[INTENCAO_E_NAVEGADOR.md](INTENCAO_E_NAVEGADOR.md), seção 3. A regra de não contornar CAPTCHA, 403 e 429 não mudou.
+
+### 8.3 Os 6 agentes do OpenCode
+
+O passo a passo operacional (simular, revisar, gravar, conferir segredos e testes, limpeza opcional do Notion)
+está em [GUIA.md](GUIA.md), seção "Trazer os 6 agentes do OpenCode para o repositório". O script não mudou.

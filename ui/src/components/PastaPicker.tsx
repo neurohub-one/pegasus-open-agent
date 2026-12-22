@@ -11,6 +11,8 @@ export function PastaPicker(p: {
   rotulo?: string;
   /** Muda de valor para abrir a escolha por fora (menu "+" da conversa). */
   abrirSinal?: number;
+  /** Fase 4: a pessoa fechou sem escolher (o card de intenção desiste de seguir com a mensagem). */
+  onFechar?: () => void;
 }) {
   const [aberto, setAberto] = useState(false);
   const [local, setLocal] = useState('');
@@ -60,6 +62,7 @@ export function PastaPicker(p: {
         className={'chip-btn' + (p.atual || p.herdada ? ' on' : '')}
         onClick={() => {
           setLocal(p.atual || '');
+          if (aberto) p.onFechar?.();
           setAberto((x) => !x);
         }}
         title="Pasta da conversa: o terminal abre nela e a IA e o OpenCode trabalham dentro dela"
@@ -104,7 +107,14 @@ export function PastaPicker(p: {
                 Desvincular
               </button>
             )}
-            <button type="button" className="link small" onClick={() => setAberto(false)}>
+            <button
+              type="button"
+              className="link small"
+              onClick={() => {
+                setAberto(false);
+                p.onFechar?.();
+              }}
+            >
               Fechar
             </button>
           </div>

@@ -100,6 +100,65 @@ Na prática: para uma pergunta solta e difícil, o Claude direto é tão bom qua
 resposta depende do que **você** já pensou, anotou e decidiu, quando a decisão precisa de um placar que não
 muda com o humor do modelo, e quando você quer controlar o que sai do PC.
 
+## Trazer os 6 agentes do OpenCode para o repositório (uma vez, no seu PC)
+
+Os 6 agentes (`gerente`, `estrategista`, `copy`, `pesquisador`, `dev`, `revisor`) vivem na pasta de agentes do
+OpenCode (`OPENCODE_AGENTS_DIR`). Este passo a passo guarda uma cópia limpa deles em `agentes/opencode/` e junta o
+antigo agente Vídeo no Copy. Rode no PowerShell, na pasta do app, com o Pegasus fechado ou aberto (tanto faz).
+
+1. **Simulação** (não grava nada):
+
+   ```powershell
+   python scripts/trazer_agentes_opencode.py --fundir-video
+   ```
+
+   Confira a saída: deve aparecer "Gravaria" para os 6 arquivos e nenhum "Aviso". Um aviso de "trecho suspeito"
+   quer dizer que sobrou chave ou caminho do PC depois da limpeza: limpe o arquivo na pasta do OpenCode e rode de
+   novo. "video.md não existe" quer dizer que a fusão já foi feita ou que o arquivo já foi apagado.
+
+2. **Revisão manual** (o script não substitui o seu olho):
+   - o `copy.md` que será gravado tem, no fim, a marca `<!-- pegasus: fundido do video.md (Fase 3) -->` e a seção
+     "Roteiros de vídeo (instruções do antigo agente Vídeo)" com o que vale a pena do `video.md` (formato de
+     roteiro, duração, chamada para ação); corte o que repetir o próprio Copy;
+   - nenhum arquivo tem chave de API, token ou senha (`sk-...`, `gsk_...`, `nvapi-...`), caminho com o seu nome de
+     usuário (`C:\Users\<nome>\...`), nome de cliente ou e-mail. Onde havia chave deve estar `<CHAVE_REMOVIDA>`;
+     onde havia caminho, `<PASTA_DO_USUARIO>`.
+
+3. **Gravação**:
+
+   ```powershell
+   python scripts/trazer_agentes_opencode.py --fundir-video --gravar
+   ```
+
+   Abra os 6 arquivos em `agentes/opencode/` e repita a revisão do passo 2 nos arquivos gravados. O script não
+   mexe na pasta do OpenCode: para o OpenCode usar o Copy fundido, copie `agentes/opencode/copy.md` de volta para
+   a pasta de agentes do OpenCode e, só depois de conferir, apague o `video.md` de lá.
+
+4. **Sanity check e limpeza opcional**:
+
+   ```powershell
+   git switch -c agentes-opencode            # nunca direto na main (veja BRANCHES.md)
+   git add agentes/opencode
+   python scripts/check_secrets.py --staged  # tem que terminar sem nenhum achado
+   uv run python -m unittest discover -s tests
+   ```
+
+   Não há linter configurado no projeto: o `check_secrets.py` e os testes são a verificação. Depois, faça o commit
+   e abra o PR para a `main` (ajuste só seu, como um modelo pago, vai para a sua branch pessoal).
+
+   Limpeza opcional do Notion (o Pegasus não usa mais nada disso desde a Fase 3 e não apaga sozinho). Confira o
+   caminho antes; `-Confirm` pergunta antes de apagar:
+
+   ```powershell
+   # Pasta de dados: PEGASUS_DATA_DIR do .env; sem ela, %LOCALAPPDATA%\Pegasus
+   Remove-Item -Recurse -Confirm "$env:LOCALAPPDATA\Pegasus\indice-notion"
+   ```
+
+   O cofre antigo do Notion no disco (a pasta que estava em `NOTION_VAULT_PATH`) só pode ser apagado depois de
+   conferir que tudo o que importa já está no cofre do Obsidian; na dúvida, mova a pasta para fora do OneDrive em
+   vez de apagar. As linhas `NOTION_API_TOKEN`, `NOTION_WORKSPACE_ID` e `NOTION_VAULT_PATH` podem sair do `.env`
+   (o Pegasus já as ignora). Apague também o token no site do Notion se ele não for usado em mais nada.
+
 ## Quando algo falha
 
 1. Leia o aviso embaixo da mensagem: ele diz o que houve e como resolver.
