@@ -71,6 +71,7 @@ páginas que nenhum dos dois leu, no máximo 3 por pesquisa, devagar e parando e
 | `PESQUISA_CACHE_HORAS` | `24` | Validade do cache de buscas e páginas (`0` desliga) |
 | `PESQUISA_PAGINAS_POR_CONSULTA` | `3` | Páginas lidas por consulta no modo profundo |
 | `PESQUISA_LEITOR` | `auto` | `auto`, `crawl4ai` ou `simples` |
+| `PESQUISA_ANTECIPADA` | `ligado` | Pergunta sobre algo atual faz a pesquisa leve antes do modelo; `desligado` só dá a dica |
 
 Os três números do meio são os que o plano manda calibrar no uso.
 

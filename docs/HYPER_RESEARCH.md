@@ -142,6 +142,28 @@ Causas e mudanças:
 - Trecho da busca com 40 caracteres ou mais serve de texto quando a página não abre (era 80).
 - Relatório com poucas fontes (menos de 4) lista também os outros resultados da busca, só com o trecho.
 
+## 7c. Pesquisa e chat mais firmes (22/12/2026, ideias do Open Ultron)
+
+A pesquisa travava ou voltava vazia no PC do Lucas, e o chat dava erro só com a Groq. Comparando com o
+Open Ultron (Apache 2.0; créditos em THIRD_PARTY_NOTICES.md), quatro mudanças:
+- **Buscadores em paralelo** (`busca._ddgs_paralelo`): a busca reserva pergunta ao mesmo tempo a 6 buscadores do
+  ddgs (auto, bing, google, yahoo, brave, yandex) e fica com o primeiro que achar algo, em até 12 s. Antes era uma
+  chamada só, e quando o primeiro buscador bloqueava a busca inteira falhava.
+- **Modo leve** (padrão do chat): 1 busca, as 3 primeiras páginas lidas (no máximo 15 s; depois vale o trecho do
+  buscador) e, de cada uma, os parágrafos que mais falam da pergunta, escolhidos pelo Python
+  (`hyper.melhores_trechos`). Nenhuma chamada de IA no meio: volta em segundos e não gasta o limite por minuto
+  da Groq grátis. O relatório diz que são trechos literais. "rapido" e "profundo" continuam iguais, para quando
+  o modelo precisa cruzar fontes ou o usuário pede algo a fundo.
+- **Pesquisa antecipada** (`roteador.pesquisa_antecipada`, `PESQUISA_ANTECIPADA=ligado`): quando a mensagem pede
+  web com todas as letras ou pergunta algo que muda (hoje, preço, cotação, placar, notícias, "quem é"), e não é
+  sobre a própria pessoa ou as notas, o Python faz a pesquisa leve ANTES do modelo e manda os trechos junto da
+  mensagem. Modelo fraco respondia de memória em vez de chamar a ferramenta. O modelo ainda pode pedir mais (a
+  antecipada não conta no limite de 2 pesquisas dele). Com `desligado`, volta a só dar a dica.
+- **Chamada de ferramenta escrita como texto** (`base.chamadas_em_texto`): `<function=...>`, `<tool_call>{...}`
+  e `<parameter=...>` viram chamada de verdade, com as mesmas validações e aprovações, se o nome for de uma
+  ferramenta oferecida. A Groq recusava esses casos com 400 `tool_use_failed`: agora a chamada é aproveitada do
+  erro (`failed_generation`) ou o pedido passa para o outro modelo da Groq. Na tela, o texto da chamada não aparece.
+
 ## 8. Fora deste trabalho
 
 - ~~Provedor NVIDIA no Python~~: entrou no #77 (`providers/compat.py`, chave `NVIDIA_API_KEY`). Com a chave,

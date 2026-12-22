@@ -103,6 +103,10 @@ DEFAULTS = {
     "pesquisa_leitor": "auto",
     # Sem o SearXNG, a pesquisa usa a busca reserva (ddgs, sem Docker e sem chave). "desligado" = só SearXNG.
     "pesquisa_reserva": "ddgs",
+    # Pergunta sobre algo atual (preço, notícia, "quem é", "hoje"): o Pegasus faz a pesquisa leve ANTES do
+    # modelo e entrega os trechos junto da mensagem, em vez de esperar o modelo decidir pesquisar. "desligado" volta
+    # ao jeito antigo (só a dica do roteador).
+    "pesquisa_antecipada": "ligado",
     "embeddings_modelo": "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2",
     # Biblioteca: busca pelo sentido nos livros enviados. "local" = vetores gerados neste computador com o modelo
     # acima (o texto do livro não sai do PC); "desligado" = só a busca por palavra. Um serviço na nuvem vem depois.
@@ -341,6 +345,8 @@ def load_config() -> dict:
         cfg["pesquisa"] = "auto"
     if cfg["pesquisa_reserva"] not in PESQUISA_RESERVAS:
         cfg["pesquisa_reserva"] = "ddgs"
+    if cfg["pesquisa_antecipada"] not in ("ligado", "desligado"):
+        cfg["pesquisa_antecipada"] = "ligado"
     if cfg["pesquisa_leitor"] not in LEITORES:
         cfg["pesquisa_leitor"] = "auto"
     for k, padrao, minimo, maximo in (("pesquisa_buscas_por_minuto", 15, 1, 120),
