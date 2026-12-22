@@ -31,7 +31,7 @@ ferramenta `pesquisar_web` nem aparece para o modelo, e o resto do Pegasus segue
 | --- | --- | --- | --- |
 | 1. Plano | 1 a 3 subperguntas, 1 consulta cada | 3 a 6 subperguntas, até 3 consultas cada | Auxiliar (JSON) |
 | 2. Busca | SearXNG, buscadores revezando | idem | Python |
-| 3. Leitura | 2 páginas por consulta, até 6 no total | 3 por consulta, até 18 por rodada | Python (Crawl4AI) |
+| 3. Leitura | 3 páginas por consulta, até 8 no total (era 2 e 6 até 22/12/2026) | 3 por consulta, até 18 por rodada | Python (Crawl4AI) |
 | 4. Filtro | Por página: é relevante? quais trechos literais servem? | idem | Auxiliar (JSON) + Python |
 | 5. Síntese | Um resumo por subpergunta, achados com `[S#]` | idem | Auxiliar (JSON) |
 | 6. Checagem | Achado sem fonte válida sai; lacunas listadas | idem + rodadas extras | Python |
@@ -46,7 +46,7 @@ Travas contra alucinação dos modelos menores, todas feitas pelo Python (não d
    subpergunta. Achado sem fonte válida sai do relatório e vira contagem de "afirmações sem fonte".
 3. **Relatório montado pelo Python:** o texto final não é escrito por um modelo; o Python junta resumos,
    achados, fontes (título e URL), lacunas e contradições.
-4. **Prazo total:** rápido até 90 s, profundo até 6 min. Estourou, entrega o que já tem e avisa.
+4. **Prazo total:** rápido até 120 s, profundo até 6 min. Estourou, entrega o que já tem e avisa.
 
 Formato do relatório (o que o orquestrador lê):
 
@@ -125,7 +125,25 @@ Valores a calibrar no uso (o plano já prevê): buscas por minuto, páginas por 
 - Na tela aparece o andamento ("Pesquisando: lendo 6 páginas...") e, na resposta, as fontes `[S#]`
   viram links.
 
+## 7b. Pesquisa mais larga e pesquisa de pessoas (22/12/2026)
+
+No PC do Lucas a pesquisa vinha magra, e pesquisar o nome de alguém não trazia nem o LinkedIn. O projeto
+antigo pesquisava pelo OpenCode (agente "pesquisador"), com o modelo forte buscando e lendo por conta própria.
+Causas e mudanças:
+- A ferramenta mandava escrever a pergunta "sem nomes": o nome da pessoa sumia da busca. Agora o assunto
+  pedido fica; só os dados do próprio usuário saem (docs/PRIVACIDADE.md).
+- O modo rápido fazia 1 consulta por subpergunta e lia 2 páginas (máx. 6). Agora são 2 consultas, 3 páginas
+  e até 8, e a pergunta como veio também vai ao buscador.
+- Ferramenta com `tipo: "pessoa"` (ou pergunta que é só um nome, como "Quem é Maria Silva?"): o Python faz
+  consultas fixas (`"Nome"`, `"Nome" linkedin`, `"Nome" instagram`, `"Nome" twitter OR x.com`, `"Nome" github`,
+  `"Nome" facebook`) e lista os perfis que o buscador mostrou, conferindo o primeiro e o último nome.
+  Uma subpergunta "Quem é Nome" entra sempre.
+- Rede social não é aberta pelo leitor (pede login e barra robô): vale o trecho do buscador.
+- Trecho da busca com 40 caracteres ou mais serve de texto quando a página não abre (era 80).
+- Relatório com poucas fontes (menos de 4) lista também os outros resultados da busca, só com o trecho.
+
 ## 8. Fora deste trabalho
 
-- Provedor NVIDIA no Python (hoje só via OpenCode): a regra já aceita mais auxiliares; entra num PR à parte.
+- ~~Provedor NVIDIA no Python~~: entrou no #77 (`providers/compat.py`, chave `NVIDIA_API_KEY`). Com a chave,
+  a NVIDIA entra como auxiliar da pesquisa logo depois da Groq (ou no lugar dela, sem chave da Groq).
 - Salvar o relatório no Vault: fica para quando o uso diário mostrar se vale a pena.

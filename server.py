@@ -430,7 +430,7 @@ def _post_config(body: dict) -> Response:
                                      "pesquisa", "pesquisa_reserva",
                                      "celular_ativo", "celular_endereco",
                                      # cérebro (#77): chave e modelo da NVIDIA, modelo local, reserva
-                                     "nvidia_api_key", "nvidia_modelo", "modelos_reserva", "local_ia_url",
+                                     "nvidia_api_key", "nvidia_modelo", "nvidia_modelo_reserva", "modelos_reserva", "local_ia_url",
                                      "local_ia_modelo", "opencode_modelo", "groq_tpm") if k in body}
     cfg = config.save_config(updates)
     if body.get("startup_enabled") is not None:

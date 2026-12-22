@@ -76,12 +76,23 @@ Os três números do meio são os que o plano manda calibrar no uso.
 
 ## 4. Quem trabalha na pesquisa
 
-Os modelos gratuitos (Groq) buscam, leem e resumem; o modelo forte (Claude ou Gemini) só lê o
-relatório e responde. Sem chave da Groq, o próprio modelo forte faz essas etapas no papel "rápido"
+Os modelos gratuitos (Groq e NVIDIA) buscam, leem e resumem; o modelo forte (Claude ou Gemini) só lê o
+relatório e responde. Sem chave da Groq nem da NVIDIA, o próprio modelo forte faz essas etapas no papel "rápido"
 (Claude Haiku ou o Gemini), e o custo aparece no painel. Detalhes em [HYPER_RESEARCH.md](HYPER_RESEARCH.md).
+
+Chave da NVIDIA (grátis): crie em build.nvidia.com (entre na conta, abra um modelo e clique em "Get API Key";
+a chave começa com `nvapi-`). Cole em Configurações › Modelos, no campo NVIDIA, ou no `.env` como
+`NVIDIA_API_KEY=nvapi-...`. Modelos: `NVIDIA_MODELO` (Nemotron 3.5 Super) e `NVIDIA_MODELO_RESERVA` (Kimi K3.1 Pro).
+Detalhes e teste rápido em [NVIDIA.md](NVIDIA.md).
+
+## 4b. Pesquisar uma pessoa pelo nome
+
+"Quem é Maria Silva?" ou "acha o LinkedIn da Maria Silva": a pesquisa procura também perfis públicos
+(LinkedIn, Instagram, X, Facebook, GitHub...) pelo buscador e lista o que ele mostrou, com o link. As páginas
+das redes sociais não são abertas (pedem login); vale o trecho do buscador. Pode haver homônimos: confira.
 
 ## 5. Privacidade
 
-Só sai do computador a pergunta de pesquisa (reescrita sem dados pessoais) e o que as páginas públicas
+Só sai do computador a pergunta de pesquisa (com o assunto pedido, sem dados pessoais do usuário) e o que as páginas públicas
 mostram. Notas, memória, conversa e perfil nunca vão para buscadores nem para modelos gratuitos.
 O cache fica em `PEGASUS_DATA_DIR/pesquisa_cache.db`. Veja [PRIVACIDADE.md](PRIVACIDADE.md).

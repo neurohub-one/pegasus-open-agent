@@ -155,8 +155,10 @@ class TestHyperResearch(unittest.TestCase):
                     filtro=filtro_padrao, sintese=sintese_padrao)
         rel = self.rodar()
         self.assertEqual((rel.modo, rel.executor, rel.rodadas), ("rapido", "auxiliar", 1))
-        self.assertEqual(self.buscador.consultas, ["fastapi release", "fastapi python versão"])
-        self.assertTrue(all(len(lote) <= 6 for lote in self.lidas))
+        # 22/12/2026: a pergunta como veio também vai ao buscador, junto da primeira subpergunta
+        self.assertEqual(self.buscador.consultas, ["fastapi release", "Qual a versão mais nova do FastAPI e o que ela exige?",
+                                                   "fastapi python versão"])
+        self.assertTrue(all(len(lote) <= 8 for lote in self.lidas))
         # trava 1: trecho inventado foi recusado; trava 2: achado com fonte inexistente saiu
         self.assertGreaterEqual(rel.trechos_recusados, 1)
         self.assertGreaterEqual(rel.sem_fonte, 1)
@@ -205,7 +207,8 @@ class TestHyperResearch(unittest.TestCase):
                filtro=lambda user: {"trechos": []}, sintese=sintese)
         rel = self.rodar()
         self.assertEqual(rel.rodadas, 2)  # 1 + 1 extra, só porque voltou sem achado
-        self.assertEqual(self.buscador.consultas, ["tempo cuiaba", "tempo em Cuiabá"])  # busca de novo pela subpergunta
+        pergunta = "Qual a versão mais nova do FastAPI e o que ela exige?"
+        self.assertEqual(self.buscador.consultas, ["tempo cuiaba", pergunta, "tempo em Cuiabá"])  # de novo pela subpergunta
 
     def test_profundo_rodadas_extras_para_lacunas(self):
         chamadas = {"sintese": 0}

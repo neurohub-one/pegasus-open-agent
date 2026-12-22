@@ -29,7 +29,7 @@ Regra de ouro: na dúvida, o dado sobe de nível (fica mais protegido), nunca de
 - Antes de ativar um provedor pago, conferir a política de dados dele (retenção e uso para treino) e registrar aqui.
 
 ### Pode ir para modelos gratuitos e buscadores
-- Só conteúdo **público**: a subpergunta de pesquisa reescrita sem nomes, valores ou detalhes pessoais, e as páginas que a Hyper Research baixou.
+- Só conteúdo **público**: a subpergunta de pesquisa sem dados pessoais do usuário (o nome dele, valores, caminhos, notas, conversas) e as páginas que a Hyper Research baixou. O assunto que o usuário pediu para pesquisar (o nome de uma pessoa, empresa ou produto) fica na pergunta: sem ele não há o que buscar (22/12/2026).
 - O modelo forte escreve a instrução para o modelo gratuito já sem dados pessoais; o gratuito devolve fatos com fonte.
 - Notas do Vault, `MEMORIA.md`, conversas e perfil **não** vão para modelos gratuitos.
 
@@ -92,7 +92,18 @@ A voz continua indo para o Groq Whisper (ponto 2 acima).
 - O SearXNG roda só em `127.0.0.1`; a chave secreta dele é gerada no `docker run` e não fica em arquivo do
   repositório (docs/PESQUISA.md).
 - O cache de buscas e páginas fica em `PEGASUS_DATA_DIR/pesquisa_cache.db` (só conteúdo público).
-- Testes em `tests/test_pesquisa_base.py` e `tests/test_pesquisa_hyper.py`.
+- Testes em `tests/test_pesquisa_base.py`, `tests/test_pesquisa_hyper.py` e `tests/test_pesquisa_pessoas.py`.
+
+### Pesquisa de pessoas (`research/perfis.py`, 22/12/2026)
+- Quando o usuário pede para pesquisar alguém pelo nome, o nome vai para o buscador como qualquer pergunta de
+  pesquisa (é o assunto pedido, não dado pessoal do usuário).
+- Perfis em rede social (LinkedIn, Instagram, X, Facebook, GitHub...) vêm só do que o buscador mostra: título,
+  endereço e trecho. O Pegasus **não abre** a página da rede social, não faz login e não contorna bloqueio
+  anti-robô.
+- E-mail, telefone, CPF e números longos saem dos trechos e das páginas antes de chegar aos modelos.
+- O orquestrador é orientado a responder com o que as páginas públicas mostram (trabalho, formação,
+  projetos) e os perfis com link, avisando que pode haver homônimos, sem juntar endereço, telefone,
+  documentos ou dados da família da pessoa.
 
 ## Mãos no computador (Fase 4, `maos/`)
 - A IA só enxerga as pastas de `MAOS_PASTAS`, pelo apelido: o caminho completo (com o nome do usuário do

@@ -96,6 +96,7 @@ class _Compat:
         payload = _g._chat_payload(modelo, wire, temperature, tools, reasoning, stream=bool(on_text))
         payload.pop("reasoning_effort", None)
         payload["max_tokens"] = payload.pop("max_completion_tokens")
+        self._ajustar(payload, modelo, reasoning)
         if on_text:
             payload.pop("stream_options", None)
         t0 = time.perf_counter()
@@ -147,6 +148,9 @@ class _Compat:
         return ChatResult(text=content, model=modelo, provider=self.NAME, tool_calls=calls, usage=usage,
                           latency_ms=int((time.perf_counter() - t0) * 1000), stop_reason=fim)
 
+    def _ajustar(self, payload: dict, modelo: str, reasoning: str) -> None:
+        """Parâmetros próprios de cada modelo (padrão: nenhum)."""
+
     def test_connection(self, cfg: dict) -> dict:
         try:
             with self._abrir(cfg, "/models", None, 10) as resp:
@@ -158,10 +162,22 @@ class _Compat:
             return {"ok": False, "error": f"{self.ROTULO} respondeu algo inesperado.", "status": 502}
 
 
+NVIDIA_MODELO = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+NVIDIA_RESERVA = "moonshotai/kimi-k3.1-pro"
+NVIDIA_ANTIGO = "meta/llama-3.3-70b-instruct"  # padrão até 22/12/2026: quem ficou com ele no .env passa ao novo
+
+
 class Nvidia(_Compat):
+    """NVIDIA (build.nvidia.com), API no formato da OpenAI. Dois modelos na mesma chave (pedido do Lucas,
+    22/12/2026): o Nemotron 3.5 Super na frente e o Kimi K3.1 Pro de reserva. Se o primeiro falhar antes de
+    escrever qualquer coisa na tela (modelo fora do ar, nome errado, demora, resposta vazia), o segundo tenta.
+    Chave errada e limite de uso não trocam de modelo: valem para a conta inteira."""
+
     NAME = "nvidia"
     NIVEL = NIVEL_PUBLICO
     ROTULO = "da NVIDIA"
+    TIMEOUT = 120  # modelos grandes, às vezes pensando antes de responder
+    NAO_TROCA = ("nvidia_unauthorized", "nvidia_http_429")
 
     def key(self, cfg):
         return (cfg.get("nvidia_api_key") or os.environ.get("NVIDIA_API_KEY") or "").strip()
@@ -170,7 +186,48 @@ class Nvidia(_Compat):
         return (cfg.get("nvidia_url") or "https://integrate.api.nvidia.com/v1").strip() if self.key(cfg) else ""
 
     def modelo(self, cfg):
-        return (cfg.get("nvidia_modelo") or "meta/llama-3.3-70b-instruct").strip()
+        m = (cfg.get("nvidia_modelo") or "").strip()
+        return NVIDIA_MODELO if not m or m == NVIDIA_ANTIGO else m
+
+    def modelos(self, cfg) -> list[str]:
+        """O modelo principal e, se não estiver desligado, o de reserva (sem repetir)."""
+        reserva = str(cfg.get("nvidia_modelo_reserva") if cfg.get("nvidia_modelo_reserva") is not None
+                      else NVIDIA_RESERVA).strip()
+        out = [self.modelo(cfg)]
+        if reserva and reserva != "desligado" and reserva not in out:
+            out.append(reserva)
+        return out
+
+    def _ajustar(self, payload: dict, modelo: str, reasoning: str) -> None:
+        nome = modelo.casefold()
+        if "nemotron" in nome:
+            # Nemotron 3.5: o "pensar" é ligado pelo template do chat; só no raciocínio longo (é mais lento).
+            payload["chat_template_kwargs"] = {"enable_thinking": reasoning == "longo"}
+        elif "kimi" in nome or "moonshot" in nome:
+            payload["reasoning_effort"] = "high" if reasoning == "longo" else "low"
+
+    def chat(self, cfg: dict, *, system: str, messages: list, tools=None, temperature: float = 0.3,
+             reasoning: str = "curto", on_text=None, model: str | None = None) -> ChatResult:
+        if model:
+            return super().chat(cfg, system=system, messages=messages, tools=tools, temperature=temperature,
+                                reasoning=reasoning, on_text=on_text, model=model)
+        escritos = []
+
+        def acompanhar(pedaco):
+            escritos.append(pedaco)
+            on_text(pedaco)
+
+        candidatos = self.modelos(cfg)
+        for i, m in enumerate(candidatos):
+            try:
+                return super().chat(cfg, system=system, messages=messages, tools=tools, temperature=temperature,
+                                    reasoning=reasoning, on_text=acompanhar if on_text else None, model=m)
+            except ProviderError as e:
+                ultimo = i == len(candidatos) - 1
+                if ultimo or escritos or e.code in self.NAO_TROCA:
+                    raise
+                log.warning("NVIDIA: modelo %s falhou (%s); tentando %s.", m, e.code, candidatos[i + 1])
+        raise self._erro("NVIDIA sem modelo escolhido.", 400, "nvidia_sem_modelo")
 
 
 class Local(_Compat):

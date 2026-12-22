@@ -35,14 +35,18 @@ def decidir(message: str, mode: str = "rapido", forcar: str | None = None) -> di
 # a ferramenta pesquisar_web continua sendo o orquestrador.
 PESQUISA = ("pesquis", "procura na internet", "busca na internet", "na internet", "na web", "google",
             "noticia", "preco atual", "precos atuais", "cotacao", "versao mais recente", "ultima versao",
-            "lancamento", "hoje em dia", "atualmente", "fontes", "referencias", "estado da arte")
+            "lancamento", "hoje em dia", "atualmente", "fontes", "referencias", "estado da arte",
+            # 22/12/2026: pessoa pelo nome ("quem é Fulano", "o LinkedIn de Fulano")
+            "linkedin", "instagram", "rede social", "redes sociais", "perfil publico", "perfis publicos")
+# "quem é Fulano" / "quem foi Fulana": nome com letra maiúscula logo depois (olhado na mensagem original).
+QUEM_E = re.compile(r"\b(?i:quem\s+(?:é|e|foi|era)\s+(?:o\s+|a\s+)?)[A-ZÁÉÍÓÚÂÊÔÃÕÇ][\w'-]+")
 PROFUNDO = ("a fundo", "profund", "detalhad", "completa", "hyper research", "relatorio")
 
 
 def pesquisa(message: str) -> str | None:
     """None, "rapido" ou "profundo"."""
     text = vault.normalize_text(message)
-    if not any(k in text for k in PESQUISA):
+    if not any(k in text for k in PESQUISA) and not QUEM_E.search(message or ""):
         return None
     return "profundo" if any(k in text for k in PROFUNDO) else "rapido"
 
