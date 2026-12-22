@@ -95,6 +95,13 @@ class TestMensagemSemResposta(unittest.TestCase):
         brain.handle_chat(self.cfg(), {"message": "ideia que não pode sumir", "chat_id": chat_id})
         self.assertEqual([m["role"] for m in chat_store.get_messages(chat_id)], ["user", "assistant"])
 
+    def test_resposta_cortada_no_teto_avisa(self):
+        p = Patch(self)
+        p(brain.providers, "chat", lambda *a, **k: base.ChatResult(
+            text="1. primeiro", model="m", provider="groq", stop_reason="length"))
+        saida = brain.handle_chat(self.cfg(), {"message": "trinta parágrafos"})
+        self.assertIn("continue", chat_store.get_messages(saida["chat_id"])[-1]["content"])
+
     def test_parar_interrompe_e_guarda_a_mensagem(self):
         FakeGroq(self, [{"content": "resposta longa"}])
         chat = chat_store.create_chat("Parar")

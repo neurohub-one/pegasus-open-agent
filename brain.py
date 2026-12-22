@@ -1012,6 +1012,9 @@ def handle_chat(cfg: dict, payload: dict, on_event=None) -> dict:
     return saida.dados["resposta"]
 
 
+AVISO_TAMANHO = '\n\n_A resposta chegou ao tamanho máximo e foi cortada. Peça "continue" para ver o resto._'
+
+
 class Cancelado(BaseException):
     """A pessoa parou a resposta. BaseException de propósito: nenhum `except Exception` do caminho a engole."""
 
@@ -1050,6 +1053,7 @@ class _Turno:
     def __init__(self, cfg: dict, payload: dict, on_event):
         self.cfg, self.payload, self.on_event = cfg, payload, on_event
         self.inicio = chat_store.now_ms()
+        self.fim = ""  # motivo de parada do modelo
         self.texts, self.executed, self.usage, self.relatorios, self.pedidos_maos = [], [], {}, [], []
         self.chain, self.first, self.falhou = None, None, None
         self.enxuto, self.fontes_enviadas = False, None
@@ -1228,6 +1232,7 @@ def etapa_conversar(entrada: fluxo.Entrada) -> fluxo.Saida:
                     maos_calls.append(c)
                 else:
                     calls.append(c)
+        t.fim = result.stop_reason  # vale o da última rodada que respondeu
         unknown = [c for c in result.tool_calls if c["name"] not in nomes_ok]
         if not result.tool_calls:
             break
@@ -1351,6 +1356,9 @@ def etapa_revisar(entrada: fluxo.Entrada) -> fluxo.Saida:
             if not t.conf["ok"]:
                 t.clean += conferente.aviso(t.conf)
                 t.emitir({"type": "delta", "text": conferente.aviso(t.conf)})
+    if any(x in str(t.fim).lower() for x in ("length", "max_tokens")):  # o modelo parou no teto de saída
+        t.clean += AVISO_TAMANHO
+        t.emitir({"type": "delta", "text": AVISO_TAMANHO})
     avisos = list(t.curadoria.get("avisos") or [])
     if t.conf and not t.conf.get("ok", True):
         avisos.append("O conferente apontou problemas na resposta.")

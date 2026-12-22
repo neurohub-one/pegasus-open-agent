@@ -116,8 +116,11 @@ _FONTE_RE = re.compile(r'\n?<fonte id="(N\d{1,3})"[^>]*>.*?</fonte>\n?', re.S)
 _INDICE_RE = re.compile(r"(# Índice do Vault \(todas as notas\)\n)(.*?)(?=\n<fonte |\n</vault>|\Z)", re.S)
 
 
-def _encurtar(texto: str, limite: int) -> str:
-    return texto if len(texto) <= limite else texto[:limite].rstrip() + "…"
+def _encurtar_meio(texto: str, limite: int) -> str:
+    """Guarda o começo e o fim: o fim é de onde um "continue" precisa partir."""
+    if len(texto) <= limite:
+        return texto
+    return texto[: limite // 2].rstrip() + "\n…\n" + texto[-(limite // 2):].lstrip()
 
 
 def _cortar_indice(texto: str) -> str:
@@ -190,7 +193,7 @@ def caber(cfg: dict, system: str, messages: list, tools, max_saida: int, fator: 
         msgs = msgs[1:]
     if not cabe():
         for i in range(antigas()):
-            msgs[i] = {**msgs[i], "content": _encurtar(str(msgs[i].get("content") or ""), HISTORICO_CHARS)}
+            msgs[i] = {**msgs[i], "content": _encurtar_meio(str(msgs[i].get("content") or ""), HISTORICO_CHARS)}
     # 2) índice do cofre
     if not cabe():
         mudar(_cortar_indice)
