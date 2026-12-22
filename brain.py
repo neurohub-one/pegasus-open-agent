@@ -480,9 +480,14 @@ def build_prompt(history: list, message: str, mode: str, context_text: str, pesq
     # Parte fixa primeiro (o Claude guarda em cache); data e contexto do Vault mudam a cada mensagem.
     system += providers.base.SYSTEM_SPLIT + f"Data de hoje: {vault.today()}.\n\n{context_text}"
     msgs = []
-    for m in history[-HISTORY_MESSAGES:]:
+    recentes = history[-HISTORY_MESSAGES:]
+    for i, m in enumerate(recentes):
         if m.get("role") in ("user", "assistant") and m.get("content"):
-            msgs.append({"role": m["role"], "content": _truncate(m["content"], HISTORY_CHARS)})
+            texto = m["content"]
+            if i == len(recentes) - 1 and m["role"] == "assistant" and len(texto) > HISTORY_CHARS:
+                # A resposta anterior guarda o fim: é de onde um "continue" segue.
+                texto = texto[:500].rstrip() + "\n…\n" + texto[-(HISTORY_CHARS - 500):].lstrip()
+            msgs.append({"role": m["role"], "content": _truncate(texto, HISTORY_CHARS + 3)})
     msgs.append({"role": "user", "content": message})
     return system, msgs
 

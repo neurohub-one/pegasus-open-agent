@@ -102,6 +102,13 @@ class TestMensagemSemResposta(unittest.TestCase):
         saida = brain.handle_chat(self.cfg(), {"message": "trinta parágrafos"})
         self.assertIn("continue", chat_store.get_messages(saida["chat_id"])[-1]["content"])
 
+    def test_historico_guarda_o_fim_da_ultima_resposta(self):
+        historico = [{"role": "user", "content": "texto longo"},
+                     {"role": "assistant", "content": "COMEÇO " + "x" * 9000 + " FIM"}]
+        _, msgs = brain.build_prompt(historico, "continue", "rapido", "")
+        self.assertTrue(msgs[1]["content"].startswith("COMEÇO"))
+        self.assertTrue(msgs[1]["content"].endswith("FIM"))
+
     def test_parar_interrompe_e_guarda_a_mensagem(self):
         FakeGroq(self, [{"content": "resposta longa"}])
         chat = chat_store.create_chat("Parar")
