@@ -52,6 +52,27 @@ def today() -> str:
     return _dt.date.today().isoformat()
 
 
+_DIAS = ("segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo")
+
+
+def agora_local(agora: _dt.datetime | None = None) -> str:
+    """Data, dia da semana, hora e fuso deste computador, para o modelo entender "hoje", "amanhã" e "às 15h".
+
+    Ideia de src/ultron/prompt/time_context.py do Open Ultron (Apache 2.0; créditos em THIRD_PARTY_NOTICES.md).
+    O fuso sai do relógio do computador; o nome (ex.: America/Cuiaba) só aparece quando o sistema informa.
+    """
+    local = agora if agora is not None and agora.tzinfo is not None else (agora or _dt.datetime.now()).astimezone()
+    minutos = int((local.utcoffset() or _dt.timedelta()).total_seconds() // 60)
+    sinal = "+" if minutos >= 0 else "-"
+    h, m = divmod(abs(minutos), 60)
+    deslocamento = f"UTC{sinal}{h:02d}:{m:02d}"
+    nome = getattr(local.tzinfo, "key", None)
+    fuso = f"{nome} ({deslocamento})" if nome else deslocamento
+    return (f"Data de hoje: {local.date().isoformat()} ({_DIAS[local.weekday()]}). "
+            f"Hora local: {local.strftime('%H:%M')}, fuso {fuso}. Use essa data e hora para \"hoje\", "
+            "\"amanhã\", \"daqui a\" e horários; ferramentas e páginas costumam dar horários em UTC.")
+
+
 def normalize_text(text: str) -> str:
     text = unicodedata.normalize("NFKD", str(text or ""))
     text = "".join(ch for ch in text if not unicodedata.combining(ch))

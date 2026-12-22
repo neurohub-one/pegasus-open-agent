@@ -455,7 +455,7 @@ def build_prompt(history: list, message: str, mode: str, context_text: str, pesq
         system += VISUAL_INSTRUCTIONS
     system += PESQUISA_INSTRUCTIONS if pesquisa else SEM_PESQUISA_INSTRUCTIONS
     # Parte fixa primeiro (o Claude guarda em cache); data e contexto do Vault mudam a cada mensagem.
-    system += providers.base.SYSTEM_SPLIT + f"Data de hoje: {vault.today()}.\n\n{context_text}"
+    system += providers.base.SYSTEM_SPLIT + f"{vault.agora_local()}\n\n{context_text}"
     msgs = []
     for m in history[-HISTORY_MESSAGES:]:
         if m.get("role") in ("user", "assistant") and m.get("content"):

@@ -27,6 +27,7 @@ log = logging.getLogger("pegasus.ai")
 PROVIDERS = {"claude": claude, "gemini": gemini, "groq": groq, "nvidia": nvidia, "local": local,
              "opencode": opencode_cli}
 STRONG = ("claude", "gemini")
+LOCAIS = ("local",)  # rodam no próprio computador: nada sai do PC
 PUBLICOS = ("groq", "nvidia", "opencode")  # gratuitos de fora: reserva da conversa só com a opção ligada
 ORDEM = ("claude", "gemini", "groq", "nvidia", "local", "opencode")
 CHOICES = ("auto",) + ORDEM
@@ -147,11 +148,23 @@ def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: flo
         emitted.append(piece)
         on_text(piece)
 
+    # Trava de vazamento: chave, senha, código de verificação e cartão não saem do computador. O modelo
+    # local recebe o pedido como está; os de fora, a cópia limpa (vazamento.py).
+    limpo = None
     falhas = []
     for i, name in enumerate(chain):
         provider = PROVIDERS[name]
+        sys_envio, msgs_envio = system, messages
+        if name not in LOCAIS:
+            if limpo is None:
+                import vazamento
+                limpo = vazamento.limpar_pedido(system, messages)
+                if limpo[2]:
+                    log.warning("Trava de vazamento: %d texto(s) com segredo ocultado(s) antes de ir para %s.",
+                                limpo[2], NOMES.get(name, name))
+            sys_envio, msgs_envio = limpo[0], limpo[1]
         try:
-            result = provider.chat(cfg, system=system, messages=messages, tools=tools, temperature=temperature,
+            result = provider.chat(cfg, system=sys_envio, messages=msgs_envio, tools=tools, temperature=temperature,
                                    reasoning=reasoning, on_text=tracked if on_text else None,
                                    model=model_for(cfg, name, role))
             if tools and not result.tool_calls and result.text:

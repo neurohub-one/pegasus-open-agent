@@ -83,6 +83,15 @@ A voz continua indo para o Groq Whisper (ponto 2 acima).
 - O índice das notas e os vetores ficam em `PEGASUS_DATA_DIR/indice`; os embeddings são calculados no
   computador (modelo local), então as notas não são enviadas a ninguém para indexar.
 - Logs nunca guardam chaves (`config.redact` cobre Groq, Claude e Gemini) nem o texto do perfil.
+- **Trava de vazamento (`vazamento.py`, 22/12/2026, adaptada do Open Ultron):** antes de qualquer pedido sair
+  para um modelo de fora do computador (Claude, Gemini, Groq, NVIDIA, OpenCode), `providers.chat` troca por
+  `[oculto]` as chaves do `.env` (pelo valor exato) e as de formatos conhecidos (OpenAI, NVIDIA, GitHub, AWS,
+  Slack, Stripe, Hugging Face, Telegram, JWT, chave privada), valores rotulados ("senha: ...", "PIN", "CVV",
+  "token: ..."), códigos de verificação ("código de verificação 482913") e números de cartão que passam no
+  teste de Luhn. Vale para a conversa, as notas, as saídas de ferramenta e o prompt de sistema. O modelo local
+  recebe tudo (não sai do PC) e a conversa guardada no computador continua como a pessoa escreveu. É por
+  padrão de texto: um formato de segredo diferente pode passar, então a regra de não colar chave continua.
+  Testes em `tests/test_travas_openultron.py`.
 
 ## Pesquisa na web (Fase 2, `research/`)
 - Tudo que a pesquisa manda para fora é nível **público**: a pergunta escrita pelo orquestrador e o texto
