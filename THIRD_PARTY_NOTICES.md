@@ -5,10 +5,14 @@
 Partes do Pegasus foram adaptadas do **Open Ultron** (https://github.com/codeWithNitish01/OpenUltron),
 licença Apache 2.0. O texto completo da licença está em [licenses/APACHE-2.0-OpenUltron.txt](licenses/APACHE-2.0-OpenUltron.txt).
 
-O que foi adaptado (traduzido para português, ajustado e testado no Pegasus; não é cópia literal):
+O que foi adaptado (reescrito em português, ajustado e testado no Pegasus; não é cópia literal):
 
 | Arquivo do Pegasus | Origem no Open Ultron | O que mudou |
 |---|---|---|
+| `research/busca.py` (`_ddgs_paralelo`) | `web_search` em `src/ultron/server/ultron_brain.py` | Buscadores e regiões do Pegasus, cache e limite de buscas mantidos, erro só quando nenhum responde |
+| `research/hyper.py` (modo leve, `melhores_trechos`) | ideia de `web_search` + `_prefetch` em `ultron_brain.py` | Lê as páginas e escolhe os parágrafos pela pergunta; relatório com fontes [S#] |
+| `roteador.py` (`pesquisa_antecipada`) e `brain.py` | `_prefetch`, `_LIVE_Q` e `_PERSONAL` em `ultron_brain.py` | Palavras em português, exclusão de mensagens sobre a própria pessoa e as notas |
+| `providers/base.py` (`chamadas_em_texto`), `providers/groq.py` | `_text_tool_calls` em `ultron_brain.py` | Formatos `<tool_call>` e JSON, só ferramentas oferecidas, aproveitamento do erro `tool_use_failed` da Groq |
 | `vazamento.py` | `src/ultron/server/ultron_safety.py` (`redact`) | Padrões em português, separador "é" só com valor que tem número ou símbolo, cartão só nos formatos de bandeira, limpeza das mensagens da conversa e uso só para modelos fora do computador |
 | `research/seguranca.py` (`sinais_de_injecao`, `neutralizar`) | `src/ultron/security/injection_scanner.py` | Padrões em português, marcas do próprio Pegasus, uso nas páginas da Hyper Research |
 | `vault.agora_local` | `src/ultron/prompt/time_context.py` (ideia) | Reescrito: data, dia da semana, hora e fuso do computador |

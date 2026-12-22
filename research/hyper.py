@@ -30,6 +30,11 @@ from research.seguranca import dominio, limpar_pergunta, neutralizar, sinais_de_
 log = logging.getLogger("pegasus.pesquisa")
 
 MODOS = {
+    # 22/12/2026, ideia do Open Ultron: 1 busca, as 3 primeiras páginas lidas e os trechos que mais falam da
+    # pergunta escolhidos pelo Python. Nenhuma chamada de IA no meio: volta em segundos e não gasta o limite por
+    # minuto da Groq grátis. É o padrão do chat; "rapido" e "profundo" continuam para quando precisa de mais.
+    "leve": {"sub_min": 1, "sub_max": 1, "consultas": 1, "paginas": 3, "max_paginas": 3, "extras": 0,
+             "prazo_s": 25, "max_chamadas": 0},
     # 22/12/2026: o rápido buscava 1 consulta por subpergunta e lia 2 páginas (máx. 6); vinha magro demais.
     "rapido": {"sub_min": 1, "sub_max": 3, "consultas": 2, "paginas": 3, "max_paginas": 8, "extras": 0,
                "prazo_s": 120, "max_chamadas": 40},
@@ -138,6 +143,8 @@ class Relatorio:
 
     @property
     def precisa_forte(self) -> bool:
+        if self.modo == "leve":
+            return False
         return self.executor == papeis.AUXILIAR and bool(self.contradicoes or self.lacunas)
 
     def fonte_por_id(self) -> dict:
@@ -148,6 +155,8 @@ class Relatorio:
                f" · Modelos: {', '.join(self.modelos) or '-'} · Rodadas: {self.rodadas}"
                f" · Buscas: {self.buscas} · Páginas lidas: {self.paginas_lidas}")
         partes = [f"# Relatório de pesquisa: {self.pergunta}", cab]
+        if self.modo == "leve":
+            partes.append("Pesquisa leve: os itens abaixo são trechos literais das páginas (sem resumo de IA).")
         for i, s in enumerate(self.subs, 1):
             partes.append(f"\n## {i}. {s.pergunta}")
             if s.achados:
@@ -249,6 +258,32 @@ def _espalhar(tarefas: list, n: int) -> list:
             if f and len(out) < n:
                 out.append(f.pop(0))
     return out
+
+
+LEVE_TRECHO = 700         # caracteres de cada página que vão no relatório da pesquisa leve
+LEVE_LEITURA_S = 15       # tempo máximo lendo as páginas; depois disso valem os trechos do buscador
+_PALAVRA = re.compile(r"\w{3,}")
+
+
+def melhores_trechos(texto: str, pergunta: str, limite: int = LEVE_TRECHO) -> str:
+    """Os parágrafos da página que mais repetem as palavras da pergunta, até `limite` caracteres, na ordem da
+    página. Feito pelo Python (sem IA): é o que a pesquisa leve manda ao modelo."""
+    alvo = {w for w in _PALAVRA.findall(_norm(pergunta))}
+    partes = [p.strip() for p in re.split(r"\n\s*\n|\n(?=#)", texto or "") if len(p.strip()) >= 40]
+    if not partes:
+        return " ".join((texto or "").split())[:limite]
+    pontos = [len(alvo & set(_PALAVRA.findall(_norm(p)))) for p in partes]
+    nota = sorted((i for i in range(len(partes)) if pontos[i]), key=lambda i: -pontos[i])
+    if not nota:  # nenhum parágrafo fala da pergunta: vale o começo da página
+        return " ".join(partes[0].split())[:limite]
+    escolhidos, total = [], 0
+    for i in nota:
+        if total >= limite:
+            break
+        escolhidos.append(i)
+        total += len(partes[i]) + 1
+    texto_final = " … ".join(" ".join(partes[i].split()) for i in sorted(escolhidos))
+    return texto_final[:limite]
 
 
 def _max_chamadas(cfg: dict, p: dict) -> int:
@@ -538,6 +573,68 @@ class HyperResearch:
                 break
         return out
 
+    # -------------------------------------------------------------- pesquisa leve
+    def _leve(self, pergunta: str, tipo, executor: str, motivo: str, primeiro_id: int) -> Relatorio:
+        """1 busca, até 3 páginas lidas e os melhores trechos de cada uma, sem nenhuma chamada de IA."""
+        p = MODOS["leve"]
+        if tipo not in TIPOS:
+            tipo = "pessoa" if perfis_mod.parece_nome(perfis_mod.nome_da_pergunta(pergunta)) else "geral"
+        self.rel = Relatorio(pergunta, "leve", executor, motivo, tipo=tipo)
+        self._prox_id = primeiro_id
+        self._lidas, self._trechos, self._resultados = set(), {}, {}
+        self._prazo = self.relogio() + p["prazo_s"]
+        self._orcamento = fluxo.Orcamento()  # nenhuma chamada de IA acontece aqui
+        self.rel.rodadas = 1
+        if tipo == "pessoa":
+            self.rel.nome = perfis_mod.nome_da_pergunta(pergunta) or pergunta
+            self._buscar_perfis(self.rel.nome)
+        sub = Sub(pergunta, [pergunta])
+        self.rel.subs = [sub]
+        pares = self._buscar([sub], p)
+        urls = list(dict.fromkeys(u for _, u, _ in pares))
+        abrir = [u for u in urls if not perfis_mod.rede(u)]
+        paginas = {}
+        if abrir:
+            self.on_progress(f"Pesquisa: lendo {len(abrir)} página(s)")
+            pool = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="leve")
+            try:
+                paginas = pool.submit(self.ler_varias, abrir).result(timeout=LEVE_LEITURA_S) or {}
+            except concurrent.futures.TimeoutError:
+                self.rel.avisos.append("As páginas demoraram para abrir; usei o trecho que o buscador mostrou.")
+            except Exception as e:  # leitura é bônus: sem ela, valem os trechos do buscador
+                log.warning("Pesquisa leve: leitura falhou (%s).", type(e).__name__)
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+        self._lidas.update(urls)
+        self.rel.paginas_lidas = len(paginas)
+        for _sub, url, titulo in pares:
+            pagina = paginas.get(url) or {}
+            texto = pagina.get("texto") or ""
+            if tipo == "pessoa":
+                texto = perfis_mod.limpar_contato(texto)
+            trecho = melhores_trechos(texto, pergunta) if len(texto) >= 200 else ""
+            if not trecho:
+                trecho = (perfis_mod.limpar_contato(self._trechos.get(url, "")) if tipo == "pessoa"
+                          else self._trechos.get(url, ""))
+            trecho = neutralizar(" ".join(trecho.split()))
+            sinais = sinais_de_injecao(neutralizar(texto)) or sinais_de_injecao(trecho)
+            if sinais:  # mesma segunda trava do filtro: marca a fonte e tira o pedaço que traz a ordem
+                self.rel.suspeitas[url] = sinais
+                log.warning("Pesquisa leve: %s traz texto que tenta dar ordens à IA (%s).", dominio(url),
+                            ", ".join(sinais))
+                trecho = " … ".join(x for x in trecho.split(" … ") if not sinais_de_injecao(x))
+            if len(trecho) < 40:
+                continue
+            f = self._fonte(url, pagina.get("titulo") or titulo)
+            sub.trechos.append((f.id, trecho))
+            sub.achados.append({"texto": trecho, "fontes": [f.id]})
+        if not sub.achados:
+            sub.lacunas.append("nenhuma página com texto útil nesta busca rápida")
+        self.rel.outros = self._outros()
+        log.info("Pesquisa leve: %s buscas, %s páginas, %s fontes, 0 chamadas.", self.rel.buscas,
+                 self.rel.paginas_lidas, len(self.rel.fontes))
+        return self.rel
+
     # -------------------------------------------------------------- entrada
     def executar(self, pergunta: str, modo: str, executor: str, motivo: str, primeiro_id: int = 1,
                  tipo: str | None = None) -> Relatorio:
@@ -546,6 +643,8 @@ class HyperResearch:
         pergunta = limpar_pergunta(pergunta)
         if len(pergunta) < 3:
             raise PesquisaErro("A pergunta de pesquisa ficou vazia depois de tirar os dados pessoais.", "pergunta_vazia")
+        if modo == "leve":
+            return self._leve(pergunta, tipo, executor, motivo, primeiro_id)
         if not self.chain:
             raise PesquisaErro("Nenhum modelo configurado para a pesquisa.", "ai_key_missing")
         if tipo not in TIPOS:  # o orquestrador não disse: a pergunta que é só um nome próprio vira "pessoa"
@@ -622,6 +721,9 @@ def resultado_para_modelo(rel: Relatorio, pode_repetir_forte: bool) -> str:
     if rel.perfis or rel.outros:
         instr.append("Perfis e \"Outros resultados\" são só o que o buscador mostrou: passe os links ao usuário, mas "
                      "não trate o trecho como fato conferido.")
+    if rel.modo == "leve":
+        instr.append("Pesquisa leve: os itens são trechos literais das páginas. Responda a partir deles. Se não "
+                     "bastarem para a pergunta, chame pesquisar_web de novo com modo \"rapido\" ou \"profundo\".")
     if rel.tipo == "pessoa":
         instr.append("Pesquisa de pessoa: diga o que as páginas públicas mostram (trabalho, formação, projetos) e "
                      "liste os perfis com o link. Avise que pode haver homônimos. Não junte endereço, telefone, "

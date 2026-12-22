@@ -169,6 +169,17 @@ def _request(url: str, key: str, data=None, content_type=None, timeout: int = CH
                         code="groq_network") from None
 
 
+def _geracao_falha(raw: bytes) -> str:
+    """O texto que o modelo escreveu quando a Groq recusa com "tool_use_failed" (campo failed_generation)."""
+    try:
+        err = json.loads(raw.decode("utf-8", errors="replace")).get("error") or {}
+    except (ValueError, AttributeError):
+        return ""
+    if isinstance(err, dict) and err.get("code") == "tool_use_failed":
+        return str(err.get("failed_generation") or "")[:20000]
+    return ""
+
+
 def _http_error(e: urllib.error.HTTPError) -> GroqError:
     try:
         raw = e.read()
@@ -176,6 +187,14 @@ def _http_error(e: urllib.error.HTTPError) -> GroqError:
         raw = b""
     detail = config.redact(_error_detail(raw))
     status = e.code
+    if status == 400 and ("tool_use_failed" in raw.decode("utf-8", errors="replace")
+                          or "failed to call a function" in detail.lower()):
+        # O modelo escreveu a chamada de ferramenta errada. O texto que ele escreveu volta no erro: o chat tenta
+        # aproveitar a chamada; se não der, passa para o outro modelo da Groq em vez de mostrar erro.
+        err = GroqError("O modelo da Groq errou o formato da chamada de ferramenta.", status=502,
+                        code="groq_ferramenta", upstream_status=400)
+        err.geracao = _geracao_falha(raw)
+        return err
     if status == 401:
         return GroqError("Chave Groq inválida ou expirada. Atualize em Configurações.",
                          status=401, code="groq_unauthorized", upstream_status=401)
@@ -224,6 +243,8 @@ def _stream_request(url: str, key: str, data: bytes, timeout: int = CHAT_TIMEOUT
 
 
 def _should_fallback(err: GroqError) -> bool:
+    if err.code == "groq_ferramenta":  # o outro modelo costuma acertar o formato da chamada
+        return True
     s = err.upstream_status
     if s in (429, 503, 404, 500, 502, 504):
         return True
@@ -376,6 +397,12 @@ def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: flo
                     return _stream_chat(key, m, wire, temperature, tools, reasoning, tracked, max_saida)
                 return _call_chat(key, m, wire, temperature, tools, reasoning, max_saida)
             except GroqError as err:
+                if err.code == "groq_ferramenta" and tools and not emitted:
+                    _texto, chamadas = base.chamadas_em_texto(getattr(err, "geracao", ""),
+                                                              {t["name"] for t in tools})
+                    if chamadas:
+                        log.info("Groq recusou a chamada de ferramenta de %s; aproveitada do texto.", m)
+                        return "", chamadas, {"input_tokens": 0, "output_tokens": 0}, "tool_calls"
                 ra = getattr(err, "retry_after", None)
                 if (tentativa == 0 and err.upstream_status == 429 and ra is not None and ra <= ESPERA_CURTA_S
                         and not emitted):

@@ -32,6 +32,10 @@ Regra de ouro: na dúvida, o dado sobe de nível (fica mais protegido), nunca de
 - Só conteúdo **público**: a subpergunta de pesquisa sem dados pessoais do usuário (o nome dele, valores, caminhos, notas, conversas) e as páginas que a Hyper Research baixou. O assunto que o usuário pediu para pesquisar (o nome de uma pessoa, empresa ou produto) fica na pergunta: sem ele não há o que buscar (22/12/2026).
 - O modelo forte escreve a instrução para o modelo gratuito já sem dados pessoais; o gratuito devolve fatos com fonte.
 - Notas do Vault, `MEMORIA.md`, conversas e perfil **não** vão para modelos gratuitos.
+- **Pesquisa antecipada (22/12/2026):** quando a mensagem pede um fato atual da web, a própria mensagem, sem
+  "pesquisa pra mim..." no começo e limpa por `seguranca.limpar_pergunta` (sem e-mail, caminho, chave e números
+  pessoais), vai aos buscadores antes do modelo. Só aos buscadores: na pesquisa leve nenhum modelo recebe nada.
+  Mensagem sobre a própria pessoa, notas, memória ou agenda não dispara. `PESQUISA_ANTECIPADA=desligado` desliga.
 
 ## Situação atual (antes da Fase 1) e pontos em aberto
 

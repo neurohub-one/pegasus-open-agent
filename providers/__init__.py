@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 
-from providers import claude, gemini, groq
+from providers import base, claude, gemini, groq
 from providers import opencode as opencode_cli
 from providers.compat import local, nvidia
 from providers.base import (NIVEIS, NIVEL_FORTE, NIVEL_LOCAL, NIVEL_PERFIL, NIVEL_PUBLICO, ChatResult,
@@ -167,6 +167,14 @@ def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: flo
             result = provider.chat(cfg, system=sys_envio, messages=msgs_envio, tools=tools, temperature=temperature,
                                    reasoning=reasoning, on_text=tracked if on_text else None,
                                    model=model_for(cfg, name, role))
+            if tools and not result.tool_calls and result.text:
+                # Modelo gratuito que escreveu a chamada de ferramenta no texto: vira chamada de verdade (as mesmas
+                # validações e aprovações do brain valem) e some do texto.
+                texto, chamadas = base.chamadas_em_texto(result.text, {t["name"] for t in tools})
+                if chamadas:
+                    log.info("%s escreveu %d chamada(s) de ferramenta no texto; aproveitadas.", NOMES.get(name, name),
+                             len(chamadas))
+                    result.text, result.tool_calls = texto, chamadas
             if i > 0:
                 result.used_fallback = True
                 result.falhas = falhas

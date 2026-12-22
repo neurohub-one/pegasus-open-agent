@@ -344,7 +344,8 @@ class TestFerramentaNoChat(unittest.TestCase):
             {"text": "A versão 0.168 saiu em novembro [S1]."},
         ])
         eventos = []
-        out = brain.handle_chat(cfg_base(obsidian_vault_path=self.vp),
+        # caminho em que o próprio modelo chama a ferramenta (a pesquisa antecipada tem testes próprios)
+        out = brain.handle_chat(cfg_base(obsidian_vault_path=self.vp, pesquisa_antecipada="desligado"),
                                 {"message": "pesquisa a versão atual do fastapi"}, on_event=eventos.append)
         self.assertIn("pesquisar_web", [t["name"] for t in enviados[0]["tools"]])
         self.assertIn("Pesquisa na web", enviados[0]["system"])
@@ -411,7 +412,8 @@ class TestFerramentaNoChat(unittest.TestCase):
         self.p(hyper, "pesquisar", lambda cfg, pergunta, **kw: contagem.append(1) or self.relatorio())
         chamada = {"tool_calls": [{"id": "t", "name": "pesquisar_web", "input": {"pergunta": "abc"}}]}
         enviados = self.fake_chat([dict(chamada), dict(chamada), dict(chamada), {"text": "fim [S1]"}])
-        brain.handle_chat(cfg_base(obsidian_vault_path=self.vp), {"message": "pesquisa abc"})
+        brain.handle_chat(cfg_base(obsidian_vault_path=self.vp, pesquisa_antecipada="desligado"),
+                          {"message": "pesquisa abc"})
         self.assertEqual(len(contagem), 2)
         self.assertIn("Limite de pesquisas", enviados[3]["messages"][-1]["content"])
 
