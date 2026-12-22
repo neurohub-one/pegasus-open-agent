@@ -81,9 +81,16 @@ instruções e entregas no ciclo de verificação. A regra:
 |---|---|---|
 | Decide | forte | Orquestrador, gerente, estrategista |
 | Revisa | forte | Revisor, conferente |
-| Executa | qualquer um que dê conta | Dev, copy, vídeo |
+| Executa | qualquer um que dê conta | Dev, copy (textos e roteiros de vídeo) |
 | Busca | barato | Pesquisador, auxiliares da pesquisa |
-| Resume | barato | Roteador e resumos |
+| Resume | barato | Resumos (modelo rápido: conversas importadas) |
+| Regras | nenhum (Python) | Roteador: raciocínio curto ou longo e dica de pesquisa, sem chamar modelo |
+
+**Fase 2:** o agente **Vídeo** do OpenCode foi fundido ao **Copy**: só escrevia roteiro (texto) e não tinha
+ferramenta de mídia, então repetia o Copy. A lista tem 6 agentes; um pedido antigo com `video` (tela velha,
+`OPENCODE_DEFAULT_AGENT=video`, SPEC guardado) vai para o `copy`. O arquivo `video.md` na pasta de agentes do
+OpenCode não é apagado pelo Pegasus: junte as instruções úteis dele no `copy.md` e apague-o quando quiser. Os
+modelos de arquivo dos agentes ficam em `agentes/opencode/` (docs: `agentes/opencode/README.md`).
 
 A ficha avisa quando o modelo configurado não bate com o papel. O Pegasus não troca modelo sozinho: para os
 agentes do OpenCode, edite o arquivo do agente na pasta de agentes do OpenCode.
@@ -121,26 +128,6 @@ Tela "Terminal e editor" na barra lateral (aparece com as mãos ativas).
   `GET /api/maos/pasta`). Ctrl+S salva. O salvamento confere o hash do que foi aberto: se o arquivo mudou
   por fora, recusa em vez de sobrescrever. Os mesmos bloqueios de `.env`, chaves e `.ssh` valem. As
   gravações ficam no registro.
-
-## Autoedição segura
-
-O Pegasus nunca edita o código em uso. Tela "Autoedição":
-
-1. **Nova mudança** cria uma cópia de trabalho (git worktree em `PEGASUS_DATA_DIR/autoedicao/copias/<id>`,
-   branch `autoedicao/<id>`), que aparece como pasta permitida `pegasus-<id>`. A IA tem a ferramenta
-   `autoedicao_iniciar`; editar a cópia segue o fluxo normal (diff e aprovação por gravação).
-2. **Rodar testes** executa `unittest` dentro da cópia, com dados e `.env` descartáveis e sem chaves.
-3. **Aplicar e reiniciar** só habilita com testes passando **no estado exato atual** da cópia (hash do
-   estado). Faz commit na cópia, `git merge --ff-only` na pasta em uso e reinicia o Pegasus. Exige a pasta em
-   uso sem mudanças pendentes.
-4. **Reverter** volta a pasta em uso ao commit de antes (só se nada mudou depois) e reinicia.
-   **Descartar** apaga a cópia.
-
-A IA não tem ferramenta para testar, aplicar ou reverter: isso é sempre um clique seu. Só os testes de Python
-rodam; mudanças em `ui/` não são recompiladas pela autoedição. Se o app não subir depois de aplicar, volte
-pelo git (`git reset --hard <commit anterior>`).
-
-Limite: 5 cópias ativas.
 
 ## Terminal por conversa e por projeto (Fase 6)
 

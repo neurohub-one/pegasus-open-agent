@@ -33,7 +33,10 @@ MAOS_MODOS = ["auto", "desligado"]
 SECRET_KEYS = ("groq_api_key", "anthropic_api_key", "gemini_api_key", "notion_api_token", "nvidia_api_key")
 KEY_PREFIX = {"groq_api_key": "gsk_", "anthropic_api_key": "sk-ant-", "gemini_api_key": "AIza", "notion_api_token": "ntn_",
               "nvidia_api_key": "nvapi-"}
-AGENT_IDS = ["gerente", "estrategista", "copy", "pesquisador", "dev", "revisor", "video"]
+AGENT_IDS = ["gerente", "estrategista", "copy", "pesquisador", "dev", "revisor"]
+# Fase 2: o agente "video" foi fundido ao "copy" (roteiro é texto; não havia ferramenta de mídia). Pedido antigo
+# com "video" vai para o "copy" (docs/MAOS.md e agentes/opencode/README.md).
+AGENT_ALIASES = {"video": "copy"}
 
 _HOME = Path.home()
 _APPDATA = Path(os.environ.get("APPDATA") or (_HOME / "AppData" / "Roaming"))
@@ -103,6 +106,11 @@ DEFAULTS = {
     "ler_livro_max_chamadas": "400",
     "ler_livro_max_minutos": "120",
     "ler_livro_simultaneos": "1",
+    # Fase 2: limite dos insights de cada fonte da biblioteca (chamadas e minutos; 0 = sem limite) e teto de
+    # chamadas ao modelo por pesquisa (0 = o padrão de cada modo: 40 na rápida, 150 na profunda).
+    "insights_max_chamadas": "4",
+    "insights_max_minutos": "10",
+    "pesquisa_max_chamadas": "0",
     "pegasus_host": LOOPBACK,
     "pegasus_port": "4790",
     "obsidian_vault_path": str(_HOME / "Documents" / "Pegasus-Vault"),
@@ -340,7 +348,10 @@ def load_config() -> dict:
                                       ("terminal_buffer_kb", 256, 16, 4096),
                                       ("ler_livro_max_chamadas", 400, 0, 100000),
                                       ("ler_livro_max_minutos", 120, 0, 24 * 60),
-                                      ("ler_livro_simultaneos", 1, 1, 4)):
+                                      ("ler_livro_simultaneos", 1, 1, 4),
+                                      ("insights_max_chamadas", 4, 0, 100),
+                                      ("insights_max_minutos", 10, 0, 24 * 60),
+                                      ("pesquisa_max_chamadas", 0, 0, 2000)):
         try:
             cfg[k] = min(max(int(str(raw[k]).strip()), minimo), maximo)
         except ValueError:
@@ -376,6 +387,7 @@ def load_config() -> dict:
         cfg["maos_tempo_limite"] = min(max(int(str(raw["maos_tempo_limite"]).strip()), 5), 1800)
     except ValueError:
         cfg["maos_tempo_limite"] = 120
+    cfg["opencode_default_agent"] = AGENT_ALIASES.get(cfg["opencode_default_agent"], cfg["opencode_default_agent"])
     if cfg["opencode_default_agent"] not in AGENT_IDS:
         cfg["opencode_default_agent"] = "gerente"
     return cfg
@@ -486,6 +498,7 @@ def save_config(updates: dict) -> dict:
                 if value not in AVAILABLE_MODELS:
                     raise ValueError("Modelo não suportado.")
             elif key == "opencode_default_agent":
+                value = AGENT_ALIASES.get(value, value)
                 if value not in AGENT_IDS:
                     raise ValueError("Agente inválido.")
             elif key == "auto_send_voice":

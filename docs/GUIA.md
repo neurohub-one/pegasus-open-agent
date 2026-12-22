@@ -50,7 +50,8 @@ Quando você manda uma mensagem, acontece isto, nesta ordem:
 | Pesquisa sobre dinheiro, saúde ou contrato | Modelo forte faz tudo | Assunto sério |
 | Ditado | Groq Whisper | Rápido e grátis |
 | Ler em voz alta | Kokoro no PC, ou a voz do navegador | Sem internet |
-| Imagem e vídeo | Gemini (pago, com confirmação) ou ComfyUI (local) | Você escolhe |
+| Escolher raciocínio curto ou longo | Roteador: regras em Python, sem modelo | Sem custo e sempre igual |
+| Resumir conversa importada de outro chat | Modelo rápido (Claude Haiku) | Resumir não precisa de modelo forte |
 
 ## Os modos
 
@@ -58,9 +59,6 @@ Quando você manda uma mensagem, acontece isto, nesta ordem:
 - **Avaliar & Decidir**: dá notas às ideias e monta a matriz; o placar é sempre do Python.
 - **Modos de conversa** (menu +): Estudo, Socrático, Literário, Criativo, Visionário, Filosófico, Crítico e
   Conversa livre. Mudam o ângulo de olhar, não os fatos, e nunca mexem no placar (docs/MODOS.md).
-- **Conselho**: passa uma ideia por vários modos em fila (entender, ampliar, questionar) e dá a opinião no fim.
-- **Óticas**: lista as perguntas essenciais antes de construir uma ideia e separa o que só você sabe do que
-  dá para pesquisar.
 - **Pensar mais**: força raciocínio longo; o conferente entra quando a resposta usa notas.
 
 ## Uso do dia a dia
@@ -75,7 +73,7 @@ Quando você manda uma mensagem, acontece isto, nesta ordem:
 | Mexer em arquivos ou rodar comando | Libere a pasta em Configurações › Mãos; cada escrita e comando pede aprovação. |
 | Trabalhar num projeto | Crie um projeto com instruções, arquivos e notas fixas. |
 | O que meus livros dizem | Biblioteca: as fichas entram com livro e página. |
-| Usar no celular | Tailscale + senha (docs/CELULAR.md); ideias do celular com o PC desligado vão pela pasta de pendentes. |
+| Usar no celular | Tailscale + senha (docs/CELULAR.md), com o PC ligado. |
 
 ## Pegasus e Claude: o que é diferencial e o que é igual
 
@@ -86,9 +84,9 @@ Quando você manda uma mensagem, acontece isto, nesta ordem:
 | Pesquisar na web | Placar de decisão calculado no Python (retorno × velocidade × esforço) |
 | Rodar código e comandos | Regra de privacidade por pedaço de contexto; modelo fraco nunca recebe o perfil |
 | Projetos com instruções | Vários modelos na mesma conversa, com reserva automática e limite de gasto mensal |
-| Gerar imagem | Modos de conversa, Conselho e Óticas, com referências que só valem depois que você aprova |
+| | Modos de conversa: ângulos diferentes que nunca mexem no placar |
 | | Espelho: diário de sinais, termômetro e retrato semanal, com regra anti-viés |
-| | Ditado, voz local, pasta de pendentes do celular e acesso pelo Tailscale |
+| | Ditado, voz local e acesso pelo Tailscale |
 | | Tudo local: dados no PC, Vault no Obsidian, nada fica preso num serviço |
 
 Na prática: para uma pergunta solta e difícil, o Claude direto é tão bom quanto. O Pegasus vale quando a

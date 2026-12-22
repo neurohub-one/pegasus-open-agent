@@ -95,11 +95,10 @@
   const DEFAULT_AGENTS = [
     { id: 'gerente', label: 'Gerente', role: 'Orquestrador Principal' },
     { id: 'estrategista', label: 'Estrategista', role: 'Estratégia e Planejamento' },
-    { id: 'copy', label: 'Copy', role: 'Textos e Persuasão' },
+    { id: 'copy', label: 'Copy', role: 'Textos, Persuasão e Roteiros' },
     { id: 'pesquisador', label: 'Pesquisador', role: 'Pesquisa e Dados' },
     { id: 'dev', label: 'Dev', role: 'Desenvolvimento' },
     { id: 'revisor', label: 'Revisor', role: 'Revisão e Qualidade' },
-    { id: 'video', label: 'Vídeo', role: 'Roteiro e Vídeo' },
   ];
   const STATUS_LABELS = {
     working: 'Trabalhando', running: 'Executando', starting: 'Iniciando', done: 'Concluído',

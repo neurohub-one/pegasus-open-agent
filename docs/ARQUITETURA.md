@@ -30,7 +30,7 @@
 │ Groq API ($0)    │   │ Obsidian Vault (.md)   │   │ OpenCode Desktop v2.5.1   │
 │ • gpt-oss-120b   │   │ C:\Users\SEU_USUARIO\        │   │ • opencode-cli.exe run    │
 │ • qwen3.8-27b    │   │ Documents\Pegasus-Vault│   │ • opencode.db (mode=ro)   │
-│ • whisper-v3-trb │   │ 01..04 pastas reais    │   │ • 7 agentes NVIDIA ($0)   │
+│ • whisper-v3-trb │   │ 01..04 pastas reais    │   │ • 6 agentes NVIDIA ($0)   │
 └──────────────────┘   └────────────────────────┘   └───────────────────────────┘
 ```
 
@@ -89,7 +89,7 @@ Todos os caminhos abaixo foram auditados diretamente nesta máquina:
 | OpenCode CLI v2.5.1 | `C:\Users\SEU_USUARIO\AppData\Roaming\ai.opencode.desktop\cli\2.5.1-x64\opencode-cli.exe` |
 | OpenCode SQLite DB | `C:\Users\SEU_USUARIO\.local\share\opencode\opencode.db` |
 | OpenCode Agentes | `C:\Users\SEU_USUARIO\.config\opencode\agents\*.md` |
-| Agentes configurados (7) | `gerente`, `estrategista`, `copy`, `pesquisador`, `dev`, `revisor`, `video` |
+| Agentes configurados (6) | `gerente`, `estrategista`, `copy`, `pesquisador`, `dev`, `revisor` (Fase 2: `video` fundido ao `copy`) |
 | Hub Visual existente | Porta `4789` (NÃO usar) |
 | Porta fixa do Pegasus | `4790` (`http://127.0.0.1:4790`) |
 

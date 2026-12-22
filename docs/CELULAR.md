@@ -27,7 +27,7 @@ aberto para a internet. Por cima disso, o Pegasus pede uma senha.
 Conversar, ler e criar notas, ver projetos, a biblioteca e o espelho: tudo que não muda o PC por conta própria.
 
 **Só no PC**, mesmo com a senha: mudar configurações e chaves, aprovar ou recusar as mãos no computador, terminal,
-OpenCode, autoedição do código, abrir pastas do PC e trocar a senha do celular.
+OpenCode, abrir pastas do PC e trocar a senha do celular.
 
 ## Segurança
 

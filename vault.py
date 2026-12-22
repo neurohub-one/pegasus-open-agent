@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import datetime as _dt
 import hashlib
+import json
 import logging
 import os
 import re
 import threading
+import time
 import unicodedata
 from pathlib import Path
 
@@ -119,11 +121,39 @@ def rel_of(vault_path, target: Path) -> str:
     return target.resolve().relative_to(_root(vault_path)).as_posix()
 
 
+# No Windows, o OneDrive (sincronizando) e o Obsidian (indexando) seguram o arquivo por um instante: abrir o
+# temporário ou trocar o arquivo dá PermissionError transitório. Tenta de novo com espera curta e crescente
+# (0,05 s, 0,1 s, 0,2 s, 0,4 s, 0,8 s: no máximo ~1,5 s) e só então desiste, sem deixar o temporário para trás.
+ESPERAS_ESCRITA = (0.05, 0.1, 0.2, 0.4, 0.8)
+_dormir_escrita = time.sleep  # os testes trocam por uma função que não dorme
+
+
 def _atomic_write(path: Path, text: str) -> None:
+    path = Path(path)
     tmp = path.with_name("." + path.name + ".pegasus.tmp")
-    with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(text)
-    os.replace(tmp, path)
+    for tentativa in range(len(ESPERAS_ESCRITA) + 1):
+        try:
+            with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(text)
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if tentativa == len(ESPERAS_ESCRITA):
+                try:
+                    tmp.unlink()
+                except OSError:
+                    pass
+                raise
+            log.info("Arquivo ocupado (%s); tentando de novo.", path.name)
+            _dormir_escrita(ESPERAS_ESCRITA[tentativa])
+
+
+def escrever_atomico(path: Path, text: str) -> None:
+    """Grava o arquivo inteiro de uma vez (temporário + troca), com as novas tentativas do Windows.
+    Para arquivos de estado (JSON) que só o Pegasus escreve. Nota que a pessoa edita usa CAS."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write(path, text)
 
 
 # ------------------------------------------------------------------ frontmatter
@@ -557,6 +587,76 @@ def editada_fora(texto: str) -> bool:
     return bool(m) and m.group(1) != hash_texto(_sem_marca(texto))
 
 
+# Fase 2: conflito em nota gerada não fica só no log. A cópia leva no frontmatter um `pegasus_aviso` dizendo qual
+# nota foi editada e o cofre guarda a lista em `.pegasus/conflitos.json` (o Obsidian esconde pastas com ponto),
+# que a API mostra em GET /api/vault/conflitos. A edição da pessoa nunca é apagada nem escondida.
+MARCA_AVISO = "pegasus_aviso"
+PASTA_AVISOS = ".pegasus"
+MAX_CONFLITOS = 200
+
+
+def _com_aviso(texto: str, nome_original: str) -> str:
+    """Põe `pegasus_aviso: "..."` no frontmatter da cópia (cria um se não houver)."""
+    aviso = (f"A nota {nome_original} foi editada fora do Pegasus e ficou como você deixou. Esta é a versão "
+             "nova do Pegasus: compare as duas e junte à mão.")
+    t = re.sub(r"(?m)^" + MARCA_AVISO + r":[^\n]*\n", "", _sem_marca(texto), count=1)
+    linha = f"{MARCA_AVISO}: {_yaml_str(aviso)}\n"
+    if t.startswith("---\n") and t.find("\n---", 3) >= 0:
+        return "---\n" + linha + t[4:]
+    return "---\n" + linha + "---\n" + t
+
+
+def _arquivo_conflitos(root: Path) -> Path:
+    return root / PASTA_AVISOS / "conflitos.json"
+
+
+def _ler_conflitos(root: Path) -> list[dict]:
+    try:
+        dados = json.loads(_arquivo_conflitos(root).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [c for c in dados if isinstance(c, dict) and c.get("original")] if isinstance(dados, list) else []
+
+
+def _registrar_conflito(root: Path, original: Path, copia: Path) -> None:
+    """Anota que `original` foi editada fora do Pegasus e a versão nova foi para `copia` (uma linha por nota)."""
+    try:
+        # resolve(): no Windows o caminho pode vir curto (RUNNER~1) e a raiz, resolvida.
+        rel_o, rel_c = original.resolve().relative_to(root).as_posix(), copia.resolve().relative_to(root).as_posix()
+    except ValueError:
+        rel_o, rel_c = original.name, copia.name
+    with _lock:
+        lista = _ler_conflitos(root)
+        antes = next((c for c in lista if c.get("original") == rel_o), {})
+        lista = [c for c in lista if c.get("original") != rel_o]
+        lista.insert(0, {"original": rel_o, "copia": rel_c,
+                         "em": _dt.datetime.now().isoformat(timespec="seconds"),
+                         "vezes": int(antes.get("vezes") or 0) + 1})
+        try:
+            escrever_atomico(_arquivo_conflitos(root), json.dumps(lista[:MAX_CONFLITOS], ensure_ascii=False,
+                                                                  indent=1) + "\n")
+        except OSError as e:  # o aviso no frontmatter da cópia e o log continuam valendo
+            log.warning("Não consegui registrar o conflito de %s: %s", original.name, type(e).__name__)
+
+
+def listar_conflitos(vault_path) -> list[dict]:
+    """Notas geradas que a pessoa editou fora do Pegasus (a versão nova do Pegasus está na cópia). Some da lista
+    quando a cópia deixa de existir (a pessoa juntou e apagou) ou quando é dispensada."""
+    root = _root(vault_path)
+    return [c for c in _ler_conflitos(root) if (root / c.get("copia", "")).is_file()]
+
+
+def dispensar_conflito(vault_path, original_rel: str) -> bool:
+    root = _root(vault_path)
+    with _lock:
+        lista = _ler_conflitos(root)
+        resto = [c for c in lista if c.get("original") != original_rel]
+        if len(resto) == len(lista):
+            return False
+        escrever_atomico(_arquivo_conflitos(root), json.dumps(resto, ensure_ascii=False, indent=1) + "\n")
+        return True
+
+
 def gravar_gerada(vault_path, alvo: Path, conteudo: str) -> Path:
     """Grava uma nota que o Pegasus gera e regera sozinho (conversa, ficha de livro, capítulo, insights).
 
@@ -580,13 +680,17 @@ def gravar_gerada(vault_path, alvo: Path, conteudo: str) -> Path:
                 raise NotaMudou("Muitas cópias editadas desta nota; nada foi gravado.")
             sufixo = SUFIXO_COPIA if n == 2 else f" (versão do Pegasus {n - 1})"
             caminho = destino.with_name(destino.stem + sufixo + destino.suffix)
+        gravar = texto
         if caminho != destino:
             log.warning("Nota gerada editada fora do Pegasus (%s): a versão nova foi para a cópia.", destino.name)
+            gravar = _com_marca(_com_aviso(conteudo, destino.name))
         caminho.parent.mkdir(parents=True, exist_ok=True)
-        if atual is not None and _normalizar_fim(atual) == _normalizar_fim(texto):
+        if atual is not None and _normalizar_fim(atual) == _normalizar_fim(gravar):
             return caminho
         try:
-            _gravar_se_igual(caminho, texto, hash_texto(atual) if atual is not None else None)
+            _gravar_se_igual(caminho, gravar, hash_texto(atual) if atual is not None else None)
+            if caminho != destino:
+                _registrar_conflito(root, destino, caminho)
             return caminho
         except NotaMudou:
             mexidas.add(caminho)

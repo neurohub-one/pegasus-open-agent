@@ -31,6 +31,7 @@ Tela **Biblioteca** no menu lateral (código: `biblioteca.py`; testes: `tests/te
   (`leitura.achar_pagina`); a que não aparece sai, e o resumo avisa quantas saíram.
 - No Obsidian: `09-Biblioteca/<Título>/<Título> (resumo).md` (resumo, pontos principais, links dos capítulos) e
   uma nota por capítulo, `<Título> - Cap 01 - <capítulo>.md`, com as fichas dos blocos.
-- Quando a cota por minuto acaba, a leitura espera e segue. Sem modelo ou sem a cota do dia, ela para e mostra o
-  aviso; **Ler livro** recomeça do início.
+- Quando a cota por minuto acaba, a leitura espera e segue. Chegou no limite de chamadas ou de tempo, a cota do
+  dia acabou ou o Pegasus fechou: a leitura fica **pausada** (não é erro), mostra quantos blocos já leu e o botão
+  vira **Continuar leitura**, que segue de onde parou. Sem modelo configurado ela **falha** e mostra o aviso.
 - Apagar a fonte apaga também a pasta do livro no Obsidian (notas que você criou lá dentro ficam).

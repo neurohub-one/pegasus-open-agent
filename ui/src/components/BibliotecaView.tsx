@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BookOpen, FileText, Loader2, MessageSquare, RotateCw, Trash2, Upload } from 'lucide-react';
 import { api, type Fonte } from '../api';
-import { porcentagemLeitura, situacaoVetores } from '../biblioteca';
+import { porcentagemLeitura, rotuloLerLivro, situacaoLeitura, situacaoVetores } from '../biblioteca';
 import { Toggle } from './Toggle';
 
 const SITUACAO: Record<Fonte['insights'], string> = {
@@ -187,7 +187,11 @@ export function BibliotecaView(p: { onOpenNote: (path: string) => void; onConver
                     </span>
                   </div>
                 )}
-                {f.leitura === 'falhou' && f.leitura_erro && <span className="err-text small">A leitura parou: {f.leitura_erro}</span>}
+                {situacaoLeitura(f) && (
+                  <span className={situacaoLeitura(f)?.erro ? 'err-text small' : 'muted small'} role="status">
+                    {situacaoLeitura(f)?.texto}
+                  </span>
+                )}
                 {f.leitura === 'pronta' && !!f.leitura_avisos && (
                   <span className="muted small">
                     {f.leitura_avisos} citação(ões) saíram porque não estavam no texto do livro.
@@ -211,7 +215,7 @@ export function BibliotecaView(p: { onOpenNote: (path: string) => void; onConver
                   )}
                   {f.leitura !== 'lendo' && (
                     <button type="button" className="link" onClick={() => void mudar(f, () => api.lerLivro(f.id))}>
-                      <BookOpen size={13} aria-hidden /> {f.leitura === 'pronta' ? 'Ler de novo' : 'Ler livro'}
+                      <BookOpen size={13} aria-hidden /> {rotuloLerLivro(f)}
                     </button>
                   )}
                   {f.vetores === 'falhou' && (

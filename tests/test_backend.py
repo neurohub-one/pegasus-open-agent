@@ -264,7 +264,7 @@ class TestBackend(Base):
         s, d, _ = self.req("GET", "/api/opencode/agents")
         self.assertEqual(s, 200)
         self.assertEqual([a["id"] for a in d["agents"]],
-                         ["gerente", "estrategista", "copy", "pesquisador", "dev", "revisor", "video"])
+                         ["gerente", "estrategista", "copy", "pesquisador", "dev", "revisor"])  # Fase 2: video -> copy
         self.assertEqual(d["default_agent"], "gerente")
         s, d, _ = self.req("POST", "/api/vault/quick-save", {"content": "x"}, headers={"Origin": "http://evil.com"})
         self.assertEqual(s, 403)

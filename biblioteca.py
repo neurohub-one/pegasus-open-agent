@@ -123,11 +123,23 @@ def _gravar(fontes: list[dict]) -> None:
             time.sleep(0.02)
 
 
+# Fase 2: estados do "Ler livro" na API (campo `leitura`):
+#   "nao" | "lendo" | "pronta" | "falhou" (precisa de ação: sem modelo, cota esgotada, nenhum bloco lido)
+#   "pausada": parou sem erro e continua de onde parou ao clicar em Ler livro. `leitura_motivo` diz por quê
+#   ("orcamento": limite de chamadas/tempo; "cota_dia": a cota do dia acabou; "fechou": o Pegasus fechou no meio)
+#   e `leitura_pausa` traz a frase para a tela. Em "pausada", `leitura_erro` fica vazio.
+MOTIVOS_PAUSA = ("orcamento", "cota_dia", "fechou")
+
+
+def _pausa(motivo: str, texto_: str) -> dict:
+    return {"leitura": "pausada", "leitura_motivo": motivo, "leitura_pausa": texto_[:300], "leitura_erro": ""}
+
+
 def _ao_vivo(f: dict) -> dict:
     """Uma etapa marcada como em andamento, mas sem thread rodando, parou quando o Pegasus fechou."""
     if f.get("leitura") == "lendo" and f"leitura-{f.get('id')}" not in _rodando:
-        f = {**f, "leitura": "falhou", "leitura_erro": "A leitura parou quando o Pegasus fechou. Clique em Ler "
-                                                         "livro para continuar de onde parou."}
+        f = {**f, **_pausa("fechou", "A leitura parou quando o Pegasus fechou. Clique em Ler livro para "
+                                     "continuar de onde parou.")}
     if f.get("vetores") == "gerando" and f"vetores-{f.get('id')}" not in _rodando:
         f = {**f, "vetores": "esperando"}
     return f
@@ -407,8 +419,25 @@ Responda em português, em Markdown, exatamente com estas seções:
 Use só o que está no texto. Se o texto estiver cortado, trabalhe com o trecho que veio, sem inventar o resto."""
 
 
-def _rodar_insights(cfg: dict, fid: str, chamar=None) -> None:
+def orcamento_insights(cfg: dict) -> fluxo.Orcamento:
+    """Fase 2: limite dos insights de uma fonte (INSIGHTS_MAX_CHAMADAS e INSIGHTS_MAX_MINUTOS no .env; 0 = sem
+    limite). Cada tentativa conta (inclusive a repetida depois da cota por minuto); nenhuma espera passa do tempo."""
+    def numero(chave, padrao):
+        try:
+            return max(0, int(str(cfg.get(chave, padrao)).strip()))
+        except (TypeError, ValueError):
+            return padrao
+    return fluxo.Orcamento(numero("insights_max_chamadas", 4), numero("insights_max_minutos", 10) * 60)
+
+
+def _chamar_insights(cfg: dict, sistema: str, pedido: str) -> str:
     import providers  # import tardio: providers depende de config
+    r = providers.chat(cfg, system=sistema, messages=[{"role": "user", "content": pedido}],
+                       temperature=0.2, reasoning="curto")
+    return r.text or ""
+
+
+def _rodar_insights(cfg: dict, fid: str, chamar=None, orcamento: fluxo.Orcamento | None = None) -> None:
     try:
         fonte = obter(fid)
         corpo = texto(fid)
@@ -416,12 +445,16 @@ def _rodar_insights(cfg: dict, fid: str, chamar=None) -> None:
         trecho = corpo[:CHARS_INSIGHTS]
         pedido = (f"Título: {fonte['titulo']}\n\n<texto>\n{trecho}\n</texto>"
                   + ("\n\n(O texto foi cortado aqui.)" if len(corpo) > len(trecho) else ""))
-        if chamar is None:
-            r = providers.chat(cfg, system=INSIGHTS_SISTEMA, messages=[{"role": "user", "content": pedido}],
-                               temperature=0.2, reasoning="curto")
-            saida = r.text
-        else:
-            saida = chamar(INSIGHTS_SISTEMA, pedido)
+        fn = _chamar_insights if chamar is None else (lambda _cfg, sistema, ped: chamar(sistema, ped))
+        try:
+            saida = _chamar_paciente(cfg, fn, INSIGHTS_SISTEMA, pedido,
+                                     orcamento=orcamento or orcamento_insights(cfg))
+        except fluxo.OrcamentoEsgotado as e:
+            raise BibliotecaErro(f"Os insights pararam: {e.motivo}. Clique em Refazer insights para tentar "
+                                 "de novo.") from e
+        except CotaDoDia as e:
+            raise BibliotecaErro("A cota do dia dos modelos acabou. Clique em Refazer insights quando a cota "
+                                 "voltar.") from e
         saida = re.sub(r"<think>.*?</think>", "", saida or "", flags=re.S).strip()
         if not saida:
             raise BibliotecaErro("O modelo não devolveu os insights.")
@@ -966,7 +999,8 @@ def rodar_leitura(cfg: dict, fid: str, chamar=None, orcamento: fluxo.Orcamento |
         prontos = _ler_checkpoint(fid, assinatura)
         ja_lidos = sum(1 for n, (_, blocos) in enumerate(plano, 1) for k in range(1, len(blocos) + 1)
                        if f"{n}.{k}" in prontos)
-        _atualizar(fid, leitura="lendo", leitura_erro="", leitura_feito=ja_lidos, leitura_total=total,
+        _atualizar(fid, leitura="lendo", leitura_erro="", leitura_motivo="", leitura_pausa="",
+                   leitura_feito=ja_lidos, leitura_total=total,
                    leitura_texto="Continuando de onde parou" if ja_lidos else "Começando", leitura_avisos=0)
         notas, resumo_cap, feito, tiradas, falhas = [], [], 0, 0, 0
         for n, (cap, blocos) in enumerate(plano, 1):
@@ -998,6 +1032,8 @@ def rodar_leitura(cfg: dict, fid: str, chamar=None, orcamento: fluxo.Orcamento |
                     raise LeituraPausada(f"{saida.erro[:-1] if saida.erro.endswith('.') else saida.erro} depois "
                                          f"de {feito} de {total} blocos. O que já foi lido está guardado: clique "
                                          "em Ler livro para continuar de onde parou.")
+                elif saida.codigo == "cota_dia":
+                    raise CotaDoDia(saida.erro)
                 elif saida.codigo in PARA_A_LEITURA:
                     raise BibliotecaErro(saida.erro)
                 else:  # um bloco ruim não derruba o livro (e é tentado de novo na próxima rodada)
@@ -1053,11 +1089,18 @@ def rodar_leitura(cfg: dict, fid: str, chamar=None, orcamento: fluxo.Orcamento |
             _arquivo_checkpoint(fid).unlink(missing_ok=True)
     except LookupError:
         return  # a fonte foi apagada no meio
+    except (LeituraPausada, CotaDoDia) as e:  # parou sem erro: o lido está no checkpoint, Ler livro continua
+        msg = str(e) or type(e).__name__
+        log.info("Leitura do livro %s pausada (%s): %s", fid, e.code, msg)
+        try:
+            _atualizar(fid, **_pausa(e.code, msg))
+        except LookupError:
+            pass
     except Exception as e:  # noqa: BLE001 - vira aviso na tela, com botão para ler de novo
         msg = getattr(e, "message", None) or str(e) or type(e).__name__
         log.warning("Leitura do livro %s falhou: %s", fid, msg)
         try:
-            _atualizar(fid, leitura="falhou", leitura_erro=msg[:300])
+            _atualizar(fid, leitura="falhou", leitura_erro=msg[:300], leitura_motivo="", leitura_pausa="")
         except LookupError:
             pass
 
@@ -1071,8 +1114,8 @@ def ler_livro(cfg: dict, fid: str, chamar=None) -> dict:
             return obter(fid)
         _rodando.add(chave)
     try:
-        _atualizar(fid, leitura="lendo", leitura_erro="", leitura_feito=0, leitura_total=0,
-                   leitura_texto="Na fila")
+        _atualizar(fid, leitura="lendo", leitura_erro="", leitura_motivo="", leitura_pausa="", leitura_feito=0,
+                   leitura_total=0, leitura_texto="Na fila")
     except LookupError:
         _rodando.discard(chave)
         raise

@@ -48,7 +48,7 @@ Antes de considerar o MVP concluído, todos os itens abaixo devem passar sem err
 ---
 
 ## 6. Ponte sob Demanda com OpenCode (Modo Profundo)
-- [ ] Clicar em `🚀 Enviar ao OpenCode` abre o Modal de Prévia de SPEC preenchido a partir da nota selecionada, listando os 7 agentes (`gerente` como padrão).
+- [ ] Clicar em `🚀 Enviar ao OpenCode` abre o Modal de Prévia de SPEC preenchido a partir da nota selecionada, listando os 6 agentes (`gerente` como padrão).
 - [ ] Confirmar o envio:
   - Grava o arquivo `04-Projetos-OpenCode/YYYY-MM-DD-*-spec.md`.
   - Dispara `opencode-cli.exe` **sem abrir janela preta de terminal**.
