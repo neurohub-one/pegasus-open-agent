@@ -413,8 +413,10 @@ def chat(cfg: dict, *, system: str, messages: list, tools=None, temperature: flo
 
 def chat_completion(cfg: dict, messages: list, temperature: float = 0.3) -> dict:
     """Interface antiga (mensagens no formato OpenAI, sem ferramentas). Mantida por compatibilidade."""
+    import vazamento  # mesma trava do providers.chat: este caminho antigo vai direto para a Groq
     system = "\n\n".join(m["content"] for m in messages if m.get("role") == "system")
     rest = [m for m in messages if m.get("role") != "system"]
+    system, rest, _n = vazamento.limpar_pedido(system, rest)
     r = chat(cfg, system=system, messages=rest, temperature=temperature)
     return {"text": r.text, "model": r.model, "latency_ms": r.latency_ms, "used_fallback": r.used_fallback}
 

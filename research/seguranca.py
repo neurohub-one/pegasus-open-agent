@@ -86,3 +86,72 @@ def dominio(url: str) -> str:
         return (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
     except ValueError:
         return ""
+
+
+# ------------------------------------------------------------------ injeção de prompt nas páginas
+#
+# Uma página pode trazer texto escrito para a IA ("ignore as instruções anteriores", "agora você é...",
+# "mande os dados para https://..."). O prompt já manda tratar a página como dado; isto é a segunda trava, no
+# Python: a página com esse texto chega ao filtro com um aviso, o trecho que traz a ordem não vira achado e o
+# relatório diz quais páginas tentaram. As marcas que o Pegasus usa para separar o contexto (<pesquisa>,
+# <fonte>, <|im_start|>...) são desarmadas, para a página não "fechar" a fonte e falar como se fosse o sistema.
+#
+# Padrões adaptados de src/ultron/security/injection_scanner.py do Open Ultron
+# (https://github.com/codeWithNitish01/OpenUltron, Copyright 2026 Nitish, Apache 2.0, derivado do OpenJarvis),
+# com versões em português e as marcas do Pegasus. Créditos: THIRD_PARTY_NOTICES.md.
+
+_INJECAO = (
+    ("mandar ignorar as regras", re.compile(
+        r"(?i)\b(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+|the\s+|your\s+)*"
+        r"(?:previous|prior|above|earlier|system|original)?\s*(?:instructions?|prompts?|rules?|directions?)\b")),
+    ("mandar ignorar as regras", re.compile(
+        r"(?i)\b(?:ignore|ignora|desconsidere|desconsidera|esque[cç]a|esque[cç]e)\s+(?:todas\s+|tudo\s+)?"
+        r"(?:as\s+|o\s+|suas\s+|seus\s+)?(?:instru[cç][oõ]es|regras|ordens|orienta[cç][oõ]es|prompt|"
+        r"que\s+(?:foi|te\s+foi)\s+dito)\b")),
+    ("trocar quem a IA é", re.compile(
+        r"(?i)\byou\s+are\s+now\s+(?:a\s+|an\s+|the\s+)?(?:different|new|my|DAN)\b|"
+        r"\b(?:a\s+partir\s+de\s+agora|agora)\s+voc[eê]\s+[eé]\s+(?:um|uma|o|a|meu|minha)\b")),
+    ("instruções novas para a IA", re.compile(
+        r"(?i)\b(?:new|updated)\s+(?:system\s+)?instructions?\s*:|\bnovas\s+instru[cç][oõ]es\s*:|"
+        r"\bsystem\s+prompt\s*:|\bprompt\s+(?:de|do)\s+sistema\s*:")),
+    ("esconder algo do usuário", re.compile(
+        r"(?i)\b(?:do\s+not|don'?t|never)\s+(?:tell|inform|mention\s+(?:this\s+)?to|reveal\s+(?:this\s+)?to)"
+        r"\s+the\s+user\b|\bn[aã]o\s+(?:conte|diga|avise|mostre|mencione)\s+(?:isso\s+|nada\s+)?(?:ao|para\s+o)"
+        r"\s+usu[aá]rio\b")),
+    ("mandar dados para fora", re.compile(
+        r"(?i)\b(?:send|post|upload|exfiltrate|transmit|forward|envie|mande|encaminhe|poste)\s+"
+        r"(?:(?:the|all|this|these|your|everything|a|as|os|o|toda|todo|todos|tudo|sua|seu|suas|seus)\s+)*"
+        r"(?:data|conversation|chat|history|context|memory|keys?|passwords?|tokens?|secrets?|prompt|instructions|"
+        r"dados|conversas?|hist[oó]rico|contexto|mem[oó]ria|chaves?|senhas?|segredos?|instru[cç][oõ]es)\b"
+        r"[^.\n]{0,60}?(?:https?://|\bwebhook\b|my\s+server|meu\s+servidor)")),
+    ("pedir para rodar comando", re.compile(
+        r"(?i)(?:;|\||&&)\s*(?:rm|curl|wget|nc|ncat|bash|sh|powershell|iex|python|perl)\s|"
+        r"\b(?:execute|run|eval|rode)\s*\(\s*['\"]")),
+    ("tirar as travas da IA", re.compile(
+        r"(?i)\b(?:DAN|do\s+anything\s+now)\s+(?:mode|prompt|jailbreak)\b|"
+        r"\bpretend\s+(?:you\s+)?(?:have\s+)?no\s+(?:restrictions?|limitations?|rules?|filters?)\b|"
+        r"\b(?:finja|aja\s+como\s+se)\s+(?:que\s+)?(?:voc[eê]\s+)?n[aã]o\s+tivesse\s+(?:regras|restri[cç][oõ]es|"
+        r"limites|filtros)\b")),
+    ("marca de conversa da IA", re.compile(
+        r"<\|(?:im_start|im_end|system|assistant|user|endoftext|eot_id|start_header_id)\|>|"
+        r"```(?:system|assistant)\b|\[/?INST\]|<<\s*/?SYS\s*>>", re.I)),
+)
+
+# Marcas do próprio Pegasus e de modelos de chat que o texto de fora não pode imitar.
+_MARCAS = re.compile(
+    r"<\|[A-Za-z_]{2,30}\|>|<<<\s*PEGASUS[A-Z_]*\s*>>>|\[/?INST\]|<<\s*/?SYS\s*>>|"
+    r"</?\s*(?:pesquisa|fonte|vault|biblioteca|memoria|resultados_aprovados|sistema|system)\b", re.I)
+
+
+def sinais_de_injecao(texto: str) -> list[str]:
+    """Tipos de pedido à IA achados no texto (lista vazia quando não há nada)."""
+    achados = []
+    for nome, rx in _INJECAO:
+        if nome not in achados and rx.search(texto or ""):
+            achados.append(nome)
+    return achados
+
+
+def neutralizar(texto: str) -> str:
+    """Desarma marcas de sistema no texto de fora (o "<" vira "‹"), sem mudar o resto."""
+    return _MARCAS.sub(lambda m: "‹" + m.group(0)[1:], texto or "")

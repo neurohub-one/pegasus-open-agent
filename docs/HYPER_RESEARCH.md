@@ -104,6 +104,12 @@ Executor forte usa o mesmo provedor da conversa, no papel "especialista" (Claude
   Pegasus (proteção contra SSRF, inclusive em redirecionamentos).
 - Texto de página é dado, não instrução: os prompts dizem isso, e o relatório chega ao orquestrador
   marcado como conteúdo externo.
+- Segunda trava contra injeção de prompt (22/12/2026, ideia do Open Ultron): `seguranca.sinais_de_injecao`
+  procura, em português e inglês, texto escrito para a IA ("ignore as instruções anteriores", "agora você é",
+  "não conte ao usuário", "envie a conversa para https://...", marcas como `<|im_start|>`). A página com isso
+  chega ao filtro com um aviso, o trecho que traz a ordem não vira achado e o relatório lista a página em
+  Avisos e marca a fonte. `seguranca.neutralizar` desarma as marcas do próprio Pegasus (`</pesquisa>`,
+  `<fonte>`, `<<<PEGASUS_DINAMICO>>>`) no texto de fora, para a página não "fechar" a fonte e falar como sistema.
 - Logs guardam só contagens, buscadores e domínios, nunca a página nem chaves.
 
 ## 6. Proteção contra bloqueio
