@@ -1,5 +1,10 @@
 # ARQUITETURA.md — Pegasus
 
+> **Fase 3 (22/12/2026):** o cofre do Obsidian é a única fonte da verdade (o Notion saiu do código, das rotas e da
+> configuração); 6 agentes no OpenCode (o `video` foi fundido ao `copy`); o chat virou um fluxo de etapas
+> (`preparar -> conversar -> revisar -> entregar`) com a avaliação do placar como etapa própria. Detalhes em
+> [CONTRATOS.md](CONTRATOS.md), seção 7, e [INTENCAO_E_NAVEGADOR.md](INTENCAO_E_NAVEGADOR.md).
+
 ## 1. Visão Geral e Princípios
 - **Runtime:** Python `3.11` (`C:\Users\SEU_USUARIO\AppData\Local\Programs\Python\Python311\python.exe` / `pythonw.exe`).
 - **Dependências externas Python:** a partir da Fase 1, FastAPI + Uvicorn no servidor, com versões travadas no `uv.lock` e instaladas com `uv sync`. O resto continua na biblioteca padrão (`sqlite3`, `urllib`, `subprocess`, `json`, `pathlib`...).
@@ -151,7 +156,8 @@ cmd = [
     "--agent", agent,                         # ex.: "gerente"
     "--title", f"[Pegasus] {title}",          # permite correlação determinística no SQLite
     "--file", str(spec_abs_path),             # anexa o arquivo .md salvo em 04-Projetos-OpenCode/
-    "--auto",                                 # auto-aprova permissões não negadas explicitamente
+    *flag_auto,                               # Fase 3: ["--auto"] só se OPENCODE_AUTO deixar (padrão: pasta de trabalho
+                                              # permitida, nunca o Vault); auto-aprova o que o opencode.json não nega
     prompt_message,                           # instrução curta referenciando o SPEC anexado
 ]
 ```

@@ -41,7 +41,7 @@ class Base(unittest.TestCase):
         c = config.load_config()
         c.update({"obsidian_vault_path": self.vp, "busca_semantica": False, "groq_api_key": "",
                   "anthropic_api_key": "", "gemini_api_key": "", "chat_provedor": "auto",
-                  "groq_reserva_conversa": False, "notion_vault_path": "", "perfil_ativo": True})
+                  "groq_reserva_conversa": False, "perfil_ativo": True})
         c.update(over)
         return c
 

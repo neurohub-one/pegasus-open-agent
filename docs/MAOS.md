@@ -92,6 +92,11 @@ ferramenta de mídia, então repetia o Copy. A lista tem 6 agentes; um pedido an
 OpenCode não é apagado pelo Pegasus: junte as instruções úteis dele no `copy.md` e apague-o quando quiser. Os
 modelos de arquivo dos agentes ficam em `agentes/opencode/` (docs: `agentes/opencode/README.md`).
 
+**Fase 3:** `scripts/trazer_agentes_opencode.py --fundir-video` traz os 6 `.md` do PC para `agentes/opencode/`
+(sem chaves nem caminhos) e junta o `video.md` no `copy.md`. E o `--auto` do OpenCode (aprovar sozinho o que o
+`opencode.json` não nega) agora segue `OPENCODE_AUTO`: no padrão `pasta`, só na `OPENCODE_WORKDIR` ou numa pasta
+de `MAOS_PASTAS`, nunca no Vault.
+
 A ficha avisa quando o modelo configurado não bate com o papel. O Pegasus não troca modelo sozinho: para os
 agentes do OpenCode, edite o arquivo do agente na pasta de agentes do OpenCode.
 

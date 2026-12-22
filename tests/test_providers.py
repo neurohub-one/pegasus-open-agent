@@ -451,9 +451,12 @@ class TestStreaming(unittest.TestCase):
         ])
         p = Patch(self)
         saved_cfg = config.load_config
+        # Sem cota da Groq e sem OpenCode: a suíte inteira roda no mesmo minuto e no mesmo banco (veja cfg_with).
+        sem_cota = {f"cota_{pr}_{c}": "0" for pr in ("groq", "gemini", "claude") for c in ("por_minuto", "por_dia", "tokens_dia")}
         p(config, "load_config", lambda: {**saved_cfg(), "groq_api_key": GROQ_KEY, "anthropic_api_key": "",
                                           "gemini_api_key": "", "chat_provedor": "auto",
-                                          "obsidian_vault_path": str(VAULT), "busca_semantica": False})
+                                          "obsidian_vault_path": str(VAULT), "busca_semantica": False,
+                                          "opencode_cli_path": "", **sem_cota})
         httpd = server.create_server(port=0)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(httpd.server_close)
@@ -466,7 +469,7 @@ class TestStreaming(unittest.TestCase):
             self.assertIn("text/event-stream", resp.headers["Content-Type"])
             events = [json.loads(line[6:]) for line in resp.read().decode().splitlines() if line.startswith("data: ")]
         kinds = [e["type"] for e in events]
-        self.assertEqual(kinds[-1], "done")
+        self.assertEqual(kinds[-1], "done", events[-1])
         self.assertIn("actions", kinds)
         streamed = "".join(e["text"] for e in events if e["type"] == "delta")
         self.assertNotIn("hmm", streamed)

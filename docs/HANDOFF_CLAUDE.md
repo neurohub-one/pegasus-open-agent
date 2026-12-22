@@ -1,5 +1,7 @@
 # HANDOFF_CLAUDE.md — Guia e 3 Prompts Cirúrgicos (Claude Pro · Sonnet 5.5 Médio)
 
+> **Documento histórico.** O estado atual (Fase 3, 22/12/2026): **6 agentes** no OpenCode (`gerente`, `estrategista`, `copy`, `pesquisador`, `dev`, `revisor`; o `video` foi fundido ao `copy` e um pedido com `video` vai para o `copy`); o **Notion saiu**: o cofre do Obsidian é a única fonte; o `--auto` do OpenCode só entra conforme `OPENCODE_AUTO` (padrão `pasta`). Contratos atuais em [CONTRATOS.md](CONTRATOS.md), seção 7.
+
 ## 0. Preparação do Projeto "Pegasus" no Claude Pro (fazer 1 vez)
 
 1. Crie o Projeto **Pegasus** no Claude Pro.
@@ -83,8 +85,8 @@ Requisitos essenciais:
 - Composer estilo pílula Gemini: chips de notas fixadas (`pinned_notes`), seletor `⚡ Rápido` / `⚖️ Avaliar & Decidir`, `Enter` envia / `Shift+Enter` quebra linha, e botão Microfone `🎙️` com `MediaRecorder` (`audio/webm`), timer pulsante, envio binário para `POST /api/transcribe` (respeitando `auto_send_voice`) e tratamento limpo de erros/permissão.
 - 3 painéis sob demanda sem poluir o chat:
   1. Drawer de Nota Markdown (visualizar, editar e salvar via `PUT /api/vault/note`, fixar no chat, excluir com confirmação, enviar ao OpenCode).
-  2. Modal de Prévia de SPEC (`POST /api/opencode/prepare-spec` -> edição livre + seletor dos 7 agentes padrão `gerente` -> confirmação via `POST /api/opencode/run`).
-  3. Drawer OpenCode Ao Vivo (polling `2.5s` em `GET /api/opencode/status` apenas quando aberto ou houver run ativa; mostra 7 agentes, timeline, alertas, tokens e botão `📝 Salvar Resumo no Vault` via `POST /api/opencode/save-summary`).
+  2. Modal de Prévia de SPEC (`POST /api/opencode/prepare-spec` -> edição livre + seletor dos 6 agentes, padrão `gerente` -> confirmação via `POST /api/opencode/run`).
+  3. Drawer OpenCode Ao Vivo (polling `2.5s` em `GET /api/opencode/status` apenas quando aberto ou houver run ativa; mostra os 6 agentes, timeline, alertas, tokens e botão `📝 Salvar Resumo no Vault` via `POST /api/opencode/save-summary`).
 - Modal `⚙️ Configurações` conectado a `GET/POST /api/config`, `POST /api/config/test-groq` e `POST /api/system/open-vault-folder`.
 
 Entregue apenas os 3 arquivos completos.
@@ -106,9 +108,9 @@ Crie estes 4 arquivos completos (100% Python 3.11 stdlib + VBS/PowerShell Window
 Contratos obrigatórios de `opencode_bridge.py` (usados diretamente por `server.py`):
 - Importa e usa `vault.read_note`, `vault.create_note`, `vault.resolve_note_path`, `groq_client.chat_completion`, `chat_store.create_opencode_run`, `chat_store.update_opencode_run`, `chat_store.list_opencode_runs`, `chat_store.get_opencode_run`.
 - Exporta exatamente estas 5 funções:
-  1. `list_agents(cfg: dict) -> dict` — os 7 agentes na ordem `gerente`, `estrategista`, `copy`, `pesquisador`, `dev`, `revisor`, `video`, lendo modelo configurado de `cfg["opencode_agents_dir"]/*.md`.
+  1. `list_agents(cfg: dict) -> dict` — os 6 agentes na ordem `gerente`, `estrategista`, `copy`, `pesquisador`, `dev`, `revisor` (o `video` foi fundido ao `copy`), lendo modelo configurado de `cfg["opencode_agents_dir"]/*.md`.
   2. `prepare_spec(cfg: dict, payload: dict) -> dict` — lê `note_paths` do Vault, chama `groq_client.chat_completion` e devolve `suggested_title`, `suggested_agent` (`gerente`) e `spec_markdown` estruturado.
-  3. `start_run(cfg: dict, payload: dict) -> dict` — salva o SPEC em `04-Projetos-OpenCode/` (sufixo `-spec`), registra em `chat_store`, e dispara `opencode-cli.exe run --agent <agent> --title "[Pegasus] <title>" --file <spec_abs_path> --auto <msg>` em thread daemon com `creationflags=subprocess.CREATE_NO_WINDOW`, `cwd=workdir`, atualizando status/exit_code/output_tail ao finalizar.
+  3. `start_run(cfg: dict, payload: dict) -> dict` — salva o SPEC em `04-Projetos-OpenCode/` (sufixo `-spec`), registra em `chat_store`, e dispara `opencode-cli.exe run --agent <agent> --title "[Pegasus] <title>" --file <spec_abs_path> [--auto] <msg>` (`--auto` conforme `OPENCODE_AUTO`) em thread daemon com `creationflags=subprocess.CREATE_NO_WINDOW`, `cwd=workdir`, atualizando status/exit_code/output_tail ao finalizar.
   4. `get_status(cfg: dict, run_id: str | None = None) -> dict` — lê `opencode.db` estritamente em `file:<posix>?mode=ro` (`timeout=2.0`, `try/finally: conn.close()`), correlaciona a run com `session_v2` (`parent_id IS NULL`, título `[Pegasus] ...`, timestamps em ms), lê subagentes, `session_part` (`text`, `reasoning`, `tool`), erros de provedor em `session_message.data.error` (`type='assistant'`) e gera alertas (>5 min working, erro, >=8 subagentes).
   5. `save_summary(cfg: dict, run_id: str) -> dict` — consolida o último texto/entrega da sessão e grava `04-Projetos-OpenCode/YYYY-MM-DD-<slug>-entrega.md`, atualizando `summary_path` na run.
 

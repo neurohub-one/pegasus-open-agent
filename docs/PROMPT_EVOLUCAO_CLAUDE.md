@@ -1,5 +1,7 @@
 # PROMPT_EVOLUCAO_CLAUDE.md — 2 Prompts Cirúrgicos para o Claude Code
 
+> **Documento histórico.** O estado atual (Fase 3, 22/12/2026): **6 agentes** no OpenCode (`gerente`, `estrategista`, `copy`, `pesquisador`, `dev`, `revisor`; o `video` foi fundido ao `copy` e um pedido com `video` vai para o `copy`); o **Notion saiu**: o cofre do Obsidian é a única fonte; o `--auto` do OpenCode só entra conforme `OPENCODE_AUTO` (padrão `pasta`). Contratos atuais em [CONTRATOS.md](CONTRATOS.md), seção 7.
+
 **Pasta do projeto (rodar o Claude Code aqui):**
 `C:\Users\SEU_USUARIO\OneDrive\Documentos\Pegasus\app`
 
@@ -123,7 +125,7 @@ Implemente estas 2 evoluções cirúrgicas em `static/index.html`, `static/style
 - Na barra inferior do composer (`.mode-switch`), adicione a 3ª pílula minimalista ao lado de `Rápido` e `Avaliar & Decidir`:
   - **`OpenCode`** (`data-mode="opencode"`, ícone SVG `rocket`).
 - Quando `OpenCode` estiver selecionado:
-  - Exiba de forma limpa e integrada logo ao lado das pílulas um mini-seletor monocromático customizado/estilizado de agente (sem cara de `<select>` nativo feio do Windows: fundo `#15171c`, borda `1px solid rgba(255,255,255,0.14)`, texto branco, compacto) preenchido com `state.agents` (padrão `gerente`, fácil de alternar para `pesquisador`, `estrategista`, `copy`, `dev`, `revisor`, `video`), salvando a escolha em `localStorage`.
+  - Exiba de forma limpa e integrada logo ao lado das pílulas um mini-seletor monocromático customizado/estilizado de agente (sem cara de `<select>` nativo feio do Windows: fundo `#15171c`, borda `1px solid rgba(255,255,255,0.14)`, texto branco, compacto) preenchido com `state.agents` (padrão `gerente`, fácil de alternar para `pesquisador`, `estrategista`, `copy`, `dev`, `revisor`; o `video` foi fundido ao `copy`), salvando a escolha em `localStorage`.
   - Atualize o placeholder do textarea para `"Envie uma pesquisa ou missão direta para o OpenCode"`.
 - **Comportamento ao enviar em modo `opencode` (Enter ou botão Enviar — funciona também com ditado por voz):**
   - NÃO abra o modal de 6 campos. Dispare direto `POST /api/opencode/run` usando:
@@ -186,10 +188,10 @@ Implemente esta arquitetura limpa e testada:
     - Aceita `chat_id` (opcional), `message` (obrigatório), `agent` (padrão `"pesquisador"` se não informado), `pinned_notes` (lista opcional de caminhos do Vault), `workdir` (opcional).
     - Cria (ou reutiliza) um chat com `kind='opencode'`, `opencode_agent=agent`, salva a mensagem do usuário em `messages` (role=`user`, mode=`opencode`).
     - Se o chat já tem `opencode_session_id`, executa:
-      `opencode-cli.exe run --session <session_id> --agent <agent> --auto <mensagem_limpa>`
+      `opencode-cli.exe run --session <session_id> --agent <agent> [--auto] <mensagem_limpa>` (`--auto` conforme `OPENCODE_AUTO`)
       (sem embrulhar como SPEC formal de software! Se houver `pinned_notes`, passa `--file <abs_path>` para cada nota fixada).
     - Se for a primeira mensagem da sessão (sem `opencode_session_id`), executa:
-      `opencode-cli.exe run --agent <agent> --title "[Pegasus] <título_curto>" --auto [--file ...] <mensagem_limpa>`
+      `opencode-cli.exe run --agent <agent> --title "[Pegasus] <título_curto>" [--auto] [--file ...] <mensagem_limpa>`
       (sem forçar "SPEC de software": a mensagem vai natural!).
     - Registra a run em `opencode_runs` (vinculada ao `chat_id`) e roda em thread daemon com `CREATE_NO_WINDOW`.
     - **Captura automática da resposta completa:** quando o processo do CLI termina (ou via sincronização em `get_session_messages`), busca o texto final completo do assistente (de `session_part` onde `type='text'` no `opencode.db` em `mode=ro` para a sessão correlacionada — ou `stdout` limpo como fallback se o DB não tiver texto), grava o `opencode_session_id` no `chat` e grava a **resposta completa em Markdown** como mensagem `role='assistant'` em `messages` (com `mode='opencode'`, `model=f'opencode/{agent}'`)! Assim o usuário lê tudo no chat normal e nunca perde o resultado ao fechar a janela.
@@ -211,7 +213,7 @@ Implemente esta arquitetura limpa e testada:
     - Quando a run ainda estiver `working`, exibe um bloco ao vivo limpo no final do feed (`OpenCode trabalhando · Agente: <nome> · <duração>` + prévia parcial + botão **`Ver agentes ao vivo`** que abre o Drawer técnico) fazendo polling leve (`2.5s`) em `/api/opencode/chat/<chat_id>/live` até a resposta final aparecer gravada no chat!
     - Automaticamente mantém o composer no modo `OpenCode` com o mesmo agente daquele projeto para o usuário continuar a conversa com um simples Enter (podendo trocar o agente se quiser).
 - **Padrão seguro no modo rápido `OpenCode`:**
-  - Se o usuário ainda não salvou preferência de agente no modo rápido, inicie com **`pesquisador`** (pesquisa web segura sem alterar arquivos do Vault), deixando fácil alternar para `gerente`, `estrategista`, `copy`, `dev`, `revisor`, `video` no seletor ao lado.
+  - Se o usuário ainda não salvou preferência de agente no modo rápido, inicie com **`pesquisador`** (pesquisa web segura sem alterar arquivos do Vault), deixando fácil alternar para `gerente`, `estrategista`, `copy`, `dev`, `revisor` no seletor ao lado (o `video` foi fundido ao `copy`).
   - Em `config.py` / Modal `Executar no OpenCode`, deixe claro o diretório de trabalho (não poluir o Vault quando for projeto de código).
 
 ### Validação obrigatória ao final

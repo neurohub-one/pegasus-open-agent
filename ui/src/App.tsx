@@ -26,6 +26,8 @@ import { TerminalDock } from './components/TerminalDock';
 import { BibliotecaView } from './components/BibliotecaView';
 import { StatusView } from './components/StatusView';
 import { ErroChat, type ChatErro } from './components/ErroChat';
+import { ConflitosAviso } from './components/ConflitosAviso';
+import type { ConflitoCofre } from './conflitos';
 import { LixeiraView } from './components/LixeiraView';
 import { ProjectView } from './components/ProjectView';
 import { SettingsView } from './components/SettingsView';
@@ -125,13 +127,29 @@ export function App() {
     }
   };
 
+  const [conflitos, setConflitos] = useState<ConflitoCofre[]>([]);
+  // "Abrir as duas": a nota original fica na área principal e a cópia ao lado (só para essa nota).
+  const [ladoALado, setLadoALado] = useState<string | null>(null);
+  // Fase 3: notas geradas que a pessoa editou no Obsidian. Falha (servidor antigo, Vault fora) = sem aviso.
+  const refreshConflitos = useCallback(async () => {
+    try {
+      setConflitos(await api.conflitosCofre());
+    } catch {
+      setConflitos([]);
+    }
+  }, []);
   const refreshVault = useCallback(async (q?: string) => {
+    void refreshConflitos();
     try {
       setFolders(await api.vaultTree(q));
     } catch {
       // Vault indisponível: a seção fica vazia e a conversa segue funcionando
     }
-  }, []);
+  }, [refreshConflitos]);
+  useEffect(() => {
+    const t = setInterval(() => void refreshConflitos(), 60_000);
+    return () => clearInterval(t);
+  }, [refreshConflitos]);
 
   useEffect(() => {
     const t = setTimeout(() => void refreshVault(search.trim() || undefined), search ? 250 : 0);
@@ -459,8 +477,10 @@ export function App() {
                 ? viewProject?.name || 'Novo projeto'
                 : 'Vault';
 
+  const mostraLado = view.kind === 'chat' || (view.kind === 'note' && view.path === ladoALado);
+
   return (
-    <div className={'app' + (sidebarOpen ? '' : ' sb-closed') + (side && view.kind === 'chat' ? ' has-side' : '')}>
+    <div className={'app' + (sidebarOpen ? '' : ' sb-closed') + (side && mostraLado ? ' has-side' : '')}>
       <Sidebar
         chats={chats}
         onChatGeral={() => void abrirChatGeral()}
@@ -554,6 +574,22 @@ export function App() {
             O servidor do Pegasus está fora do ar. Tentando de novo a cada 30 segundos.
           </div>
         )}
+        <ConflitosAviso
+          conflitos={conflitos}
+          onAbrirAsDuas={(c) => {
+            setView({ kind: 'note', path: c.original });
+            setSide({ kind: 'note', path: c.copia });
+            setLadoALado(c.original);
+          }}
+          onDispensar={async (c) => {
+            try {
+              await api.dispensarConflito(c.original);
+            } catch (e) {
+              setError((e as Error).message);
+            }
+            await refreshConflitos();
+          }}
+        />
         {view.kind === 'chat' ? (
           <>
             <div className="messages" ref={scroller}>
@@ -763,7 +799,7 @@ export function App() {
         )}
         {view.kind === 'project' && view.id && <TerminalDock chave={`projeto:${view.id}`} versao={pastaVersao} />}
       </main>
-      {side && view.kind === 'chat' && (
+      {side && mostraLado && (
         <SidePanel
           key={side.kind === 'note' ? side.path : 'memory'}
           target={side}

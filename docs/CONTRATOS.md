@@ -635,7 +635,7 @@ linha no fim) do que está no disco é o hash do que foi lido.
 | "Aplicar a biblioteca a uma ideia" (`conhecimento.salvar_aplicacao`) | `modificar_nota` | a seção entra no texto novo |
 | Marca de conferência do SPEC (`verificacao._marcar_spec`) | `modificar_nota` | refeita sobre o texto novo |
 | Notas geradas: conversa (`07-Conversas`), ficha, insights, capítulos e resumo do livro, conversa importada | `vault.gravar_gerada` | ver abaixo |
-| Fase 2: fichas do `06-Conhecimento` (`fonte.md`, `cap-NN.md`) e notas do Notion | `vault.gravar_gerada` | ver 6.1 |
+| Fase 2: fichas do `06-Conhecimento` (`fonte.md`, `cap-NN.md`) | `vault.gravar_gerada` | ver 6.1 |
 | Fase 2: conceitos do `06-Conhecimento` (criar e trocar a definição padrão) | CAS "não existe" e `modificar_nota` | ver 6.1 |
 
 **Notas geradas.** O Pegasus regera essas notas sozinho. Cada uma leva no frontmatter `pegasus_hash: <sha256>` do
@@ -678,12 +678,16 @@ Saida(etapa, ok, dados: dict, gravados: [str], pendentes: [dict], avisos: [str],
 |---|---|---|
 | `leitura.bloco` (`biblioteca.etapa_ler_bloco`) | `{paginas: [[rótulo, texto]], livro, capitulo}` | `{ficha: {ideia, conceitos, citacoes}, tiradas}` |
 | `registro` (`brain.etapa_registrar`; `execute_actions` passa por ela) | `{vault_path, acoes: [dict], fixadas: [str], memoria_livre}` | `{resultados: [dict]}` + `gravados`, `pendentes`, `avisos` |
+| Fase 3: `avaliacao` (`brain.etapa_avaliar`, antes do `registro`) | a mesma do `registro` | a mesma, com `scores`/`matrix` calculados, + `avaliacoes` (ver 7.2) |
+| Fase 3: o chat (`brain.handle_chat`) | `preparar -> conversar -> revisar -> entregar` | ver 7.2 |
 
 ---
 
 ## 6. Fase 2: cofre fechado, retomada clara e higiene dos agentes
 
-### 6.1 CAS no `06-Conhecimento` e no Notion; escrita no Windows
+### 6.1 CAS no `06-Conhecimento`; escrita no Windows
+
+(Fase 3: as linhas do Notion saíram desta tabela junto com o importador; veja 7.1.)
 
 | Arquivo | Como grava | Se a pessoa mexeu |
 |---|---|---|
@@ -691,8 +695,7 @@ Saida(etapa, ok, dados: dict, gravados: [str], pendentes: [dict], avisos: [str],
 | Ficha `cap-NN.md` que saiu do mapa numa revisão | apaga só se não foi editada | editada no Obsidian: fica no lugar (log) |
 | `06-Conhecimento/_conceitos/<x>.md`, criação (`garantir_conceito`) | CAS "o arquivo não pode existir" | o Obsidian criou antes: a nota dele vale |
 | Definição padrão do conceito (`definir_padrao`) | `vault.modificar_nota` (só a seção `## Definição padrão` muda) | refeita sobre o texto novo (até 3 vezes) |
-| `dados.json`, `mapa.json` do conhecimento e o estado do Notion (`.notion/*.json`) | `vault.escrever_atomico` | só o Pegasus escreve |
-| Notas de página e `_banco.md` do Notion (`notion_sync._gravar_nota`) | `vault.gravar_gerada` com o cofre do Notion como raiz | a edição fica; a versão do Notion vai para a cópia, o aviso sai na tela e em `resumo["conflitos"]` |
+| `dados.json` e `mapa.json` do conhecimento | `vault.escrever_atomico` | só o Pegasus escreve |
 
 `vault._atomic_write` (e `escrever_atomico`) tenta de novo quando o Windows devolve `PermissionError` (OneDrive
 ou Obsidian segurando o arquivo): esperas de 0,05, 0,1, 0,2, 0,4 e 0,8 s (`vault.ESPERAS_ESCRITA`, ~1,5 s no total).
@@ -748,3 +751,71 @@ Quando uma nota gerada foi editada fora do Pegasus (6.1 e 5.1):
 - `agentes/opencode/`: modelo (`_modelo.md`) e instruções (`README.md`) para versionar os `.md` dos agentes sem
   chaves nem caminhos do PC. Os arquivos reais continuam só no PC até a pessoa copiá-los para lá.
 
+---
+
+## 7. Fase 3: só Obsidian, chat como fluxo e protocolo dos agentes
+
+### 7.1 O Notion saiu
+
+O cofre do Obsidian é a **única fonte da verdade**. Saíram: `notion_sync.py`, `scripts/notion_para_obsidian.py`,
+`docs/NOTION.md`, o índice do Notion (`indice.get_notion_index`, `search_notion`), a camada `<notion>` do contexto,
+o item "Cópia do Notion" do Status e as chaves `NOTION_API_TOKEN`, `NOTION_WORKSPACE_ID` e `NOTION_VAULT_PATH`
+(um `.env` antigo com elas continua funcionando: o Pegasus só as ignora). Fontes `tipo: "notion"` em mensagens
+antigas aparecem só pelo nome. A pasta `PEGASUS_DATA_DIR/indice-notion` e o cofre do Notion no disco não são
+apagados pelo Pegasus: apague à mão se não quiser mais.
+
+O CAS e os avisos de conflito (6.4) continuam iguais: protegem as notas que o Pegasus gera no cofre do Obsidian.
+
+### 7.2 O chat é um fluxo de etapas
+
+`brain.handle_chat` = `fluxo.encadear(Entrada("chat", {cfg, payload, on_event}), ETAPAS_CHAT)`:
+
+| Etapa | O que faz | Grava? |
+|---|---|---|
+| `preparar` | confere a mensagem, acha conversa e projeto, monta contexto, prompt e ferramentas, roda a pesquisa profunda pedida | não |
+| `conversar` | rodadas modelo -> ferramentas -> modelo; o que o modelo propõe gravar passa por `avaliacao` e `registro` | sim (`gravados`, `pendentes`) |
+| `revisar` | a avaliação da resposta: curadoria (Python) e conferente (raciocínio longo) | não (`avisos`) |
+| `entregar` | cria/renomeia a conversa, salva gráficos, guarda as mensagens e a nota da conversa | sim |
+
+- Entre as etapas viaja `dados["turno"]` (o estado da mensagem; só o Python mexe nele). A última devolve
+  `dados["resposta"]`, igual ao `/api/chat` de antes.
+- `Saida.excecao` (nova, fora de `para_dict`) guarda a exceção original. `handle_chat` a levanta de novo, então o
+  servidor continua respondendo 400 (mensagem vazia), 404 (conversa ou projeto não encontrado) e o erro do provedor.
+- **Avaliação como etapa** (`brain.etapa_avaliar`): `execute_actions` = `encadear(avaliacao -> registro)`. A
+  avaliação confere o placar que o modelo propôs: notas inteiras de 1 a 10, `score` e recomendação calculados pelo
+  Python; placar que não dá para calcular sai da ação com aviso (a nota é gravada sem a tabela); matriz ordenada,
+  ideia sem nota fica de fora com aviso. `Saida.dados.avaliacoes = [{titulo, score, recomendacao, origem}]`.
+
+### 7.3 Riscos do `--auto` e de `MODELOS_RESERVA=todos`
+
+**`OPENCODE_AUTO`** (novo; `pasta` | `sempre` | `nunca`; padrão `pasta`). O `--auto` faz o OpenCode aprovar sozinho
+tudo o que o `opencode.json` não nega. Com `pasta`, o Pegasus só passa `--auto` quando a pasta de trabalho é a
+`OPENCODE_WORKDIR` (ou a pasta do Pegasus) ou fica dentro de uma pasta de `MAOS_PASTAS`, e nunca quando é o Vault ou
+contém o Vault (`opencode_bridge.auto_permitido`). Fora disso roda sem `--auto` e valem as regras `ask` do
+`opencode.json`; um `ask` pode deixar a execução esperando, e o aviso de "parado há 5 min" de sempre aparece.
+`sempre` volta ao comportamento de antes.
+
+**`MODELOS_RESERVA=todos`** continua o padrão (pedido do Lucas: "tem que funcionar com qualquer modelo"). O que
+mudou: quando a resposta veio de um gratuito de fora (Groq, NVIDIA, OpenCode) porque o modelo principal (Claude,
+Gemini ou local) não respondeu, a resposta leva `reserva_publica` (texto) em `/api/chat` e em `meta` da mensagem,
+dizendo que a mensagem e as notas do contexto foram para esse provedor. Não aparece quando a pessoa escolheu esse
+provedor em Configurações, nem quando só há gratuitos ligados. O perfil continua nunca saindo para os gratuitos.
+
+### 7.4 Conflitos do cofre na tela nova
+
+A tela nova lê `GET /api/vault/conflitos` ao abrir, a cada atualização do Vault e a cada 60 s, e mostra uma barra
+discreta ("A nota X foi editada no Obsidian...") com **Ver**. Cada conflito tem **Abrir as duas** (a nota editada na
+área principal e a cópia "(versão do Pegasus)" no painel ao lado) e **Dispensar** (`DELETE
+/api/vault/conflitos?original=<caminho>`; as duas notas ficam como estão). Erro na leitura = sem barra.
+
+### 7.5 Agentes do OpenCode
+
+`scripts/trazer_agentes_opencode.py` copia os 6 `.md` da pasta de agentes do OpenCode para `agentes/opencode/`,
+troca chaves por `<CHAVE_REMOVIDA>` e caminhos do PC por `<PASTA_DO_USUARIO>`, confere com `check_secrets` e, com
+`--fundir-video`, junta o corpo do `video.md` no `copy.md` (uma vez só). Por padrão só mostra o que faria; grava
+com `--gravar`. Não mexe na pasta do OpenCode e não faz commit.
+
+### 7.6 Intenção e navegador
+
+`proposta_agente` (resposta do chat e `meta`) e o protocolo do navegador (`navegador_protocolo.py`): contrato em
+[INTENCAO_E_NAVEGADOR.md](INTENCAO_E_NAVEGADOR.md).

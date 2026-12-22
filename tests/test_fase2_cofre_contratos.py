@@ -1,4 +1,4 @@
-"""Fase 2 (cofre, contratos e higiene dos agentes): CAS no 06-Conhecimento e no Notion, novas tentativas de
+"""Fase 2 (cofre, contratos e higiene dos agentes): CAS no 06-Conhecimento, novas tentativas de
 escrita no Windows, estado "pausada" do Ler livro, orçamento dos insights, aviso de conflito em nota gerada e as
 fichas dos agentes (roteador sem modelo, Vídeo fundido ao Copy). Nada aqui chama a internet."""
 import json
@@ -24,11 +24,9 @@ import config  # noqa: E402
 import conhecimento as ac  # noqa: E402
 import fluxo  # noqa: E402
 import indice  # noqa: E402
-import notion_sync as ns  # noqa: E402
 import opencode_bridge  # noqa: E402
 import vault  # noqa: E402
 from test_fase5_conhecimento import livro  # noqa: E402
-from test_fase5_notion import Falso  # noqa: E402
 
 
 # ------------------------------------------------------------------ escrita no Windows
@@ -183,49 +181,6 @@ class TestConhecimentoCAS(unittest.TestCase):
         with mock.patch.object(vault, "_gravar_se_igual", no_meio):
             ac.garantir_conceito(self.cfg, "novo-conceito")
         self.assertEqual(p.read_text(encoding="utf-8"), "# Minha nota\n")
-
-
-# ------------------------------------------------------------------ Notion com CAS
-
-class TestNotionCAS(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.cofre = Path(self.tmp.name) / "Notion Central"
-        self.cli = Falso()
-        self.avisos = []
-
-    def sync(self, **kw):
-        return ns.Sincronizador(self.cli, self.cofre, aviso=self.avisos.append, **kw)
-
-    def test_nota_editada_no_obsidian_fica_e_a_do_notion_vai_para_a_copia(self):
-        self.sync().rodar()
-        estudos = self.cofre / "Estudos.md"
-        self.assertIn("pegasus_hash:", estudos.read_text(encoding="utf-8"))
-        estudos.write_text(estudos.read_text(encoding="utf-8") + "\nAnotação feita no Obsidian.\n", encoding="utf-8")
-        self.cli.blocos[ns_id_a()].append({"id": "b9", "type": "paragraph", "has_children": False,
-                                           "paragraph": {"rich_text": [{"type": "text", "plain_text": "novo no Notion",
-                                                                        "text": {"content": "novo no Notion"},
-                                                                        "annotations": {}, "href": None}]}})
-        r = self.sync(tudo=True).rodar()
-        self.assertIn("Anotação feita no Obsidian.", estudos.read_text(encoding="utf-8"))
-        self.assertNotIn("novo no Notion", estudos.read_text(encoding="utf-8"))
-        copia = self.cofre / "Estudos (versão do Pegasus).md"
-        self.assertIn("novo no Notion", copia.read_text(encoding="utf-8"))
-        self.assertEqual(r["conflitos"], ["Estudos (versão do Pegasus).md"])
-        self.assertTrue(any("editada no Obsidian" in a for a in self.avisos))
-        self.assertEqual(r["erros"], [])
-
-    def test_sem_edicao_regrava_no_lugar(self):
-        self.sync().rodar()
-        r = self.sync(tudo=True).rodar()
-        self.assertNotIn("conflitos", r)
-        self.assertEqual(list(self.cofre.glob("*versão do Pegasus*")), [])
-
-
-def ns_id_a():
-    from test_fase5_notion import ID_A
-    return ID_A
 
 
 # ------------------------------------------------------------------ Ler livro: "pausada"; insights com orçamento

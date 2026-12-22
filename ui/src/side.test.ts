@@ -16,6 +16,6 @@ describe('painel lateral', () => {
     expect(isNotePath('https://site.com/a.md')).toBe(false);
     expect(isNotePath('Podcast/roteiro.txt')).toBe(false);
     expect(isNotePath(undefined)).toBe(false);
-    expect(isNotePath('notion:Projetos/Roteiro.md')).toBe(false); // cofre do Notion: só leitura
+    expect(isNotePath('fonte:Projetos/Roteiro.md')).toBe(false); // caminho com prefixo: fora do Vault
   });
 });

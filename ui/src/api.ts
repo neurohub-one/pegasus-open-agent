@@ -1,4 +1,5 @@
 // Cliente da API do Pegasus (FastAPI em 127.0.0.1). Os contratos estão em docs/CONTRATOS.md.
+import { conflitosValidos } from './conflitos';
 
 export type Mode = 'rapido' | 'avaliar';
 
@@ -966,6 +967,12 @@ export const api = {
   saveMemory: (content: string, base?: string) =>
     request<{ path: string }>('PUT', '/api/vault/memory', base === undefined ? { content } : { content, base }),
   lixeiraNotas: () => request<{ notas: NotaNaLixeira[]; dias: number }>('GET', '/api/vault/lixeira'),
+  /** Fase 3: notas geradas pelo Pegasus que a pessoa editou no Obsidian (a versão nova ficou numa cópia). */
+  conflitosCofre: () =>
+    request<{ conflitos: unknown }>('GET', '/api/vault/conflitos').then((d) => conflitosValidos(d.conflitos)),
+  /** Tira o aviso da lista; as duas notas ficam como estão. */
+  dispensarConflito: (original: string) =>
+    request<{ ok: boolean }>('DELETE', `/api/vault/conflitos?original=${encodeURIComponent(original)}`),
   restaurarNota: (id: string) =>
     request<{ path: string }>('POST', `/api/vault/lixeira/${encodeURIComponent(id)}/restaurar`, {}).then((d) => d.path),
   apagarNotaDeVez: (id: string) => request<{ ok: boolean }>('DELETE', `/api/vault/lixeira/${encodeURIComponent(id)}`),

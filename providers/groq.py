@@ -127,7 +127,7 @@ def caber(cfg: dict, system: str, messages: list, tools, max_saida: int, fator: 
             msgs = msgs[1:]
             cortou = True
             continue
-        # 2) depois, o contexto (notas, Notion, memória): corta pela metade até caber
+        # 2) depois, o contexto (notas, biblioteca, memória): corta pela metade até caber
         fixo, dinamico = base.split_system(system)
         if len(dinamico) > 400:
             dinamico = dinamico[: len(dinamico) // 2] + "\n[contexto cortado para caber no limite da Groq]"

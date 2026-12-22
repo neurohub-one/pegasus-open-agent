@@ -25,7 +25,7 @@ Quando você manda uma mensagem, acontece isto, nesta ordem:
    força o longo.
 2. **Montador de contexto** (Python): junta só o que importa, em camadas separadas: memória (`MEMORIA.md`),
    índice do Vault, notas fixadas, notas mais parecidas com a pergunta (busca por significado e por palavra),
-   a cópia do Notion, as fichas da biblioteca e as instruções do projeto. Cada pedaço leva uma etiqueta
+   as fichas da biblioteca e as instruções do projeto (o Notion saiu na Fase 3: o Obsidian é a única fonte). Cada pedaço leva uma etiqueta
    (`N1`, `N2`...) para virar fonte citada.
 3. **Regra de privacidade**: cada pedaço tem um nível (público, forte, perfil). O Python só manda para cada
    modelo o que ele pode receber (docs/PRIVACIDADE.md). O Groq nunca recebe o seu perfil.
@@ -34,10 +34,17 @@ Quando você manda uma mensagem, acontece isto, nesta ordem:
 5. **O modelo escreve e pode usar ferramentas**: criar nota, atualizar nota (você aprova antes), atualizar a
    memória, pesquisar na web, ler arquivos nas pastas liberadas, pedir para rodar comando (você aprova).
 6. **Python confere**: as fontes citadas viram links; o placar das ideias é calculado pelo Python
-   (retorno 45%, velocidade 35%, esforço 20%), nunca pelo modelo; em raciocínio longo, o **conferente** (um
-   segundo modelo) checa se as afirmações batem com as notas e avisa na resposta se não baterem.
+   (retorno 45%, velocidade 35%, esforço 20%), nunca pelo modelo, numa etapa própria de avaliação antes de gravar;
+   em raciocínio longo, o **conferente** (um segundo modelo) checa se as afirmações batem com as notas e avisa na
+   resposta se não baterem. Se a resposta veio de um modelo gratuito de fora porque o principal caiu, a mensagem
+   avisa (`MODELOS_RESERVA=privados` evita isso).
 7. **Depois da resposta**: se o diário do espelho estiver ligado, ele anota só sinais (horário, tema,
    energia), nunca o texto.
+
+Por baixo, desde a Fase 3, esse caminho é um fluxo de quatro etapas com o mesmo contrato de entrada e saída
+(`preparar -> conversar -> revisar -> entregar`, docs/CONTRATOS.md 7.2). Se uma nota que o Pegasus gera (conversa,
+ficha de livro) foi editada por você no Obsidian, a sua edição fica e a versão nova vai para uma cópia; uma barra
+discreta no topo da tela avisa, com **Abrir as duas** e **Dispensar**.
 
 ## Qual modelo entra quando
 

@@ -21,8 +21,10 @@ Regras do contrato (a diretriz Hub-Worker: o Python decide, o modelo só propõe
   chamada; passou do limite, sai `OrcamentoEsgotado`, que vira Saida com codigo="orcamento". Quem chamou guarda o
   checkpoint e pode continuar depois, sem refazer o que já foi feito.
 
-Etapas que já falam este contrato: `biblioteca.etapa_ler_bloco` (leitura de um bloco do livro) e
-`brain.etapa_registrar` (gravar no cofre as ações propostas pelo modelo). Detalhes em docs/CONTRATOS.md, seção 5.
+Etapas que já falam este contrato: `biblioteca.etapa_ler_bloco` (leitura de um bloco do livro),
+`brain.etapa_avaliar` (o Python calcula o placar do que o modelo propôs), `brain.etapa_registrar` (gravar no cofre
+as ações propostas pelo modelo) e, desde a Fase 3, o chat inteiro: `brain.handle_chat` é
+`encadear(preparar -> conversar -> revisar -> entregar)`. Detalhes em docs/CONTRATOS.md, seções 5 e 7.
 """
 from __future__ import annotations
 
@@ -106,6 +108,9 @@ class Saida:
     erro: str = ""
     codigo: str = ""
     checkpoint: dict | None = None
+    # Fase 3: a exceção original de uma etapa que falhou (fica fora de para_dict). Quem chamou pode levantá-la
+    # de novo para manter o comportamento de antes (por exemplo, o chat devolve 400/404 pelo tipo do erro).
+    excecao: BaseException | None = field(default=None, repr=False, compare=False)
 
     def para_dict(self) -> dict:
         return {"versao": VERSAO_CONTRATO, "etapa": self.etapa, "ok": self.ok, "dados": self.dados,
@@ -132,10 +137,14 @@ def executar(fn: Etapa, entrada: Entrada) -> Saida:
     try:
         saida = fn(entrada)
     except OrcamentoEsgotado as e:
-        return falha(entrada.etapa, f"Parei: {e.motivo}.", "orcamento")
+        saida = falha(entrada.etapa, f"Parei: {e.motivo}.", "orcamento")
+        saida.excecao = e
+        return saida
     except Exception as e:  # noqa: BLE001 - o contrato transforma qualquer falha em Saida(ok=False)
         msg = getattr(e, "message", None) or str(e) or type(e).__name__
-        return falha(entrada.etapa, msg, _codigo(e))
+        saida = falha(entrada.etapa, msg, _codigo(e))
+        saida.excecao = e
+        return saida
     if not isinstance(saida, Saida) or not isinstance(saida.dados, dict):
         return falha(entrada.etapa, "A etapa devolveu algo fora do contrato.", "contrato")
     if not saida.ok and not saida.codigo:
