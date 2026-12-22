@@ -32,6 +32,9 @@ dependencies = [
 # Fase 2: leitor de páginas com navegador (opcional). Instalar: `uv sync --extra pesquisa` e depois
 # `uv run crawl4ai-setup` (baixa o navegador). Sem ele, a pesquisa usa o leitor simples (stdlib).
 pesquisa = ["crawl4ai>=0.9,<0.10"]
+# Fase 5: OpenCode Navegador, executor SÓ LEITURA (opcional; desligado por padrão com NAVEGADOR=desligado).
+# Instalar: `uv sync --extra navegador` e depois `uv run playwright install chromium`. Sem plugin "stealth".
+navegador = ["playwright>=1.66,<2"]
 
 [dependency-groups]
 dev = ["pytest>=8"]

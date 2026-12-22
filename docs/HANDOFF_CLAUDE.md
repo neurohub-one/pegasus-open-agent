@@ -2,6 +2,8 @@
 
 > **Documento histórico.** O estado atual (Fase 3, 22/12/2026): **6 agentes** no OpenCode (`gerente`, `estrategista`, `copy`, `pesquisador`, `dev`, `revisor`; o `video` foi fundido ao `copy` e um pedido com `video` vai para o `copy`); o **Notion saiu**: o cofre do Obsidian é a única fonte; o `--auto` do OpenCode só entra conforme `OPENCODE_AUTO` (padrão `pasta`). Contratos atuais em [CONTRATOS.md](CONTRATOS.md), seção 7.
 >
+> **Fase 5 (22/12/2026):** executor do OpenCode Navegador só de leitura (`navegador_executor.py`: abrir, ler, rolar, esperar, extrair), desligado por padrão (`NAVEGADOR=desligado`), preso a `navegador_protocolo.avaliar` e ao log v2 antes de cada passo; nível 3 pausa e nunca executa; CAPTCHA/403/429 encerram a tarefa. Ainda não ligado ao chat ([INTENCAO_E_NAVEGADOR.md](INTENCAO_E_NAVEGADOR.md), seção 4; [CONTRATOS.md](CONTRATOS.md), seção 9).
+>
 > **Fase 4 (22/12/2026):** card de intenção na tela nova (`proposta_agente`), permissões do navegador em 3 níveis ([INTENCAO_E_NAVEGADOR.md](INTENCAO_E_NAVEGADOR.md), seção 3) e o passo a passo para trazer os 6 agentes do PC para `agentes/opencode/` ([GUIA.md](GUIA.md), "Trazer os 6 agentes do OpenCode para o repositório"). Contratos em [CONTRATOS.md](CONTRATOS.md), seção 8.
 
 ## 0. Preparação do Projeto "Pegasus" no Claude Pro (fazer 1 vez)

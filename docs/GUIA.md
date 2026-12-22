@@ -159,6 +159,18 @@ antigo agente Vídeo no Copy. Rode no PowerShell, na pasta do app, com o Pegasus
    vez de apagar. As linhas `NOTION_API_TOKEN`, `NOTION_WORKSPACE_ID` e `NOTION_VAULT_PATH` podem sair do `.env`
    (o Pegasus já as ignora). Apague também o token no site do Notion se ele não for usado em mais nada.
 
+## Testar o navegador só de leitura (Fase 5, no seu PC)
+
+O OpenCode Navegador vem **desligado**. Ele só abre e lê páginas públicas: nunca clica, digita, envia, baixa ou
+entra em conta, e para quando o site mostra CAPTCHA, 403 ou 429. Ainda não aparece no chat. Para testar à mão:
+
+1. Instale o navegador (uma vez): `uv sync --extra navegador` e `uv run playwright install chromium`.
+2. No `.env`, troque para `NAVEGADOR=ligado`.
+3. Rode `uv run python navegador_executor.py https://example.com` (ou `... --extrair h1`). Sai o texto da página e
+   o caminho do log (`navegador/<sessao>.jsonl` na pasta de dados).
+4. Para desligar de novo: `NAVEGADOR=desligado`. Detalhes em [INTENCAO_E_NAVEGADOR.md](INTENCAO_E_NAVEGADOR.md),
+   seção 4.
+
 ## Quando algo falha
 
 1. Leia o aviso embaixo da mensagem: ele diz o que houve e como resolver.

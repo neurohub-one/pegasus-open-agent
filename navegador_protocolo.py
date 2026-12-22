@@ -1,4 +1,5 @@
-"""Protocolo do OpenCode Navegador (Fases 3 e 4, só contrato: nada aqui abre navegador). Detalhes e motivos em
+"""Protocolo do OpenCode Navegador (Fases 3 e 4, só contrato: nada aqui abre navegador; quem abre é
+navegador_executor.py, Fase 5, só leitura). Detalhes e motivos em
 docs/INTENCAO_E_NAVEGADOR.md.
 
 Fase 4: política de permissões em 3 níveis (`avaliar`, `confirmar`), igual para qualquer site ou conta:

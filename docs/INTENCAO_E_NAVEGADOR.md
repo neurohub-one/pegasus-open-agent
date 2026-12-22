@@ -1,6 +1,7 @@
-# Ativação por intenção e protocolo do OpenCode Navegador (Fases 3 e 4)
+# Ativação por intenção e protocolo do OpenCode Navegador (Fases 3, 4 e 5)
 
-Este documento é o **contrato** das duas ideias da Fase 3 e da política de permissões da Fase 4 (seção 3). O que já tem código está marcado como "pronto"; o resto
+Este documento é o **contrato** das duas ideias da Fase 3, da política de permissões da Fase 4 (seção 3) e do
+executor só de leitura da Fase 5 (seção 4). O que já tem código está marcado como "pronto"; o resto
 é desenho para as próximas fases.
 
 ---
@@ -63,7 +64,7 @@ pesquisa profunda já pedida) ou quando ela está desligada (pesquisa desligada)
 |---|---|---|---|
 | `pesquisador` | Refaz a mensagem com a pesquisa profunda (Hyper Research) | `POST /api/chat` com `pesquisa_profunda: true` | sim |
 | `pastas` | Abre o seletor de pasta da conversa; depois a mensagem segue com as mãos | `PATCH /api/chats/<id>` com `pasta` | sim |
-| `navegador` | OpenCode Navegador (seção 2) | ainda não existe | não: o card diz "ainda não disponível" |
+| `navegador` | OpenCode Navegador (seções 2 e 4) | ainda não existe (o executor da Fase 5 existe, mas não está ligado ao chat) | não: o card diz "ainda não disponível" |
 
 Regras que valem para todo alvo:
 
@@ -148,9 +149,11 @@ propor (modelo) -> validar (Python) -> conferir o DOM (pré-condição) -> agir 
 
 1. Card de intenção na tela nova (seção 1, passo 3). **Feito na Fase 4.**
 2. Executor do navegador ligado a `validar_acao`, `sinal_de_bloqueio` e `registro`, só com `abrir`, `ler`,
-   `rolar` e `extrair` (sem clique), atrás de `NAVEGADOR=desligado` por padrão.
-3. Clique e digitação com pré e pós-condição.
-4. Ações sensíveis com confirmação na tela (a decisão já existe: `avaliar` e `confirmar`, seção 3).
+   `rolar` e `extrair` (sem clique), atrás de `NAVEGADOR=desligado` por padrão. **Feito na Fase 5 (seção 4).**
+3. Ligar o executor ao chat (rota, linha do tempo na tela, card `navegador` disponível) e ao leitor de reserva da
+   pesquisa.
+4. Clique e digitação com pré e pós-condição.
+5. Ações sensíveis com confirmação na tela (a decisão já existe: `avaliar` e `confirmar`, seção 3).
 
 ---
 
@@ -158,8 +161,8 @@ propor (modelo) -> validar (Python) -> conferir o DOM (pré-condição) -> agir 
 
 Uma matriz só, que vale para **qualquer** site ou conta (não há regra por plataforma). Código:
 `navegador_protocolo.avaliar` (decide, nunca executa) e `navegador_protocolo.confirmar` (aplica o "sim" ou o "não"
-da pessoa). **Pronto** como contrato e testes (`tests/test_fase4_navegador_permissoes.py`); o executor que abre o
-navegador ainda não existe.
+da pessoa). **Pronto** como contrato e testes (`tests/test_fase4_navegador_permissoes.py`); o executor que obedece a estas
+decisões é a seção 4 (Fase 5).
 
 | Nível | Nome (`nome_nivel`) | O que cobre | Desfecho |
 |---|---|---|---|
@@ -218,3 +221,99 @@ NAVEGADOR_SITES_AUTENTICADOS=        # ex.: exemplo.com,outro.org (vazio = nenhu
 
 `politica_do_ambiente()` lê as duas. Domínio vale com os subdomínios (`m.exemplo.com`), nunca com parecidos
 (`exemplo.com.golpe.io`). Valor estranho em `NAVEGADOR_NIVEL1` cai em `confirmar`.
+
+---
+
+## 4. Executor só de leitura (Fase 5)
+
+Código: `navegador_executor.py`; testes: `tests/test_fase5_navegador_executor.py` (driver falso, sem navegador real).
+**Pronto** como módulo; ainda **não** está ligado ao chat nem à pesquisa (o card `navegador` continua
+`disponivel: false`).
+
+### O que ele faz e o que ele não faz
+
+| Pode | Nunca |
+|---|---|
+| `abrir` (URL http/https pública), `ler` (texto da página, até 200 mil caracteres), `rolar` (até 5000 px), `esperar` (até 30 s, tempo fixo), `extrair` (texto dos elementos de um seletor, até 200) | clicar, digitar, enviar formulário, baixar arquivo, entrar em conta, ler ou gravar cookie/sessão, mudar user-agent, usar proxy, plugin "stealth", espera aleatória, tentar de novo depois de um bloqueio |
+
+O "nunca" é **por construção**: o driver (`DriverLeitura`) só tem `abrir`, `estado`, `texto`, `rolar`, `esperar`,
+`extrair` e `fechar`. Não existe caminho no código do executor para clicar ou digitar. Um teste lê o código-fonte e
+falha se aparecer chamada de clique, preenchimento, cookie, perfil persistente, `connect_over_cdp`, stealth ou
+`random`.
+
+### Ligar (desligado por padrão)
+
+```dotenv
+NAVEGADOR=desligado          # ligado = permite abrir páginas. Qualquer outro valor = desligado
+NAVEGADOR_INTERVALO_S=2      # segundos fixos entre ações; menos que 2 vira 2
+NAVEGADOR_NIVEL1=direto      # (Fase 4) ou confirmar
+NAVEGADOR_SITES_AUTENTICADOS= # (Fase 4) opt-in do nível 2 por domínio
+```
+
+O executor lê o `.env` e as variáveis de ambiente (estas por cima). Com `NAVEGADOR` diferente de `ligado`, criar o
+executor levanta `NavegadorDesligado` e nada abre. Navegador real (opcional, no PC):
+`uv sync --extra navegador` e `uv run playwright install chromium`. Sem isso, `PlaywrightDriver()` levanta
+`NavegadorIndisponivel` com essa instrução.
+
+### Ciclo de cada ação (`ExecutorNavegador.executar`)
+
+```text
+avaliar() -> travas do executor -> registro_da_decisao() (log v2) -> [aprovado] ritmo fixo -> agir (driver)
+          -> sinal_de_bloqueio() -> pós-condição -> registro do resultado (log v2)
+```
+
+1. **`avaliar()` primeiro**, com `autenticada`, `url_atual`, a `Politica` do `.env`, a lista de domínios (quando
+   houver) e o bloqueio da tarefa.
+2. **Travas do executor** sobre um `aprovado`: tipo fora de `abrir/ler/rolar/esperar/extrair` vira `negado` (um
+   clique de aba aprovado no nível 1 não roda na Fase 5); `ler/rolar/esperar/extrair` sem página aberta é `negado`;
+   `abrir` passa pela trava de rede interna (`research/seguranca.checar_url`) e pelo `robots.txt` do site.
+3. **Log antes de agir**: a linha `registro_da_decisao` (v2, com `nivel` e `desfecho`) é gravada antes de o driver
+   ser chamado, em `PEGASUS_DATA_DIR/navegador/<sessao>.jsonl`. Depois de agir, outra linha com `resultado`
+   (`ok`, `erro`, `devolver_para_pessoa` ou `parar`), `duracao_ms` e `estado` (`url`, `titulo`, `status`, `hash`
+   do texto lido; o texto em si não vai para o log).
+4. **Desfechos**:
+   - `aprovado`: age e devolve `Resultado(ok=True, dados=...)`. Os dados são conteúdo de fora: **dado, não ordem**.
+   - `aguardando_confirmacao` (nível 3 sempre; nível 1 com `NAVEGADOR_NIVEL1=confirmar`): **não age**. Guarda a ação
+     e devolve a `assinatura`. Só `confirmar(assinatura, True)` (o "sim" da pessoa, vindo da tela) libera, uma vez.
+     Com `acao=` diferente da pausada, o "sim" não vale. Antes de agir, reavalia (pode ter havido bloqueio ou troca de
+     página). **Nível 3 nunca roda na Fase 5**, nem com "sim": vira `negado` ("o executor da Fase 5 só lê").
+   - `negado`: não age (login, segredo, site não liberado no nível 2, endereço interno, robots.txt, orçamento,
+     ação inválida, "não" da pessoa).
+   - `bloqueado_anti_bot`: não age e **encerra a tarefa**.
+5. **Nível 2**: o executor considera a sessão autenticada **na dúvida**. Só é leitura pública (nível 1) quando o
+   driver garante perfil novo e vazio (`sessao_da_pessoa = False`, caso do `PlaywrightDriver`) e ninguém disse o
+   contrário. Driver que não sabe (`None`) ou usa a sessão da pessoa (`True`) cai no nível 2, e aí só lê nos
+   domínios de `NAVEGADOR_SITES_AUTENTICADOS`.
+6. **Bloqueio anti-robô**: depois de cada ação o executor olha status, título e texto (`sinal_de_bloqueio`).
+   401/403, 429, CAPTCHA, "verifique que você é humano" ou muro de login: grava `bloqueado_anti_bot`, devolve
+   `proximo: devolver_para_pessoa` **sem os dados da página**, e toda ação seguinte da mesma tarefa (inclusive uma
+   ação que estava pausada e recebe "sim") também é `bloqueado_anti_bot`, sem chamar o navegador. Sem nova
+   tentativa, sem trocar de site, IP, proxy ou navegador.
+7. **Pós-condição do `abrir`**: se a página redirecionou para fora da lista de domínios, ou (nível 2) para um site
+   não liberado, o que foi lido é descartado e o desfecho é `negado`.
+8. **Ritmo e orçamento**: intervalo fixo entre ações (`NAVEGADOR_INTERVALO_S`, mínimo 2 s), no máximo 10 páginas
+   por minuto por domínio (espera fixa até a janela abrir), no máximo 60 ações executadas por tarefa. Todos só
+   podem ser configurados para **menos** (mais devagar). Erro do navegador (tempo esgotado etc.) não repete.
+
+### O navegador real (`PlaywrightDriver`)
+
+Chromium sem janela, em perfil novo e vazio a cada execução (sem cookies, sem senha, sem `storage_state`), com o
+user-agent e a impressão digital normais do Chromium (sem disfarce) e sem proxy. Downloads recusados
+(`accept_downloads=False`), service workers bloqueados, caixas de diálogo da página fechadas, e navegação por POST
+(envio de formulário) ou para endereço interno abortada. É síncrono: dentro do servidor (FastAPI) terá de rodar numa
+thread separada (Fase 6).
+
+Teste manual no PC (com `NAVEGADOR=ligado` no `.env`):
+
+```bash
+uv run python navegador_executor.py https://example.com
+uv run python navegador_executor.py https://example.com --extrair h1
+```
+
+### Formato do resultado (`Resultado.para_dict()`)
+
+```json
+{"ok": true, "acao": "ler", "desfecho": "aprovado", "proximo": "executar", "motivo": "leitura", "nivel": 1,
+ "assinatura": "<sha256 da ação>", "url": "https://example.com/", "titulo": "Example Domain",
+ "dados": "Example Domain ...", "passo": 2}
+```

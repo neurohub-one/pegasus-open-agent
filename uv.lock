@@ -2683,6 +2683,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+navegador = [
+    { name = "playwright" },
+]
 pesquisa = [
     { name = "crawl4ai" },
 ]
@@ -2703,12 +2706,13 @@ requires-dist = [
     { name = "google-genai", specifier = ">=3.9,<4" },
     { name = "kokoro-onnx", specifier = ">=0.6.1,<0.7" },
     { name = "lancedb", specifier = ">=0.42,<0.43" },
+    { name = "playwright", marker = "extra == 'navegador'", specifier = ">=1.66,<2" },
     { name = "pymupdf", specifier = ">=2.3,<3" },
     { name = "pywinpty", marker = "sys_platform == 'win32'", specifier = ">=2.0,<4" },
     { name = "uvicorn", specifier = ">=0.56,<0.57" },
     { name = "websockets", specifier = ">=15" },
 ]
-provides-extras = ["pesquisa"]
+provides-extras = ["pesquisa", "navegador"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8" }]
