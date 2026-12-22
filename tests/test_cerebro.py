@@ -14,11 +14,13 @@ import urllib.error
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 if "PEGASUS_DATA_DIR" not in os.environ:
     _TMP = Path(tempfile.mkdtemp(prefix="pegasus_cerebro_"))
     os.environ["PEGASUS_DATA_DIR"] = str(_TMP / "data")
     os.environ["PEGASUS_ENV_PATH"] = str(_TMP / ".env")
+os.environ.setdefault("PEGASUS_OPENCODE_PROCURAR", "0")  # não enxerga o OpenCode instalado neste PC
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import config  # noqa: E402
@@ -264,11 +266,36 @@ class TestLocalNvidiaOpenCode(unittest.TestCase):
             (tmp / "ai.opencode.desktop" / "cli" / v).mkdir(parents=True)
             (tmp / "ai.opencode.desktop" / "cli" / v / "opencode-cli.exe").write_text("x")
         os.utime(tmp / "ai.opencode.desktop" / "cli" / "2.5.1-x64" / "opencode-cli.exe", (1, 1))
-        saved = os.environ.get("APPDATA")
-        os.environ["APPDATA"] = str(tmp)
-        self.addCleanup(lambda: os.environ.__setitem__("APPDATA", saved) if saved else os.environ.pop("APPDATA"))
         antigo = str(tmp / "ai.opencode.desktop" / "cli" / "1.0.0-x64" / "opencode-cli.exe")
-        self.assertEqual(oc.achar_cli(cfg_with(opencode_cli_path=antigo)).parent.name, "2.9.0-x64")
+        oc._cache.clear()
+        self.addCleanup(oc._cache.clear)
+        # Este teste é o da procura: liga ela e esconde o PATH, para um OpenCode de verdade no PC não atrapalhar.
+        with mock.patch.dict(os.environ, {"APPDATA": str(tmp), "PEGASUS_OPENCODE_PROCURAR": "1"}), \
+                mock.patch.object(oc.shutil, "which", return_value=None):
+            self.assertEqual(oc.achar_cli(cfg_with(opencode_cli_path=antigo)).parent.name, "2.9.0-x64")
+
+    def test_sem_procura_os_testes_nao_veem_o_opencode_do_pc(self):
+        """PEGASUS_OPENCODE_PROCURAR=0 (o padrão da suíte): PATH e AppData não contam; o caminho dado conta."""
+        oc._cache.clear()
+        self.addCleanup(oc._cache.clear)
+        tmp = Path(tempfile.mkdtemp())
+        no_pc = tmp / "ai.opencode.desktop" / "cli" / "9.9.9-x64" / "opencode-cli.exe"
+        no_pc.parent.mkdir(parents=True)
+        no_pc.write_text("x")
+        no_path = tmp / "bin" / "opencode-cli"
+        no_path.parent.mkdir()
+        no_path.write_text("x")
+        with mock.patch.dict(os.environ, {"APPDATA": str(tmp), "PEGASUS_OPENCODE_PROCURAR": "0"}), \
+                mock.patch.object(oc.shutil, "which", return_value=str(no_path)):
+            self.assertIsNone(oc.achar_cli(cfg_with(opencode_cli_path="")))
+            self.assertEqual(providers.chat_chain({**cfg_with(), "groq_api_key": GROQ_KEY}), ["groq"])
+            dado = tmp / "dado" / "opencode-cli.exe"
+            dado.parent.mkdir()
+            dado.write_text("x")
+            self.assertEqual(oc.achar_cli(cfg_with(opencode_cli_path=str(dado))), dado)
+        with mock.patch.dict(os.environ, {"APPDATA": str(tmp), "PEGASUS_OPENCODE_PROCURAR": "1"}), \
+                mock.patch.object(oc.shutil, "which", return_value=str(no_path)):
+            self.assertEqual(oc.achar_cli(cfg_with(opencode_cli_path="")), no_path)  # no app, procura
 
 
 class TestPesquisaComGroq(unittest.TestCase):

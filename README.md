@@ -54,6 +54,8 @@ antigo de `app\data\` para lá, sem apagar o original. Veja [docs/DADOS_E_BACKUP
 `uv run python -m unittest discover -s tests -v` (Groq simulada; não precisa de chave).
 Ou `uv run pytest` (o pytest vem no grupo de desenvolvimento, instalado pelo `uv sync`).
 Varredura de segredos: `python scripts/check_secrets.py --all`.
+Os testes não enxergam o OpenCode instalado no PC (`PEGASUS_OPENCODE_PROCURAR=0`, posto por cada teste): passam
+igual com ou sem ele. O Pegasus em uso continua achando o OpenCode sozinho.
 
 Especificação completa em `docs/`. O que pode ir para as APIs de IA e o que nunca sai do computador: [docs/PRIVACIDADE.md](docs/PRIVACIDADE.md).
 

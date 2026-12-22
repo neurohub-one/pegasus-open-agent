@@ -6,6 +6,10 @@ numa pasta vazia do próprio Pegasus, e usa o texto que voltar. Não tem ferrame
 
 As funções `achar_cli`, `achar_db` e `pasta_trabalho` também servem à ponte do OpenCode: o caminho padrão do
 executável tinha a versão escrita nele (`cli\\2.5.1-x64`) e quebrava a cada atualização do OpenCode Desktop.
+
+Procura automática: além do OPENCODE_CLI_PATH, o Pegasus olha o PATH, as versões do OpenCode Desktop no AppData e
+~/.opencode/bin. A variável de ambiente PEGASUS_OPENCODE_PROCURAR=0 desliga essa procura e vale só o caminho dado.
+Os testes desligam a procura para não enxergar o OpenCode instalado no PC de quem roda a suíte (no app, fica ligada).
 """
 from __future__ import annotations
 
@@ -33,11 +37,19 @@ _cache: dict = {}
 _lock = threading.Lock()
 
 
+def _procurar_sozinho() -> bool:
+    """False com PEGASUS_OPENCODE_PROCURAR=0 (os testes usam): aí só vale o OPENCODE_CLI_PATH."""
+    valor = os.environ.get("PEGASUS_OPENCODE_PROCURAR", "").strip().lower()
+    return valor not in ("0", "false", "nao", "não", "desligado", "off")
+
+
 def _candidatos_cli(cfg: dict) -> list[Path]:
     out = []
     fixo = str(cfg.get("opencode_cli_path") or "").strip()
     if fixo:
         out.append(Path(fixo).expanduser())
+    if not _procurar_sozinho():
+        return out
     for nome in ("opencode", "opencode-cli"):
         achado = shutil.which(nome)
         if achado:
@@ -52,7 +64,7 @@ def _candidatos_cli(cfg: dict) -> list[Path]:
 
 def achar_cli(cfg: dict) -> Path | None:
     """O executável do OpenCode: o do .env se existir; senão o do PATH; senão a versão mais nova do Desktop."""
-    chave = ("cli", str(cfg.get("opencode_cli_path") or ""))
+    chave = ("cli", str(cfg.get("opencode_cli_path") or ""), _procurar_sozinho())
     with _lock:
         c = _cache.get(chave)
         if c and time.monotonic() - c[0] < 60 and (c[1] is None or c[1].is_file()):

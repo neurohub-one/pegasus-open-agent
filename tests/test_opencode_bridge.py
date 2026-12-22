@@ -13,6 +13,7 @@ os.environ["PEGASUS_DATA_DIR"] = str(TMP / "data")
 os.environ["PEGASUS_ENV_PATH"] = str(TMP / ".env")
 # Rodando o arquivo direto, o 1º argumento pode apontar outra instalação. Em `unittest discover` o
 # sys.argv é do unittest (`discover`, `-s`...), então nunca é lido aqui.
+os.environ.setdefault("PEGASUS_OPENCODE_PROCURAR", "0")  # não enxerga o OpenCode instalado neste PC
 sys.path.insert(0, sys.argv.pop(1) if __name__ == "__main__" and len(sys.argv) > 1
                 else str(Path(__file__).resolve().parent.parent))
 
