@@ -32,6 +32,9 @@ python scripts/trazer_agentes_opencode.py --fundir-video            # só mostra
 python scripts/trazer_agentes_opencode.py --fundir-video --gravar   # grava os 6 .md aqui, já limpos
 ```
 
+O passo a passo completo, com a revisão manual, a conferência de segredos, os testes e a limpeza opcional do
+Notion, está em [docs/GUIA.md](../../docs/GUIA.md), seção "Trazer os 6 agentes do OpenCode para o repositório".
+
 O script lê a pasta de agentes do OpenCode (`OPENCODE_AGENTS_DIR`), troca chaves por `<CHAVE_REMOVIDA>` e caminhos
 do PC por `<PASTA_DO_USUARIO>`, confere com `scripts/check_secrets.py` (arquivo com algo suspeito não é gravado) e,
 com `--fundir-video`, junta as instruções do `video.md` no fim do `copy.md`, numa seção própria (uma vez só). Ele

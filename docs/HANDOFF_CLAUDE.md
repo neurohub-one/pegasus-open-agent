@@ -1,6 +1,8 @@
 # HANDOFF_CLAUDE.md — Guia e 3 Prompts Cirúrgicos (Claude Pro · Sonnet 5.5 Médio)
 
 > **Documento histórico.** O estado atual (Fase 3, 22/12/2026): **6 agentes** no OpenCode (`gerente`, `estrategista`, `copy`, `pesquisador`, `dev`, `revisor`; o `video` foi fundido ao `copy` e um pedido com `video` vai para o `copy`); o **Notion saiu**: o cofre do Obsidian é a única fonte; o `--auto` do OpenCode só entra conforme `OPENCODE_AUTO` (padrão `pasta`). Contratos atuais em [CONTRATOS.md](CONTRATOS.md), seção 7.
+>
+> **Fase 4 (22/12/2026):** card de intenção na tela nova (`proposta_agente`), permissões do navegador em 3 níveis ([INTENCAO_E_NAVEGADOR.md](INTENCAO_E_NAVEGADOR.md), seção 3) e o passo a passo para trazer os 6 agentes do PC para `agentes/opencode/` ([GUIA.md](GUIA.md), "Trazer os 6 agentes do OpenCode para o repositório"). Contratos em [CONTRATOS.md](CONTRATOS.md), seção 8.
 
 ## 0. Preparação do Projeto "Pegasus" no Claude Pro (fazer 1 vez)
 

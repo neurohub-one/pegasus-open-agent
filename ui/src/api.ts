@@ -183,6 +183,8 @@ export interface ChatDone {
   provider?: string;
   reasoning?: string;
   sources?: Source[];
+  /** Fase 3/4: "Deseja acionar o agente X?" (só proposta; validada em intencao.ts). Também em meta da mensagem. */
+  proposta_agente?: unknown;
 }
 
 export type StreamEvent =

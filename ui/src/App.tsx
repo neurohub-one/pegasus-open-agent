@@ -35,6 +35,8 @@ import { SidePanel } from './components/SidePanel';
 import { PanelLeft, SquareTerminal } from 'lucide-react';
 import { ModoMenu } from './components/ModoMenu';
 import { PastaPicker } from './components/PastaPicker';
+import { PropostaAgenteCard } from './components/PropostaAgenteCard';
+import { acaoDoAlvo, ignorar, perguntaOriginal, propostaVisivel } from './intencao';
 import { Sidebar } from './components/Sidebar';
 import { SpecView, type SpecSource } from './components/SpecView';
 import { PrimeiroUso } from './components/PrimeiroUso';
@@ -46,6 +48,15 @@ import { applyTheme, savedTheme, type Theme } from './theme';
 const DRAFT_ID = '__rascunho__';
 const OC_AGENT_KEY = 'pegasus.ocAgent'; // mesma chave da tela antiga
 const OC_POLL_MS = 2500;
+
+/** localStorage quando existe (o card de intenção guarda ali o que a pessoa ignorou). */
+function armazenamento(): Storage | undefined {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+}
 
 function savedOcAgent(): string {
   try {
@@ -93,6 +104,11 @@ export function App() {
     api.getConfig().then((c) => setTerminalShell(c.terminal_shell || 'powershell')).catch(() => undefined);
   }, []);
   const [pastaVersao, setPastaVersao] = useState(0);
+  // Fase 4: card de intenção. `tratadas` = respostas cujo card já foi acionado nesta janela; `pastaPendente` = a
+  // mensagem que segue com as mãos depois que a pessoa escolher a pasta pelo card.
+  const [tratadas, setTratadas] = useState<ReadonlySet<string>>(() => new Set());
+  const [, setIgnoradasVersao] = useState(0);
+  const [pastaPendente, setPastaPendente] = useState<{ chatId: string; texto: string; modo: Mode } | null>(null);
   const [folders, setFolders] = useState<VaultFolder[]>([]);
   const [search, setSearch] = useState('');
   const [projects, setProjects] = useState<Project[]>([]);
@@ -334,7 +350,7 @@ export function App() {
     setTheme(t);
   };
 
-  const send = async (text: string, mode: Mode): Promise<string | null> => {
+  const send = async (text: string, mode: Mode, extra: { pesquisaProfunda?: boolean } = {}): Promise<string | null> => {
     if (ocMode) {
       await sendOc(text);
       return null;
@@ -360,7 +376,7 @@ export function App() {
           project_id: activeId ? undefined : draftProjectId,
           pinned_notes: pinned.map((n) => n.path),
           ...(thinkMore ? { raciocinio: 'longo' as const } : {}),
-          ...(pesquisaProfunda ? { pesquisa_profunda: true } : {}),
+          ...(pesquisaProfunda || extra.pesquisaProfunda ? { pesquisa_profunda: true } : {}),
           ...(modoConversa ? { modo_conversa: modoConversa } : {}),
           ...(provedor ? { provedor } : {}),
         },
@@ -451,6 +467,34 @@ export function App() {
     await api.vincularPasta(activeId, pasta);
     await refreshChats();
     setPastaVersao((n) => n + 1);
+    // Fase 4: a pessoa confirmou "Pastas e Terminal" no card e escolheu a pasta: a mensagem segue com as mãos.
+    const pend = pastaPendente;
+    setPastaPendente(null);
+    if (pasta && pend && pend.chatId === activeId) void send(pend.texto, pend.modo);
+  };
+  const cardIntencao = view.kind === 'chat' && !ocMode
+    ? propostaVisivel(messages, { chatId: activeId, ocupado: busy, tratadas, guardado: armazenamento() })
+    : null;
+  const confirmarIntencao = () => {
+    if (!cardIntencao) return;
+    const { msgId, proposta } = cardIntencao;
+    const resposta = messages.find((m) => m.id === msgId);
+    const texto = perguntaOriginal(messages, msgId);
+    const modo: Mode = resposta?.mode === 'avaliar' ? 'avaliar' : 'rapido';
+    const acao = acaoDoAlvo(proposta);
+    if (acao === 'nenhuma' || !texto) return;
+    setTratadas((t) => new Set(t).add(msgId));
+    if (acao === 'refazer_com_pesquisa') void send(texto, modo, { pesquisaProfunda: true });
+    else if (acao === 'escolher_pasta' && activeId) {
+      setPastaPendente({ chatId: activeId, texto, modo });
+      setPastaSinal((n) => n + 1);
+    }
+  };
+  const ignorarIntencao = () => {
+    if (!cardIntencao) return;
+    ignorar(activeId, cardIntencao.proposta.alvo, armazenamento());
+    setTratadas((t) => new Set(t).add(cardIntencao.msgId));
+    setIgnoradasVersao((n) => n + 1);
   };
   const chatProject = projects.find((x) => x.id === (activeId ? activeChat?.project_id : draftProjectId)) || null;
   const viewProject = view.kind === 'project' && view.id ? projects.find((x) => x.id === view.id) || null : null;
@@ -543,7 +587,13 @@ export function App() {
             <div className="topbar-tools">
               {modosConversa.length > 0 && <ModoMenu modos={modosConversa} atual={modoConversa} onEscolher={setModoConversa} />}
               {activeId && (
-                <PastaPicker atual={activeChat?.pasta || ''} herdada={chatProject?.pasta || ''} onEscolher={vincularPasta} abrirSinal={pastaSinal} />
+                <PastaPicker
+                    atual={activeChat?.pasta || ''}
+                    herdada={chatProject?.pasta || ''}
+                    onEscolher={vincularPasta}
+                    abrirSinal={pastaSinal}
+                    onFechar={() => setPastaPendente(null)}
+                  />
               )}
               {activeId && (
                 <button type="button" className="icon-btn" aria-label="Abrir o terminal" title="Terminal na pasta da conversa (Ctrl+')"
@@ -660,6 +710,14 @@ export function App() {
                 }
               />
                 ))}
+                {cardIntencao && (
+                  <PropostaAgenteCard
+                    key={cardIntencao.msgId}
+                    proposta={cardIntencao.proposta}
+                    onConfirmar={confirmarIntencao}
+                    onIgnorar={ignorarIntencao}
+                  />
+                )}
                 {ocWaiting && <OcLiveView live={ocLive} />}
                 {chatErro && !busy && (
                   <ErroChat
