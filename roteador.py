@@ -43,6 +43,31 @@ QUEM_E = re.compile(r"\b(?i:quem\s+(?:é|e|foi|era)\s+(?:o\s+|a\s+)?)[A-ZÁÉÍ�
 PROFUNDO = ("a fundo", "profund", "detalhad", "completa", "hyper research", "relatorio")
 
 
+# 22/12/2026, ideia do Open Ultron (_prefetch): pergunta sobre algo que muda (hoje, preço, placar, notícia) tem
+# a pesquisa leve feita ANTES do modelo, porque modelo fraco responde de memória em vez de chamar a ferramenta.
+ATUAL = ("hoje", "agora", "nesta semana", "essa semana", "este mes", "esse ano", "este ano", "ontem", "amanha",
+         "quanto custa", "quanto ta", "quanto esta", "preco d", "valor d", "cotacao", "dolar", "euro", "bitcoin",
+         "quem ganhou", "placar", "resultado d", "previsao do tempo", "clima em", "tempo em", "temperatura em",
+         "ultimas noticias", "noticias", "aconteceu", "lancou", "lancamento", "ultima versao", "versao mais recente",
+         "latest", "current price", "news", "who won", "weather")
+# Pergunta sobre a própria pessoa, as notas ou o Pegasus não é pergunta da web.
+PESSOAL = re.compile(r"\b(?:eu|me|meu|minha|meus|minhas|comigo|nota|notas|vault|cofre|memoria|lembr\w*|anota\w*|"
+                     r"projeto|tarefa|agenda|pegasus|voce|vc)\b")
+
+
+def pesquisa_antecipada(message: str) -> bool:
+    """A mensagem pede um fato atual da web que vale buscar antes do modelo (pesquisa leve)?"""
+    text = vault.normalize_text(message or "")
+    if len(text.split()) < 2:
+        return False
+    dica = pesquisa(message)
+    if dica == "profundo":
+        return False  # pesquisa a fundo: o modelo chama o modo profundo
+    if dica:  # pediu web com todas as letras ("pesquisa", "na internet", "quem é Fulano")
+        return True
+    return any(k in text for k in ATUAL) and not PESSOAL.search(text)
+
+
 def pesquisa(message: str) -> str | None:
     """None, "rapido" ou "profundo"."""
     text = vault.normalize_text(message)

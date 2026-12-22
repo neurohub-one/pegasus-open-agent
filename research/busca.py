@@ -174,6 +174,51 @@ def _normalizar(itens) -> list[dict]:
     return out
 
 
+# Buscadores que o ddgs consulta AO MESMO TEMPO; fica valendo o primeiro que devolver resultado. Antes era uma
+# chamada só (backend "auto", que tenta um por vez): quando o primeiro bloqueava, a busca inteira falhava (no PC do
+# Lucas, em 20/12/2026, DDGSException em toda busca). Ideia do Open Ultron (web_search em ultron_brain.py, Apache
+# 2.0): cada buscador gratuito falha muito sozinho, mas é raro todos falharem juntos.
+BACKENDS_PARALELOS = (("auto", "br-pt"), ("bing", "br-pt"), ("google", "br-pt"), ("yahoo", "us-en"),
+                      ("brave", "br-pt"), ("yandex", "us-en"))
+PRAZO_PARALELO_S = 12  # tempo máximo esperando o primeiro buscador que responder
+
+
+def _ddgs_paralelo(ddgs_cls, consulta: str, n: int, backends=BACKENDS_PARALELOS,
+                   prazo: float = PRAZO_PARALELO_S) -> list:
+    """Pergunta aos buscadores ao mesmo tempo e devolve a lista do primeiro que achar algo.
+
+    Se todos falham, levanta o último erro (a pesquisa avisa e o chat segue). Se algum respondeu vazio, devolve [].
+    Os que ficaram para trás são abandonados (não seguram a resposta)."""
+    import concurrent.futures as cf
+
+    def um(backend: str, regiao: str):
+        return ddgs_cls(timeout=TIMEOUT).text(consulta, region=regiao, safesearch="moderate", max_results=n,
+                                             backend=backend) or []
+
+    pool = cf.ThreadPoolExecutor(max_workers=len(backends), thread_name_prefix="busca")
+    tarefas = {pool.submit(um, b, r): b for b, r in backends}
+    erro, respondeu = None, False
+    try:
+        for t in cf.as_completed(tarefas, timeout=prazo):
+            try:
+                achados = t.result()
+            except Exception as e:  # este buscador bloqueou ou caiu; outro pode responder
+                erro = e
+                log.info("Busca reserva: %s falhou (%s).", tarefas[t], type(e).__name__)
+                continue
+            respondeu = True
+            if achados:
+                log.info("Busca reserva: resposta de %s.", tarefas[t])
+                return achados
+    except cf.TimeoutError:
+        erro = erro or TimeoutError(f"nenhum buscador respondeu em {prazo:g} s")
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    if erro is not None and not respondeu:
+        raise erro
+    return []
+
+
 class BuscadorReserva:
     """Reserva sem Docker: a biblioteca `ddgs`. Mesmo jeito de usar do Buscador (buscar, disponivel)."""
 
@@ -208,7 +253,7 @@ class BuscadorReserva:
         except ImportError as e:
             raise BuscaErro("A busca reserva (ddgs) não está instalada. Rode `uv sync` na pasta do Pegasus.",
                             "reserva_ausente") from e
-        return DDGS(timeout=TIMEOUT).text(consulta, region="br-pt", safesearch="moderate", max_results=n) or []
+        return _ddgs_paralelo(DDGS, consulta, n)
 
     def buscar(self, consulta: str, n: int = 8) -> list[dict]:
         consulta = " ".join(str(consulta or "").split())[:300]

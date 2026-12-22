@@ -89,3 +89,79 @@ def split_system(system: str) -> tuple[str, str]:
 
 def plain_system(system: str) -> str:
     return (system or "").replace(SYSTEM_SPLIT, "\n")
+
+
+# ------------------------------------------------------------------ chamada de ferramenta escrita como texto
+#
+# Modelos gratuitos (Groq, NVIDIA, modelos locais) às vezes escrevem a chamada de ferramenta no texto em vez de
+# mandá-la no campo próprio: "<function=create_note>{...}</function>", "<tool_call>{"name": ...}</tool_call>" ou
+# "<function=x><parameter=y>valor</parameter></function>". A Groq ainda recusa o pedido com erro 400
+# "tool_use_failed" quando isso acontece. Sem tratar, a pessoa via o erro ou o texto cru e nada era feito.
+# Ideia do Open Ultron (_text_tool_calls em ultron_brain.py, Apache 2.0; créditos em THIRD_PARTY_NOTICES.md).
+# Só vira chamada o que tem o nome de uma ferramenta oferecida naquela rodada; o resto fica como texto.
+
+import json as _json  # noqa: E402
+import re as _re  # noqa: E402
+
+_TOOL_CALL_JSON = _re.compile(r"<tool_call>\s*(\{.*?\})\s*(?:</tool_call>|$)", _re.S)
+_FUNCTION = _re.compile(r"<function[=\s]+[\"']?([\w.\-]+)[\"']?\s*>?(.*?)(?:</function>|(?=<function[=\s])|$)", _re.S)
+_PARAM = _re.compile(r"<parameter[=\s]+[\"']?([\w.\-]+)[\"']?\s*>(.*?)</parameter>", _re.S)
+INICIO_CHAMADA_TEXTO = _re.compile(r"<(?:tool_call|function[=\s])", _re.I)
+
+
+def _valor(v: str):
+    v = v.strip()
+    try:
+        return _json.loads(v)
+    except ValueError:
+        return v
+
+
+def _objeto(texto: str) -> dict | None:
+    texto = texto.strip()
+    if not texto.startswith("{"):
+        return None
+    try:
+        dado = _json.JSONDecoder().raw_decode(texto)[0]
+    except ValueError:
+        return None
+    return dado if isinstance(dado, dict) else None
+
+
+def chamadas_em_texto(texto: str, nomes) -> tuple[str, list]:
+    """(texto sem as chamadas, [{"id", "name", "input"}]) das chamadas escritas no texto, só de ferramentas em
+    `nomes`. Sem chamada válida, devolve o texto como veio e lista vazia."""
+    nomes = set(nomes or ())
+    if not texto or not nomes or not INICIO_CHAMADA_TEXTO.search(texto):
+        return texto, []
+    calls, trechos = [], []
+    for m in _TOOL_CALL_JSON.finditer(texto):
+        dado = _objeto(m.group(1))
+        if not dado:
+            continue
+        nome = str(dado.get("name") or "")
+        args = dado.get("arguments", dado.get("parameters", {}))
+        if isinstance(args, str):
+            args = _objeto(args) or {}
+        if nome in nomes and isinstance(args, dict):
+            calls.append({"id": f"texto_{len(calls)}", "name": nome, "input": args})
+            trechos.append(m.span())
+    if not calls:
+        for m in _FUNCTION.finditer(texto):
+            nome, corpo = m.group(1), m.group(2) or ""
+            if nome not in nomes:
+                continue
+            args = _objeto(corpo)
+            if args is None:
+                args = {k: _valor(v) for k, v in _PARAM.findall(corpo)}
+            calls.append({"id": f"texto_{len(calls)}", "name": nome, "input": args})
+            trechos.append(m.span())
+    if not calls:
+        return texto, []
+    limpo, fim = [], 0
+    for a, b in trechos:
+        limpo.append(texto[fim:a])
+        fim = b
+    limpo.append(texto[fim:])
+    resto = _re.sub(r"</?tool_call>", "", "".join(limpo))
+    return resto.strip(), calls
