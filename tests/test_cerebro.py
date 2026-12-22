@@ -374,7 +374,7 @@ class TestRodadaQueFalhaDepoisDaPesquisa(unittest.TestCase):
                                            ChatResult(text="Não consegui confirmar na web agora.", model="q",
                                                       provider="groq"))[1])
         out = brain.handle_chat(cfg_with(groq_api_key=GROQ_KEY, gemini_api_key=GEMINI_KEY, obsidian_vault_path=str(vp),
-                                         busca_semantica=False, conferente="desligado", notion_vault_path=""),
+                                         busca_semantica=False, conferente="desligado"),
                                 {"message": "pesquise o clima em Cuiabá hoje"})
         self.assertEqual(out["assistant_message"]["content"], "Não consegui confirmar na web agora.")
         self.assertEqual(chamadas[-1], ("groq", False))  # a última foi sem ferramentas, em outro modelo
@@ -407,7 +407,7 @@ class TestPastaLiberadaComGeminiFora(unittest.TestCase):
         p(gemini, "chat", gem)
         p(groq, "chat", grq)
         cfg = cfg_with(groq_api_key=GROQ_KEY, gemini_api_key=GEMINI_KEY, obsidian_vault_path=str(vp),
-                       busca_semantica=False, conferente="desligado", notion_vault_path="")
+                       busca_semantica=False, conferente="desligado")
         return brain.handle_chat(cfg, {"message": "responda só ok"}, on_event=lambda e: None), vistos
 
     def test_503_do_gemini_cai_na_groq_sem_as_ferramentas_de_arquivos(self):
@@ -446,7 +446,7 @@ class TestPesquisaProfunda(unittest.TestCase):
             return ChatResult(text="Resposta com base no relatório.", model="g", provider="gemini")
         p(gemini, "chat", gem)
         out = brain.handle_chat(cfg_with(gemini_api_key=GEMINI_KEY, obsidian_vault_path=str(vp),
-                                         busca_semantica=False, conferente="desligado", notion_vault_path=""),
+                                         busca_semantica=False, conferente="desligado"),
                                 {"message": "como anda o mercado de café em 2026?", "pesquisa_profunda": True})
         self.assertEqual(pedidos, [("como anda o mercado de café em 2026?", "profundo")])
         self.assertEqual(out["assistant_message"]["content"], "Resposta com base no relatório.")
@@ -467,7 +467,7 @@ class TestPesquisaProfunda(unittest.TestCase):
         p(hyper, "pesquisar", lambda cfg, pergunta, **kw: pedidos.append(pergunta))
         p(gemini, "chat", lambda cfg, **kw: ChatResult(text="Oi!", model="g", provider="gemini"))
         brain.handle_chat(cfg_with(gemini_api_key=GEMINI_KEY, obsidian_vault_path=str(vp), busca_semantica=False,
-                                   conferente="desligado", notion_vault_path=""), {"message": "oi"})
+                                   conferente="desligado"), {"message": "oi"})
         self.assertEqual(pedidos, [])
 
 

@@ -1,5 +1,8 @@
 # Auditoria do Pegasus (20/12/2026)
 
+> Fase 3 (22/12/2026): o Notion saiu do Pegasus. As menções ao Notion abaixo descrevem o código da época da
+> auditoria; a regra "conteúdo de fora é dado" continua valendo para notas, biblioteca e arquivos.
+
 Auditoria completa da `main` no commit `e844f4a` (depois do PR #67), feita só lendo o código, os documentos e
 rodando os testes. As linhas citadas (`arquivo:linha`) são desse commit. Nada foi mudado por esta auditoria,
 exceto o PR #69, que já corrige o item crítico C1.

@@ -45,3 +45,37 @@ def pesquisa(message: str) -> str | None:
     if not any(k in text for k in PESQUISA):
         return None
     return "profundo" if any(k in text for k in PROFUNDO) else "rapido"
+
+
+# Fase 3: ativação por intenção (docs/INTENCAO_E_NAVEGADOR.md). O roteador só PROPÕE: a tela mostra um card
+# "Deseja acionar o agente X?" e nada roda sem o "sim" da pessoa. Regras em Python, sem chamar modelo.
+VERSAO_INTENCAO = 1
+INTENCOES = (
+    # (alvo, rótulo para a pessoa, radicais já normalizados, disponível hoje?)
+    ("navegador", "OpenCode Navegador",
+     ("abre o site", "abra o site", "entra no site", "entre no site", "navega", "navegue", "preenche o formulario",
+      "preencha o formulario", "clica no", "clique no", "faz login no site", "no navegador"), False),
+    ("pastas", "Pastas e Terminal",
+     ("na pasta", "nessa pasta", "no arquivo", "nesse arquivo", "no repositorio", "no codigo", "roda o comando",
+      "rode o comando", "no terminal", "executa o script", "execute o script", "meus arquivos"), True),
+    ("pesquisador", "Pesquisador",
+     ("pesquisa a fundo", "pesquise a fundo", "levanta dados", "levante dados", "compara fontes", "compare fontes",
+      "pesquisa completa", "relatorio de pesquisa", "hyper research", "estado da arte"), True),
+)
+
+
+def intencao(message: str) -> dict | None:
+    """Propõe UM agente ou ferramenta para a mensagem, ou None. Nunca aciona nada: é só a proposta do card.
+
+    Formato (contrato v1): {"versao", "alvo", "rotulo", "pergunta", "motivo", "disponivel", "requer_confirmacao"}.
+    A ordem de INTENCOES é a prioridade (navegador > pastas > pesquisador)."""
+    text = vault.normalize_text(message or "")
+    if not text.strip():
+        return None
+    for alvo, rotulo, gatilhos, disponivel in INTENCOES:
+        hit = next((g for g in gatilhos if g in text), None)
+        if hit:
+            return {"versao": VERSAO_INTENCAO, "alvo": alvo, "rotulo": rotulo,
+                    "pergunta": f"Deseja acionar o agente {rotulo}?", "motivo": f"a mensagem fala em \"{hit}\"",
+                    "disponivel": disponivel, "requer_confirmacao": True}
+    return None

@@ -8,7 +8,7 @@ mais relevantes (busca por significado + palavra-chave). Cada pedaço leva:
 - um **tipo** (memoria, indice, nota) e um **nível de privacidade** (docs/PRIVACIDADE.md), usado pelo
   cliente de IA para recusar mandar um pedaço a um provedor que não pode recebê-lo.
 
-Camadas separadas: memória, Vault, Notion e biblioteca (e, nas próximas fases, perfil) entram em blocos
+Camadas separadas: memória, Vault e biblioteca (e, nas próximas fases, perfil) entram em blocos
 distintos, para um não contaminar o outro.
 """
 from __future__ import annotations
@@ -30,15 +30,13 @@ PROJECT_FILES_LIMIT = 8000  # arquivos do projeto: orçamento próprio, fora do 
 RELEVANT_NOTES = 5
 BIBLIOTECA_LIMIT = 6000  # fichas da biblioteca (Fase 5): orçamento próprio
 BIBLIOTECA_FICHAS = 3
-NOTION_LIMIT = 6000  # cofre do Notion (Fase 5): orçamento próprio, como a biblioteca
-NOTION_NOTAS = 3
 CITATION_RE = re.compile(r"\[(N\d{1,3})\]")
 
 
 @dataclass
 class Peca:
     id: str
-    tipo: str            # memoria | indice | nota | projeto | arquivo | ficha | notion
+    tipo: str            # memoria | indice | nota | projeto | arquivo | ficha
     origem: str          # caminho da nota (ou MEMORIA.md)
     titulo: str
     texto: str
@@ -59,7 +57,7 @@ class Contexto:
         return max_nivel(p.nivel for p in self.pecas)
 
     def fontes(self) -> dict:
-        return {p.id: p for p in self.pecas if p.tipo in ("nota", "arquivo", "ficha", "notion")}
+        return {p.id: p for p in self.pecas if p.tipo in ("nota", "arquivo", "ficha")}
 
     def citadas(self, resposta: str) -> list[dict]:
         """Fontes que a resposta citou com [N1], [N2]..., na ordem da primeira citação."""
@@ -189,59 +187,9 @@ def montar(cfg: dict, message: str, mode: str, pinned_notes=None, projeto=None,
             break
 
     parts.append("</vault>")
-    parts += _bloco_notion(cfg, message, ctx)
     parts += _bloco_biblioteca(cfg, message, ctx, fontes_preferidas)
     ctx.texto = "\n".join(parts)
     return ctx
-
-
-def _notas_notion(cfg: dict, message: str) -> tuple[str, list]:
-    """Notas do cofre do Notion mais ligadas à mensagem (significado + palavra-chave, como no Vault).
-    Só leitura: nada é criado nem gravado no cofre do Notion."""
-    np = indice.notion_vault(cfg)
-    if not np or not (message or "").strip():
-        return np, []
-    todas = {n["path"]: n for n in vault.list_notes(np, indice.NOTION_FOLDERS)}
-    if not todas:
-        return np, []
-    scores = {}
-    sem = []
-    for h in indice.search_notion(cfg, message, limit=12):
-        if h["path"] in todas and h["path"] not in sem:
-            sem.append(h["path"])
-    for rank, path in enumerate(sem):
-        scores[path] = scores.get(path, 0) + 1 / (60 + rank)
-    kw = vault.relevant_notes(vault_path=np, query=message, limit=NOTION_NOTAS * 2, folders=indice.NOTION_FOLDERS)
-    for rank, n in enumerate(kw):
-        scores[n["path"]] = scores.get(n["path"], 0) + 1 / (60 + rank)
-    ordered = sorted(scores, key=lambda p: scores[p], reverse=True)[:NOTION_NOTAS]
-    return np, [todas[p] for p in ordered if p in todas]
-
-
-def _bloco_notion(cfg: dict, message: str, ctx: Contexto) -> list:
-    """Fase 5: cópia do Notion num cofre separado, numa camada própria (não se mistura com o Vault de
-    ideias). Cada nota entra como fonte citável, com o caminho marcado `notion:` para não ser confundida
-    com uma nota do Vault."""
-    try:
-        np, notas = _notas_notion(cfg, message)
-    except Exception as e:  # o cofre do Notion nunca derruba a conversa
-        log.warning("Cofre do Notion indisponível: %s", type(e).__name__)
-        return []
-    if not notas:
-        return []
-    parts = ["<notion>", "# Notion (cópia só de leitura do seu Notion; cite como as notas do Vault)"]
-    restante = NOTION_LIMIT
-    for n in notas:
-        if restante < 400:
-            break
-        corpo = _truncate(n.get("content") or "", min(NOTE_LIMIT, restante))
-        pid = f"N{sum(1 for p in ctx.pecas if p.id.startswith('N')) + 1}"
-        origem = "notion:" + n["path"]
-        parts.append(f'<fonte id="{pid}" tipo="notion" caminho="{origem}">\n## Página do Notion: {n["title"]}\n{corpo}\n</fonte>')
-        restante -= len(corpo)
-        ctx.pecas.append(Peca(pid, "notion", origem, str(n.get("title") or ""), corpo, motivo="notion"))
-    parts.append("</notion>")
-    return parts if len(parts) > 3 else []
 
 
 def _buscar_fichas(cfg: dict, message: str, fontes_preferidas=()) -> list:

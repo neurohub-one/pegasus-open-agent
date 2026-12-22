@@ -21,8 +21,7 @@ const ACTION_LABEL: Record<string, string> = {
 };
 
 function sourceLabel(s: Source): string {
-  const nome = String(s.title || s.path || s.url || 'fonte');
-  return s.tipo === 'notion' ? `Notion: ${nome}` : nome;
+  return String(s.title || s.path || s.url || 'fonte');
 }
 
 type Pending = Action & { path: string; old_content: string; new_content: string };

@@ -32,7 +32,7 @@ class TestStatus(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="pegasus_status_vault_"))
         self.cfg = {**config.load_config(), "obsidian_vault_path": str(self.tmp), "anthropic_api_key": "",
                     "gemini_api_key": "", "groq_api_key": "", "busca_semantica": False, "maos_pastas": "",
-                    "pesquisa": "desligado", "notion_vault_path": "", "opencode_cli_path": "", "local_ia_url": "desligado", "nvidia_api_key": ""}
+                    "pesquisa": "desligado", "opencode_cli_path": "", "local_ia_url": "desligado", "nvidia_api_key": ""}
 
     def test_sem_chave_nenhuma_a_conversa_fica_quebrada_e_diz_o_que_falta(self):
         it = _por_id(diagnostico.geral(self.cfg))

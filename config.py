@@ -29,9 +29,13 @@ PESQUISA_MODOS = ["auto", "desligado"]
 LEITORES = ["auto", "crawl4ai", "simples"]
 PESQUISA_RESERVAS = ["ddgs", "desligado"]
 MAOS_MODOS = ["auto", "desligado"]
+# Fase 3: quando o OpenCode roda com --auto (aprova sozinho o que o opencode.json não nega). "pasta" = só na pasta de
+# trabalho do OpenCode ou numa pasta de MAOS_PASTAS (nunca no Vault); "sempre" = como antes; "nunca" = sem --auto.
+OPENCODE_AUTO_MODOS = ["pasta", "sempre", "nunca"]
 # Chaves de API: nunca aparecem em resposta, log, nota ou commit (só mascaradas).
-SECRET_KEYS = ("groq_api_key", "anthropic_api_key", "gemini_api_key", "notion_api_token", "nvidia_api_key")
-KEY_PREFIX = {"groq_api_key": "gsk_", "anthropic_api_key": "sk-ant-", "gemini_api_key": "AIza", "notion_api_token": "ntn_",
+# Fase 3: o Notion saiu (o cofre do Obsidian é a única fonte); NOTION_* que sobrar num .env antigo é ignorado.
+SECRET_KEYS = ("groq_api_key", "anthropic_api_key", "gemini_api_key", "nvidia_api_key")
+KEY_PREFIX = {"groq_api_key": "gsk_", "anthropic_api_key": "sk-ant-", "gemini_api_key": "AIza",
               "nvidia_api_key": "nvapi-"}
 AGENT_IDS = ["gerente", "estrategista", "copy", "pesquisador", "dev", "revisor"]
 # Fase 2: o agente "video" foi fundido ao "copy" (roteiro é texto; não havia ferramenta de mídia). Pedido antigo
@@ -114,14 +118,11 @@ DEFAULTS = {
     "pegasus_host": LOOPBACK,
     "pegasus_port": "4790",
     "obsidian_vault_path": str(_HOME / "Documents" / "Pegasus-Vault"),
-    # Fase 5: importador do Notion (API, só leitura). O cofre do Notion é separado do cofre das ideias.
-    "notion_api_token": "",
-    "notion_workspace_id": "",
-    "notion_vault_path": "",
     "opencode_cli_path": str(_APPDATA / "ai.opencode.desktop" / "cli" / "2.5.1-x64" / "opencode-cli.exe"),
     "opencode_db_path": str(_HOME / ".local" / "share" / "opencode" / "opencode.db"),
     "opencode_agents_dir": str(_HOME / ".config" / "opencode" / "agents"),
     "opencode_default_agent": "gerente",
+    "opencode_auto": "pasta",
     "opencode_workdir": str(_HOME / ".gemini" / "antigravity" / "scratch"),
     "auto_send_voice": "false",
     # Fase 4: mãos no computador. A IA só enxerga as pastas listadas em MAOS_PASTAS (separadas por ;).
@@ -390,6 +391,8 @@ def load_config() -> dict:
     cfg["opencode_default_agent"] = AGENT_ALIASES.get(cfg["opencode_default_agent"], cfg["opencode_default_agent"])
     if cfg["opencode_default_agent"] not in AGENT_IDS:
         cfg["opencode_default_agent"] = "gerente"
+    if cfg["opencode_auto"] not in OPENCODE_AUTO_MODOS:
+        cfg["opencode_auto"] = "pasta"
     return cfg
 
 
@@ -415,7 +418,7 @@ def save_config(updates: dict) -> dict:
                     continue
                 if not re.fullmatch(r"[A-Za-z0-9_\-]{10,300}", value):
                     nome = {"groq_api_key": "Groq", "anthropic_api_key": "do Claude", "nvidia_api_key": "da NVIDIA",
-                            "gemini_api_key": "do Gemini", "notion_api_token": "do Notion"}[key]
+                            "gemini_api_key": "do Gemini"}[key]
                     raise ValueError(f"Chave {nome} em formato inválido.")
             elif key == "chat_provedor":
                 value = str(value).strip()
@@ -501,6 +504,10 @@ def save_config(updates: dict) -> dict:
                 value = AGENT_ALIASES.get(value, value)
                 if value not in AGENT_IDS:
                     raise ValueError("Agente inválido.")
+            elif key == "opencode_auto":
+                value = str(value).strip()
+                if value not in OPENCODE_AUTO_MODOS:
+                    raise ValueError("OPENCODE_AUTO inválido (use pasta, sempre ou nunca).")
             elif key == "auto_send_voice":
                 value = "true" if _as_bool(value) else "false"
             elif key == "maos":
@@ -649,6 +656,7 @@ def public_config(cfg=None) -> dict:
         "vault_path": cfg["obsidian_vault_path"],
         "opencode_default_agent": cfg["opencode_default_agent"],
         "opencode_workdir": cfg["opencode_workdir"],
+        "opencode_auto": cfg["opencode_auto"],
         "auto_send_voice": cfg["auto_send_voice"],
         "perfil_ativo": cfg["perfil_ativo"],
         "voz_motor": cfg["voz_motor"],

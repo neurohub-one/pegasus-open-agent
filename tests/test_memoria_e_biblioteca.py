@@ -48,7 +48,7 @@ def novo_cfg(**over):
     cfg = config.load_config()
     cfg.update({"obsidian_vault_path": str(vp), "groq_api_key": GROQ_KEY, "anthropic_api_key": "",
                 "gemini_api_key": "", "nvidia_api_key": "", "chat_provedor": "auto", "conferente": "desligado",
-                "pesquisa": "desligado", "busca_semantica": False, "notion_vault_path": "", "opencode_cli_path": "",
+                "pesquisa": "desligado", "busca_semantica": False, "opencode_cli_path": "",
                 "local_ia_url": "desligado", "maos_pastas": "", "perfil_ativo": "false"})
     cfg.update(over)
     return cfg

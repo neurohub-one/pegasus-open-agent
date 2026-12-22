@@ -284,6 +284,52 @@ def _prompt_message(spec_abs: Path, title: str, cfg: dict | None = None) -> str:
     )
 
 
+def auto_permitido(cfg: dict, workdir: Path) -> tuple[bool, str]:
+    """Fase 3 (risco do --auto): o OpenCode pode aprovar sozinho o que o opencode.json não nega?
+
+    `OPENCODE_AUTO=pasta` (padrão): só quando a pasta de trabalho é a do OpenCode (OPENCODE_WORKDIR ou a pasta do
+    Pegasus) ou fica dentro de uma pasta de MAOS_PASTAS, e nunca no Vault nem numa pasta que contém o Vault.
+    `sempre`: como antes. `nunca`: nunca. Devolve (usa --auto?, motivo em português para o log e o histórico)."""
+    modo = str(cfg.get("opencode_auto") or "pasta")
+    if modo == "sempre":
+        return True, "OPENCODE_AUTO=sempre"
+    if modo == "nunca":
+        return False, "OPENCODE_AUTO=nunca"
+    try:
+        alvo = Path(workdir).expanduser().resolve()
+    except (OSError, RuntimeError):
+        return False, "não deu para conferir a pasta de trabalho"
+    vp = str(cfg.get("obsidian_vault_path") or "").strip()
+    if vp:
+        try:
+            cofre = Path(vp).expanduser().resolve()
+            if alvo == cofre or cofre.is_relative_to(alvo) or alvo.is_relative_to(cofre):
+                return False, "a pasta de trabalho é o Vault ou contém o Vault"
+        except (OSError, RuntimeError):
+            pass
+    permitidas = []
+    try:
+        permitidas.append(oc_paths.pasta_trabalho(cfg).resolve())
+    except OSError:
+        pass
+    try:
+        from maos import permissoes  # import tardio: maos não depende da ponte
+        permitidas += [r.caminho for r in permissoes.raizes(cfg)]
+    except Exception as e:  # noqa: BLE001 - sem a lista, fica só a pasta do OpenCode
+        log.warning("Pastas permitidas indisponíveis: %s", type(e).__name__)
+    if any(alvo == p or alvo.is_relative_to(p) for p in permitidas):
+        return True, "pasta de trabalho permitida"
+    return False, "pasta de trabalho fora da OPENCODE_WORKDIR e de MAOS_PASTAS"
+
+
+def _flag_auto(cfg: dict, workdir: Path) -> list[str]:
+    usa, motivo = auto_permitido(cfg, workdir)
+    if not usa:
+        log.warning("OpenCode sem --auto (%s): valem as regras do opencode.json; um 'ask' pode deixar a execução "
+                    "esperando.", motivo)
+    return ["--auto"] if usa else []
+
+
 def _popen_kwargs(workdir: Path) -> dict:
     kw = {
         "cwd": str(workdir),
@@ -360,7 +406,7 @@ def start_run(cfg: dict, payload: dict) -> dict:
         "--agent", agent,
         "--title", f"{TITLE_PREFIX}{title}",
         "--file", str(spec_abs),
-        "--auto",
+        *_flag_auto(cfg, workdir),
         _prompt_message(spec_abs, title, cfg),
     ]
     _spawn(cfg, run_id, cmd, workdir)
@@ -488,7 +534,7 @@ def devolver_para_corrigir(cfg: dict, run: dict, mensagem: str, tentativa: int) 
                 cmd += ["--file", str(vault.resolve_note_path(cfg["obsidian_vault_path"], spec_path))]
             except ValueError:
                 pass
-    cmd += ["--agent", run.get("agent") or "gerente", "--auto"]
+    cmd += ["--agent", run.get("agent") or "gerente", *_flag_auto(cfg, Path(workdir))]
     cmd.append(" " + mensagem if mensagem.startswith("-") else mensagem)
     _spawn(cfg, new_id, cmd, workdir)
     log.info("OpenCode devolvido para correção: run=%s origem=%s tentativa=%s", new_id, origem, tentativa)
@@ -1183,7 +1229,7 @@ def chat_turn(cfg: dict, payload: dict) -> dict:
     cmd += ["--agent", agent]
     for f in files:
         cmd += ["--file", str(f)]
-    cmd.append("--auto")
+    cmd += _flag_auto(cfg, workdir)
     # mensagem natural, sem embrulhar como SPEC; espaço inicial evita ser lida como flag
     # contexto do Vault vai DEPOIS da mensagem do usuário (mantém a pergunta como primeira linha)
     ctx = _vault_context(cfg)

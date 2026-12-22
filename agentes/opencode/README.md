@@ -24,7 +24,21 @@ de roteiro, duração, chamada para ação). O Pegasus não apaga nenhum arquivo
 
 ## Como trazer os arquivos do PC para cá
 
-Os arquivos reais **ainda não estão aqui**: só o modelo (`_modelo.md`). Para versionar os seus:
+Os arquivos reais **ainda não estão aqui**: só o modelo (`_modelo.md`). O jeito mais rápido (Fase 3), no seu PC,
+na pasta do app:
+
+```powershell
+python scripts/trazer_agentes_opencode.py --fundir-video            # só mostra o que faria
+python scripts/trazer_agentes_opencode.py --fundir-video --gravar   # grava os 6 .md aqui, já limpos
+```
+
+O script lê a pasta de agentes do OpenCode (`OPENCODE_AGENTS_DIR`), troca chaves por `<CHAVE_REMOVIDA>` e caminhos
+do PC por `<PASTA_DO_USUARIO>`, confere com `scripts/check_secrets.py` (arquivo com algo suspeito não é gravado) e,
+com `--fundir-video`, junta as instruções do `video.md` no fim do `copy.md`, numa seção própria (uma vez só). Ele
+não apaga nem muda nada na pasta do OpenCode: o `copy.md` fundido fica só aqui; copie de volta para o OpenCode e,
+depois de conferir, apague o `video.md` de lá. Leia o `copy.md` fundido e corte o que repetir.
+
+Se preferir fazer à mão:
 
 1. Copie `gerente.md`, `estrategista.md`, `copy.md`, `pesquisador.md`, `dev.md` e `revisor.md` da pasta de
    agentes do OpenCode para esta pasta.

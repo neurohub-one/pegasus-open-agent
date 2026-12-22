@@ -107,18 +107,6 @@ def _indice(cfg: dict) -> dict:
                  f"{st.get('notas', 0)} notas no índice.", chaves=["BUSCA_SEMANTICA"])
 
 
-def _notion(cfg: dict) -> dict:
-    p = str(cfg.get("notion_vault_path") or "").strip()
-    if not p:
-        return _item("notion", "Notas", "Cópia do Notion", DESLIGADO, "Sem cofre do Notion configurado.",
-                     "Depois de importar, preencha NOTION_VAULT_PATH (docs/NOTION.md).", ["NOTION_VAULT_PATH"])
-    if not Path(p).expanduser().is_dir():
-        return _item("notion", "Notas", "Cópia do Notion", QUEBRADO, "A pasta do cofre do Notion não existe.",
-                     "Confira NOTION_VAULT_PATH ou rode a importação (docs/NOTION.md).", ["NOTION_VAULT_PATH"])
-    return _item("notion", "Notas", "Cópia do Notion", OK, "O Pegasus lê essa cópia como contexto (só leitura).",
-                 chaves=["NOTION_VAULT_PATH"])
-
-
 def _voz(cfg: dict) -> list[dict]:
     out = []
     if cfg.get("groq_api_key"):
@@ -193,7 +181,7 @@ def geral(cfg: dict | None = None, bridge_erro: str | None = None) -> dict:
     cfg = cfg or config.load_config()
     itens: list[dict] = []
     for nome, fn in (("modelos", _modelos), ("pesquisa", _pesquisa), ("vault", _vault), ("indice", _indice),
-                     ("notion", _notion), ("voz", _voz), ("maos", _maos)):
+                     ("voz", _voz), ("maos", _maos)):
         itens += _seguro(nome, fn, cfg)
     itens += _seguro("opencode", _opencode, cfg, bridge_erro)
     resumo = {e: sum(1 for i in itens if i["estado"] == e) for e in (OK, FALTA, DESLIGADO, QUEBRADO)}

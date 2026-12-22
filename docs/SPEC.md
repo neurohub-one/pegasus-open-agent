@@ -1,5 +1,8 @@
 # SPEC.md — Pegasus (Secretária Pessoal de Brainstorm, Memória e Decisões)
 
+> **Fase 3 (22/12/2026):** fonte única = cofre do Obsidian (o Notion saiu); 6 agentes no OpenCode; contratos atuais em
+> [CONTRATOS.md](CONTRATOS.md), seção 7.
+
 ## 1. Visão do Produto
 **Pegasus** é um aplicativo desktop pessoal local para Windows, ultraleve em RAM e custo operacional **\$0**, com visual minimalista **Gemini Dark**. Ele atua como secretária pessoal de produtividade com quatro pilares:
 
@@ -109,7 +112,7 @@ score = round((retorno * 0.45) + (velocidade * 0.35) + ((11 - esforco) * 0.20), 
    - O usuário revisa/edita o texto livremente, escolhe o **Agente** (padrão `gerente`; lista os 6 agentes configurados: `gerente`, `estrategista`, `copy`, `pesquisador`, `dev`, `revisor`; o `video` foi fundido ao `copy` na Fase 2) e confirma o diretório de trabalho.
 3. Ao clicar em **Confirmar e Disparar OpenCode**:
    - O backend grava o arquivo final em `04-Projetos-OpenCode/YYYY-MM-DD-<slug>-spec.md`.
-   - Dispara `opencode-cli.exe run --agent <agente> --title "[Pegasus] <título>" --file "<caminho_spec>" --auto "<mensagem>"` em background silencioso (`CREATE_NO_WINDOW`).
+   - Dispara `opencode-cli.exe run --agent <agente> --title "[Pegasus] <título>" --file "<caminho_spec>" [--auto] "<mensagem>"` em background (Fase 3: `--auto` só conforme `OPENCODE_AUTO`) silencioso (`CREATE_NO_WINDOW`).
 4. O **Drawer OpenCode Ao Vivo** faz polling a cada `2.5s` em `/api/opencode/status`, exibindo:
    - Status geral (`working`, `done`, `error`), duração, tokens, alertas de travamento/erro do provedor.
    - Cards compactos dos 6 agentes envolvidos e timeline de ferramentas/delegações.
