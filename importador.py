@@ -296,8 +296,7 @@ def gravar(cfg: dict, c: Conversa, extra: dict | None = None, regravar: bool = F
         while alvo.exists():
             alvo = pasta / f"{base}-{n}.md"
             n += 1
-    vault._atomic_write(alvo, nota(c, extra))
-    return vault.rel_of(vp, alvo)
+    return vault.rel_of(vp, vault.gravar_gerada(vp, alvo, nota(c, extra)))
 
 
 # ------------------------------------------------------------------ guardar uma conversa do Pegasus antes de apagar

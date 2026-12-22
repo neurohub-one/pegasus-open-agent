@@ -19,6 +19,7 @@ import curadoria
 import conhecimento
 import contexto
 import evolucao
+import fluxo
 import modos
 import perfil
 import projetos
@@ -585,12 +586,10 @@ def _create(vault_path: str, a: dict, context_sources=()) -> dict:
     return result
 
 
-def _update(vault_path: str, a: dict) -> dict:
-    """Atualiza nota existente. `status`/`tags`/`append`/`scores` gravam direto; `body` (sobrescrita
-    total) NÃO grava: devolve `pending_update` com o diff para o usuário confirmar no frontend."""
-    rel = a.get("path")
-    note = vault.read_note(vault_path, rel)
-    fm, body = vault.split_frontmatter(note["content"])
+def _aplicar_update(content: str, titulo: str, a: dict) -> tuple[str, bool, float | None]:
+    """A alteração de `update_note` aplicada sobre um texto: (texto novo, troca o corpo?, score).
+    Função pura: o Python decide o que muda; o modelo só mandou os campos."""
+    fm, body = vault.split_frontmatter(content)
     changed = False
     replaces_body = False
     if isinstance(a.get("status"), str) and a["status"].strip():
@@ -600,7 +599,7 @@ def _update(vault_path: str, a: dict) -> dict:
         fm["tags"] = _clean_tags(a.get("tags"), fm.get("tags") if isinstance(fm.get("tags"), list) else [])
         changed = True
     heading = re.match(r"^\s*#\s+[^\n]*", body)
-    head = heading.group(0).strip() if heading else f"# {note['title']}"
+    head = heading.group(0).strip() if heading else f"# {titulo}"
     if isinstance(a.get("body"), str) and a["body"].strip():
         body = head + "\n\n" + _strip_heading(a["body"])
         changed = True
@@ -609,23 +608,37 @@ def _update(vault_path: str, a: dict) -> dict:
         body = body.rstrip() + "\n\n" + a["append"].strip()
         changed = True
     s = _parse_scores(a.get("scores"))
-    result = {"type": "update_note", "title": note["title"]}
+    score = None
     if s:
         fm.update({k: s[k] for k in ("retorno", "velocidade", "esforco", "score", "recomendacao")})
         body = _insert_score_table(body, s)
-        result["score"] = s["score"]
+        score = s["score"]
         changed = True
     if not changed:
         raise ValueError("update_note sem alterações válidas")
     new_content = vault.compose_note(fm, body) if fm else body
     if not new_content.endswith("\n"):
         new_content += "\n"
+    return new_content, replaces_body, score
+
+
+def _update(vault_path: str, a: dict) -> dict:
+    """Atualiza nota existente. `status`/`tags`/`append`/`scores` gravam direto, com compare-and-swap: se a nota
+    mudou no Obsidian no meio, a alteração é refeita sobre o texto novo (nada é apagado em silêncio). `body`
+    (sobrescrita total) NÃO grava: devolve `pending_update` com o diff para o usuário confirmar no frontend."""
+    rel = a.get("path")
+    note = vault.read_note(vault_path, rel)
+    new_content, replaces_body, score = _aplicar_update(note["content"], note["title"], a)
     if replaces_body:
         if new_content == note["content"]:
             raise ValueError("update_note sem alterações reais no conteúdo")
         return {"type": "pending_update", "path": note["path"], "title": note["title"],
                 "old_content": note["content"], "new_content": new_content}
-    result["path"] = vault.update_note(vault_path, rel, new_content)
+    result = {"type": "update_note", "title": note["title"]}
+    if score is not None:
+        result["score"] = score
+    result["path"] = vault.modificar_nota(vault_path, rel,
+                                          lambda atual: _aplicar_update(atual, note["title"], a)[0])
     return result
 
 
@@ -654,7 +667,36 @@ def _update_memory(vault_path: str, a: dict, confirmar: bool = False) -> dict:
 
 
 def execute_actions(vault_path: str, actions: list, pinned_notes=None, memoria_livre: bool = True) -> list:
-    """Grava as ações no Vault. `memoria_livre=False`: update_memory vira proposta para o usuário confirmar."""
+    """Grava as ações no Vault. `memoria_livre=False`: update_memory vira proposta para o usuário confirmar.
+    Passa pelo contrato de etapa (fluxo.py): é a etapa "registro" e devolve a lista de resultados de sempre."""
+    entrada = fluxo.Entrada("registro", {"vault_path": vault_path, "acoes": list(actions or []),
+                                         "fixadas": list(pinned_notes or []), "memoria_livre": memoria_livre})
+    saida = fluxo.executar(etapa_registrar, entrada)
+    if not saida.ok:  # entrada fora do contrato: nada gravado
+        return [{"type": "error", "message": f"Não consegui gravar no Vault: {saida.erro}"}]
+    return saida.dados["resultados"]
+
+
+def etapa_registrar(entrada: fluxo.Entrada) -> fluxo.Saida:
+    """Etapa "registro" do contrato: grava no cofre as ações que o modelo PROPÔS.
+
+    Entrada.dados: {"vault_path": str, "acoes": [dict], "fixadas": [str], "memoria_livre": bool}
+    Saida.dados:   {"resultados": [dict]} (o formato de sempre de execute_actions)
+    Saida.gravados: caminhos escritos; Saida.pendentes: o que espera o "ok" da pessoa; Saida.avisos: ações recusadas.
+    """
+    d = entrada.dados
+    if not isinstance(d.get("vault_path"), str) or not isinstance(d.get("acoes"), list):
+        return fluxo.falha(entrada.etapa, "Registro sem vault_path ou sem a lista de ações.", "contrato")
+    resultados = _executar_acoes(d["vault_path"], d["acoes"], d.get("fixadas"), bool(d.get("memoria_livre", True)))
+    return fluxo.Saida(
+        etapa=entrada.etapa, dados={"resultados": resultados},
+        gravados=[r["path"] for r in resultados
+                  if r.get("path") and r.get("type") in ("create_note", "update_note", "update_memory")],
+        pendentes=[r for r in resultados if r.get("type") == "pending_update"],
+        avisos=[r.get("message") or "" for r in resultados if r.get("type") == "error"])
+
+
+def _executar_acoes(vault_path: str, actions: list, pinned_notes=None, memoria_livre: bool = True) -> list:
     actions = [a for a in actions[:MAX_ACTIONS] if isinstance(a, dict)]
     # Notas de origem da resposta: fixadas pelo usuário + notas que o próprio lote atualiza.
     context_sources = [p for p in (pinned_notes or []) if isinstance(p, str)]

@@ -298,7 +298,8 @@ Lê o conteúdo Markdown bruto e frontmatter parseado de uma nota.
   "path": "01-Inbox/2026-12-13-ideia-x.md",
   "title": "Ideia X",
   "frontmatter": { "tipo": "inbox", "criado_em": "2026-12-13", "status": "nova" },
-  "content": "---\ntipo: inbox\n...\n---\n\n# Ideia X\n..."
+  "content": "---\ntipo: inbox\n...\n---\n\n# Ideia X\n...",
+  "hash": "sha256 do conteúdo (Fase 1: base do compare-and-swap)"
 }
 ```
 
@@ -309,8 +310,11 @@ Cria nota manualmente em uma das 4 pastas canônicas.
 
 #### `PUT /api/vault/note`
 Atualiza conteúdo completo de uma nota existente (usado pelo editor no Drawer).
-- **Request:** `{ "path": "01-Inbox/2026-12-13-nova-ideia.md", "content": "---\n..." }`
+- **Request:** `{ "path": "01-Inbox/2026-12-13-nova-ideia.md", "content": "---\n...", "base"?: "conteúdo que a pessoa abriu", "base_hash"?: "hash do GET" }`
 - **Response (`200`):** `{ "ok": true, "path": "01-Inbox/2026-12-13-nova-ideia.md" }`
+- **Fase 1 (compare-and-swap):** com `base` ou `base_hash`, a nota só é gravada se o que está no disco ainda é o
+  que a pessoa abriu. Se mudou (o Obsidian salvou no meio), **`409`** `{ "ok": false, "code": "nota_mudou" }` e
+  nada é sobrescrito. O editor e o cartão de diff sempre mandam `base`. Sem nenhum dos dois, grava como antes.
 
 #### `DELETE /api/vault/note?path=01-Inbox/...md`
 Exclui uma nota do Vault (com confirmação na UI).
@@ -328,8 +332,8 @@ Lê `MEMORIA.md` na raiz do Vault (cria o arquivo padrão se faltar). Conteúdo 
 
 #### `PUT /api/vault/memory`
 Salva a edição manual do usuário (escrita atômica UTF-8).
-- **Request:** `{ "content": "Markdown completo" }`
-- **Response (`200`):** `{ "ok": true, "path": "MEMORIA.md" }`
+- **Request:** `{ "content": "Markdown completo", "base"?: "conteúdo que a pessoa abriu" }`
+- **Response (`200`):** `{ "ok": true, "path": "MEMORIA.md" }` · **`409` `nota_mudou`** se a memória mudou desde `base`.
 - A memória entra em toda conversa como `<memoria>...</memoria>` antes de `<vault>` (limitada a ~2.500 caracteres).
 
 ---
@@ -611,3 +615,64 @@ O frontend faz polling a cada 2,5 s enquanto `status == "working"` e recarrega o
 
 ### 4.5 `POST /api/opencode/run` (Modal detalhado)
 Continua igual, e agora também cria um chat `kind='opencode'` vinculado (devolvido em `chat`) para o projeto aparecer na sidebar e poder ser continuado.
+
+---
+
+## 5. Fase 1: estabilidade de fluxo e cofre
+
+### 5.1 Compare-and-swap no cofre (`vault.py`)
+
+O cofre fica no OneDrive e a pessoa edita no Obsidian enquanto o Pegasus grava. Toda escrita que parte de uma
+leitura confere, na hora de gravar e sob o lock do processo, se o hash (SHA-256, ignorando BOM, CRLF e quebras de
+linha no fim) do que está no disco é o hash do que foi lido.
+
+| Escrita | Como | Se a nota mudou no meio |
+|---|---|---|
+| `update_note` do modelo: `status`, `tags`, `append`, `scores` (`brain._update`) | `vault.modificar_nota` | a alteração é refeita sobre o texto novo (até 3 vezes); depois, `NotaMudou` e nada é gravado |
+| `update_note` com `body` (reescrita total) | continua virando `pending_update` | o PUT com `base` recusa com 409 |
+| Acréscimo na memória (`update_memory(append=...)`) | CAS + refazer | a linha entra no texto novo |
+| Editor (`PUT /api/vault/note` e `/memory` com `base`) | `_gravar_se_igual` | 409 `nota_mudou` |
+| "Aplicar a biblioteca a uma ideia" (`conhecimento.salvar_aplicacao`) | `modificar_nota` | a seção entra no texto novo |
+| Marca de conferência do SPEC (`verificacao._marcar_spec`) | `modificar_nota` | refeita sobre o texto novo |
+| Notas geradas: conversa (`07-Conversas`), ficha, insights, capítulos e resumo do livro, conversa importada | `vault.gravar_gerada` | ver abaixo |
+
+**Notas geradas.** O Pegasus regera essas notas sozinho. Cada uma leva no frontmatter `pegasus_hash: <sha256>` do
+que o Pegasus escreveu. Se o hash não bate (a pessoa mexeu no Obsidian) ou a nota muda no meio da gravação, a
+versão da pessoa fica intacta e a nova vai para `<nome> (versão do Pegasus).md`, que passa a ser a nota gerada.
+Nota antiga, sem a marca, é regravada como antes (e ganha a marca). `NotaMudou` é um `ValueError`: quem já tratava
+`ValueError` continua tratando, e o servidor responde 409 `nota_mudou`.
+
+Limite que fica: o Windows não tem compare-and-swap de arquivo; entre a conferência e o `os.replace` sobra uma
+janela de microssegundos em que outro programa ainda pode gravar.
+
+### 5.2 Orçamento e checkpoint do "Ler livro" (`biblioteca.py`)
+
+- Cada rodada tem um `fluxo.Orcamento`: no máximo `LER_LIVRO_MAX_CHAMADAS` chamadas ao modelo (padrão 400, cada
+  nova tentativa conta) e `LER_LIVRO_MAX_MINUTOS` de relógio (padrão 120; espera de cota que passaria do limite
+  também para). `0` = sem limite.
+- Cada bloco lido vai na hora para `PEGASUS_DATA_DIR/biblioteca/<id>/leitura.json` (`{"versao", "assinatura",
+  "blocos": {"<cap>.<bloco>": {"ficha", "tiradas"}}}`). A assinatura muda se o livro ou o tamanho do bloco mudar.
+- Parou (limite, cota do dia, Pegasus fechado): `leitura: "falhou"` com a mensagem "clique em Ler livro para
+  continuar de onde parou". A próxima rodada só chama o modelo para os blocos que faltam (e os que falharam).
+- Terminou sem falhas: o checkpoint sai, e "Ler de novo" começa do zero.
+- Fila: `LER_LIVRO_SIMULTANEOS` livros por vez (padrão 1). Os outros ficam `lendo` com "Na fila: esperando outro
+  livro terminar", sem gastar cota.
+
+### 5.3 Contrato mínimo de etapa (`fluxo.py`)
+
+```text
+Entrada(etapa: str, dados: dict, origem: str, orcamento: Orcamento | None)
+Saida(etapa, ok, dados: dict, gravados: [str], pendentes: [dict], avisos: [str], erro, codigo, checkpoint)
+```
+
+- `fluxo.executar(fn, entrada)` sempre devolve `Saida`: exceção vira `ok=False` com `codigo` (o `code` da exceção
+  ou o nome dela; `"orcamento"` para `OrcamentoEsgotado`; `"contrato"` para entrada ou saída fora do formato).
+- `fluxo.encadear(entrada, [(nome, fn), ...])`: os `dados` de uma etapa são a entrada da próxima; `gravados`,
+  `pendentes` e `avisos` se somam; para na primeira falha.
+- Só o Python grava (`gravados`); o que o modelo propôs vai em `dados`; o que espera o "ok" da pessoa vai em
+  `pendentes`.
+
+| Etapa | Entrada.dados | Saida.dados |
+|---|---|---|
+| `leitura.bloco` (`biblioteca.etapa_ler_bloco`) | `{paginas: [[rótulo, texto]], livro, capitulo}` | `{ficha: {ideia, conceitos, citacoes}, tiradas}` |
+| `registro` (`brain.etapa_registrar`; `execute_actions` passa por ela) | `{vault_path, acoes: [dict], fixadas: [str], memoria_livre}` | `{resultados: [dict]}` + `gravados`, `pendentes`, `avisos` |

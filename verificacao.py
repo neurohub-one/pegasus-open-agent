@@ -248,13 +248,15 @@ def _marcar_spec(cfg: dict, spec_path: str | None, status: str) -> None:
         return
     try:
         vp = cfg["obsidian_vault_path"]
-        note = vault.read_note(vp, spec_path)
-        fm, body = vault.split_frontmatter(note["content"])
-        if not fm or fm.get("conferencia") == status:
-            return
-        fm["conferencia"] = status
-        vault.update_note(vp, spec_path, vault.compose_note(fm, body))
-    except (OSError, ValueError, KeyError) as e:
+
+        def marcar(atual: str) -> str:
+            fm, body = vault.split_frontmatter(atual)
+            if not fm or fm.get("conferencia") == status:
+                return atual  # nada a mudar: modificar_nota não regrava
+            fm["conferencia"] = status
+            return vault.compose_note(fm, body)
+        vault.modificar_nota(vp, spec_path, marcar)
+    except (OSError, ValueError, KeyError) as e:  # NotaMudou é ValueError
         log.warning("Não consegui marcar a conferência no SPEC: %s", type(e).__name__)
 
 

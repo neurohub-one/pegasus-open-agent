@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, type Mode } from '../api';
+import { api, ApiError, type Mode } from '../api';
 import { splitFrontmatter } from '../markdown';
 import { Md } from './Md';
 
@@ -104,14 +104,18 @@ export function NoteView({ target, folders, onChanged, onClosed, onSpec, onSide,
         onChanged(res.path);
         return;
       }
-      if (target.kind === 'memory') await api.saveMemory(draft);
-      else await api.updateNote(target.path, draft);
+      // Fase 1: manda junto o texto que a pessoa abriu. Se a nota mudou no Obsidian desde então, o servidor
+      // recusa (409) em vez de apagar a mudança em silêncio.
+      if (target.kind === 'memory') await api.saveMemory(draft, text);
+      else await api.updateNote(target.path, draft, text);
       setText(draft);
       setEditing(false);
       setInfo(target.kind === 'memory' ? 'Memória salva em MEMORIA.md.' : 'Nota salva.');
       onChanged();
     } catch (e) {
-      setError((e as Error).message);
+      if (e instanceof ApiError && e.status === 409)
+        setError('A nota mudou no Obsidian depois que você abriu. Copie o seu texto, feche e abra a nota de novo para não perder a mudança.');
+      else setError((e as Error).message);
     } finally {
       setSaving(false);
     }

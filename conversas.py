@@ -107,10 +107,8 @@ def gravar(cfg: dict, chat: dict) -> str | None:
         if alvo.exists() and novo_nome != alvo and not novo_nome.exists():
             alvo.rename(novo_nome)  # a conversa foi renomeada: a nota acompanha
             alvo = novo_nome
-        tmp = alvo.with_suffix(".md.tmp")
-        tmp.write_text(conteudo, encoding="utf-8")
-        tmp.replace(alvo)
-        return vault.rel_of(vault_path, alvo)
+        # Compare-and-swap: se a pessoa editou a nota no Obsidian, a dela fica e a nova vai para a cópia.
+        return vault.rel_of(vault_path, vault.gravar_gerada(vault_path, alvo, conteudo))
     except Exception as e:  # noqa: BLE001 - a nota é extra
         log.warning("Nota da conversa não gravada: %s", type(e).__name__)
         return None
@@ -124,7 +122,7 @@ def contexto_geral(cfg: dict, chat_geral_id: str) -> str:
     base = vault._root(vault_path) / PASTA
     if not base.is_dir():
         return ""
-    notas = sorted((p for p in base.glob("*.md") if p.stem != NOTA_GERAL),
+    notas = sorted((p for p in base.glob("*.md") if p.stem != NOTA_GERAL and vault.SUFIXO_COPIA not in p.stem),
                    key=lambda p: p.stat().st_mtime, reverse=True)[:GERAL_NOTAS]
     partes, total = [], 0
     for p in notas:

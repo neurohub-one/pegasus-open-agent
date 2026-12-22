@@ -974,5 +974,6 @@ def salvar_aplicacao(cfg: dict, nota: str, texto: str, fontes_: list[dict]) -> s
             texto = texto.replace(f"[{f['id']}]", f"([[{f['ficha'][:-3]}|{f.get('livro')}, cap. {f.get('capitulo')}"
                                   + (f", p. {f['paginas']}" if f.get("paginas") else "") + "]])")
     titulo = "Pela ótica da biblioteca" + (f" ({', '.join(livros)})" if livros else "")
-    novo = n["content"].rstrip() + f"\n\n## {titulo} — {_agora()}\n\n{texto}\n"
-    return vault.update_note(vp, n["path"], novo)
+    secao = f"\n\n## {titulo} — {_agora()}\n\n{texto}\n"
+    # Compare-and-swap: se a nota mudou no Obsidian enquanto o modelo pensava, a seção entra no texto novo.
+    return vault.modificar_nota(vp, n["path"], lambda atual: atual.rstrip() + secao)
