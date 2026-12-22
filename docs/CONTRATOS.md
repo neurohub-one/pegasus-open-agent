@@ -845,3 +845,30 @@ esconde campos com cara de segredo. `SENSIVEIS` ganhou `enviar_mensagem`, `comen
 
 O passo a passo operacional (simular, revisar, gravar, conferir segredos e testes, limpeza opcional do Notion)
 está em [GUIA.md](GUIA.md), seção "Trazer os 6 agentes do OpenCode para o repositório". O script não mudou.
+
+## 9. Fase 5: executor do navegador só leitura
+
+### 9.1 `navegador_executor.py`
+
+`ExecutorNavegador(driver, env=None, sessao="", politica=None, autenticada=None, dominios_permitidos=(),
+pasta_log=None, intervalo_s=None, max_passos=60, max_paginas_por_minuto=10, ...)`:
+
+- `executar(acao) -> Resultado` e os atalhos `abrir(url)`, `ler()`, `rolar(pixels)`, `esperar(segundos)`,
+  `extrair(seletor)`. `confirmar(assinatura, resposta, acao=None) -> Resultado` aplica o "sim"/"não" da pessoa.
+- `Resultado`: `{ok, acao, desfecho, proximo, motivo, nivel, assinatura, url, titulo, dados, passo}`; `desfecho` e
+  `proximo` são os do protocolo (seção 8.2). `dados`: texto (`ler`) ou lista de textos (`extrair`), sempre dado
+  de fora; `None` em bloqueio, negação, pausa ou erro.
+- Antes de cada ação: `navegador_protocolo.avaliar` e uma linha `registro_da_decisao` (v2) em
+  `PEGASUS_DATA_DIR/navegador/<sessao>.jsonl`; depois, uma linha com o resultado. Formato do log não mudou (v2).
+- Só `abrir`, `ler`, `rolar`, `esperar`, `extrair`. Nível 3 pausa (`aguardando_confirmacao`) e nunca executa;
+  qualquer outra ação é `negado`. Bloqueio anti-robô encerra a tarefa.
+- `NavegadorDesligado` se `NAVEGADOR` não for `ligado`; `NavegadorIndisponivel` se o Playwright não estiver
+  instalado.
+
+### 9.2 Configuração e dependência
+
+Chaves novas no `.env`: `NAVEGADOR` (`desligado` | `ligado`, padrão `desligado`) e `NAVEGADOR_INTERVALO_S`
+(mínimo 2). Extra opcional novo no `pyproject.toml`: `navegador = ["playwright>=1.66,<2"]` (`uv sync --extra
+navegador` e `uv run playwright install chromium`). Nenhuma rota HTTP nova; o card `navegador` continua
+`disponivel: false`. Contrato completo em [INTENCAO_E_NAVEGADOR.md](INTENCAO_E_NAVEGADOR.md), seção 4.
+
