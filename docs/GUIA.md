@@ -159,17 +159,24 @@ antigo agente Vídeo no Copy. Rode no PowerShell, na pasta do app, com o Pegasus
    vez de apagar. As linhas `NOTION_API_TOKEN`, `NOTION_WORKSPACE_ID` e `NOTION_VAULT_PATH` podem sair do `.env`
    (o Pegasus já as ignora). Apague também o token no site do Notion se ele não for usado em mais nada.
 
-## Testar o navegador só de leitura (Fase 5, no seu PC)
+## Testar o navegador só de leitura (Fases 5 e 6, no seu PC)
 
 O OpenCode Navegador vem **desligado**. Ele só abre e lê páginas públicas: nunca clica, digita, envia, baixa ou
-entra em conta, e para quando o site mostra CAPTCHA, 403 ou 429. Ainda não aparece no chat. Para testar à mão:
+entra em conta, e para quando o site mostra CAPTCHA, 403 ou 429. Ainda não aparece no chat. Ligado, ele vira a
+última reserva da pesquisa: só lê as páginas que os outros leitores não conseguiram (no máximo 3 por pesquisa,
+devagar de propósito). Para testar à mão:
 
 1. Instale o navegador (uma vez): `uv sync --extra navegador` e `uv run playwright install chromium`.
 2. No `.env`, troque para `NAVEGADOR=ligado`.
 3. Rode `uv run python navegador_executor.py https://example.com` (ou `... --extrair h1`). Sai o texto da página e
    o caminho do log (`navegador/<sessao>.jsonl` na pasta de dados).
-4. Para desligar de novo: `NAVEGADOR=desligado`. Detalhes em [INTENCAO_E_NAVEGADOR.md](INTENCAO_E_NAVEGADOR.md),
-   seção 4.
+4. Abra **Status do Pegasus**: o item "Navegador (leitura pública)" diz se está ligado, se o navegador real está
+   instalado e quanto log existe.
+5. Faça uma pesquisa no chat sobre algo de um site que monta a página por JavaScript. Se o leitor simples não
+   conseguir, o navegador tenta (veja o log com nome `pesquisa-...` em `navegador/`).
+6. O log gira sozinho (`NAVEGADOR_LOG_MAX_KB`, `NAVEGADOR_LOG_MAX_ARQUIVOS`, `NAVEGADOR_LOG_DIAS` no `.env`).
+7. Para desligar de novo: `NAVEGADOR=desligado`. Detalhes em [INTENCAO_E_NAVEGADOR.md](INTENCAO_E_NAVEGADOR.md),
+   seções 4 e 5.
 
 ## Quando algo falha
 

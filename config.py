@@ -357,6 +357,10 @@ def load_config() -> dict:
             cfg[k] = min(max(int(str(raw[k]).strip()), minimo), maximo)
         except ValueError:
             cfg[k] = padrao
+    # Fase 6: o leitor da pesquisa usa o navegador como reserva só com NAVEGADOR=ligado. Fica fora de DEFAULTS de
+    # propósito: a tela (save_config) não liga o navegador; só o .env ou a variável de ambiente, como no executor.
+    bruto_nav = os.environ["NAVEGADOR"] if "NAVEGADOR" in os.environ else env.get("navegador", "")
+    cfg["navegador"] = "ligado" if str(bruto_nav or "").strip().lower() == "ligado" else "desligado"
     cfg["groq_reserva_conversa"] = _as_bool(raw["groq_reserva_conversa"])
     if cfg["modelos_reserva"] not in MODELOS_RESERVA:
         cfg["modelos_reserva"] = "todos"

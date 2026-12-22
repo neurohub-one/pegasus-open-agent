@@ -1,7 +1,8 @@
-# Ativação por intenção e protocolo do OpenCode Navegador (Fases 3, 4 e 5)
+# Ativação por intenção e protocolo do OpenCode Navegador (Fases 3, 4, 5 e 6)
 
-Este documento é o **contrato** das duas ideias da Fase 3, da política de permissões da Fase 4 (seção 3) e do
-executor só de leitura da Fase 5 (seção 4). O que já tem código está marcado como "pronto"; o resto
+Este documento é o **contrato** das duas ideias da Fase 3, da política de permissões da Fase 4 (seção 3), do
+executor só de leitura da Fase 5 (seção 4) e do endurecimento da Fase 6 (seção 5: rotação do log, trava de rede
+interna nos subrecursos, leitor de reserva da pesquisa e item no Status). O que já tem código está marcado como "pronto"; o resto
 é desenho para as próximas fases.
 
 ---
@@ -227,8 +228,8 @@ NAVEGADOR_SITES_AUTENTICADOS=        # ex.: exemplo.com,outro.org (vazio = nenhu
 ## 4. Executor só de leitura (Fase 5)
 
 Código: `navegador_executor.py`; testes: `tests/test_fase5_navegador_executor.py` (driver falso, sem navegador real).
-**Pronto** como módulo; ainda **não** está ligado ao chat nem à pesquisa (o card `navegador` continua
-`disponivel: false`).
+**Pronto** como módulo. Desde a Fase 6 é o leitor de reserva da pesquisa (seção 5.3), só com `NAVEGADOR=ligado`;
+ainda **não** está ligado ao chat (o card `navegador` continua `disponivel: false`).
 
 ### O que ele faz e o que ele não faz
 
@@ -300,8 +301,8 @@ avaliar() -> travas do executor -> registro_da_decisao() (log v2) -> [aprovado] 
 Chromium sem janela, em perfil novo e vazio a cada execução (sem cookies, sem senha, sem `storage_state`), com o
 user-agent e a impressão digital normais do Chromium (sem disfarce) e sem proxy. Downloads recusados
 (`accept_downloads=False`), service workers bloqueados, caixas de diálogo da página fechadas, e navegação por POST
-(envio de formulário) ou para endereço interno abortada. É síncrono: dentro do servidor (FastAPI) terá de rodar numa
-thread separada (Fase 6).
+(envio de formulário) abortada. Desde a Fase 6, **todo** pedido (navegação e subrecurso) passa pela trava de rede
+interna (seção 5.2). É síncrono: a pesquisa o roda numa thread própria (seção 5.3).
 
 Teste manual no PC (com `NAVEGADOR=ligado` no `.env`):
 
@@ -317,3 +318,84 @@ uv run python navegador_executor.py https://example.com --extrair h1
  "assinatura": "<sha256 da ação>", "url": "https://example.com/", "titulo": "Example Domain",
  "dados": "Example Domain ...", "passo": 2}
 ```
+
+---
+
+## 5. Endurecimento antes do chat (Fase 6)
+
+Código: `navegador_executor.py`, `research/leitor.py`, `diagnostico.py`, `config.py`; testes:
+`tests/test_fase6_navegador_log_leitor.py` (driver falso e rotas falsas; nenhum Chromium abre). Nível 2 real (ler a
+sessão aberta do navegador da pessoa) continua **fora**.
+
+### 5.1 Rotação do log em `PEGASUS_DATA_DIR/navegador/`
+
+| Chave no `.env` | Padrão | Faixa | O que faz |
+|---|---|---|---|
+| `NAVEGADOR_LOG_MAX_KB` | 1024 | 16 a 10240 | arquivo que passaria disso gira antes da próxima linha |
+| `NAVEGADOR_LOG_MAX_ARQUIVOS` | 200 | 10 a 2000 | arquivos de log guardados na pasta (os mais antigos saem) |
+| `NAVEGADOR_LOG_DIAS` | 30 | 1 a 365 | arquivo mais velho que isso sai |
+
+Valor fora da faixa (ou inválido) vira o limite mais próximo (ou o padrão). Por sessão, `sessao.jsonl` gira para
+`sessao.jsonl.1`, o `.1` para `.2` e o `.2` para `.3` (`LOG_ROTACOES = 3`; o `.3` antigo é sobrescrito).
+
+Regras:
+
+1. A rotação acontece **antes** de escrever a linha que não cabe; a linha vai para o arquivo novo. Uma linha maior
+   que o limite também é gravada (sozinha num arquivo). Nenhuma linha é descartada.
+2. A linha `registro_da_decisao` continua sendo gravada **antes** de cada chamada ao driver. Se a escrita falhar, o
+   passo não acontece (sem log, sem ação). Se só a rotação falhar (arquivo travado no Windows), a linha entra no
+   arquivo atual e a rotação fica para depois.
+3. A limpeza (idade e quantidade) roda quando uma sessão cria o seu arquivo e depois de cada rotação, sempre
+   **depois** da escrita; o arquivo que a sessão está escrevendo nunca sai. Só arquivos com nome de log
+   (`*.jsonl` e `*.jsonl.N`) são tocados; qualquer outro arquivo da pasta fica.
+4. O formato da linha não mudou: JSON v2 (`v`, `ts`, `sessao`, `passo`, `acao`, `nivel`, `desfecho`, `resultado`,
+   `duracao_ms`, `erro`, `estado`).
+
+Funções: `limites_do_log(env)`, `arquivos_de_log(pasta)`, `resumo_logs(pasta) -> {arquivos, bytes}`,
+`limpar_logs(pasta, max_arquivos, dias, agora, manter)`, `girar_log(arquivo)`.
+
+### 5.2 Trava de rede interna (SSRF) nos subrecursos
+
+O `PlaywrightDriver` intercepta **todo** pedido do contexto (`context.route("**/*")`): navegação e subrecurso
+(`fetch`, `xhr`, `image`, `script`, `stylesheet`, `font`, `media`, `other`). Cada URL passa por
+`research/seguranca.checar_url`; se apontar para loopback, rede local, link-local (inclusive
+`169.254.169.254`), nome `.local`/`.lan`/`.internal`, esquema que não seja http(s) (`file:`, `ftp:`) ou não
+resolver, o pedido é **abortado** (`blockedbyclient`). WebSocket (`context.route_web_socket`) segue a mesma regra
+(`ws:` checado como `http:`, `wss:` como `https:`): interno fecha com código 1008, público conecta.
+
+- `data:` e `blob:` passam: não saem do navegador.
+- A resposta de `checar_url` vale 60 s por esquema+host+porta (para não consultar o DNS em cada imagem).
+- Continuam iguais: navegação por POST abortada, `accept_downloads=False`, `service_workers="block"` (assim nenhum
+  pedido escapa da rota), diálogos fechados, perfil novo e vazio, sem stealth, proxy, cookies ou troca de user-agent.
+
+### 5.3 Leitor de reserva da pesquisa (`research/leitor.py`)
+
+Ordem de `ler_varias(cfg, urls)`: `checar_url` > cache > Crawl4AI > simples > **navegador**.
+
+- O navegador só entra com `cfg["navegador"] == "ligado"`. `config.load_config()` monta essa chave a partir de
+  `NAVEGADOR` (variável de ambiente por cima do `.env`); ela fica **fora** de `DEFAULTS` de propósito, então a tela
+  (`save_config`) não liga o navegador. Com `NAVEGADOR=desligado` (padrão) nada muda: o navegador nem é importado,
+  nem se um teste passar a implementação (`navegador=`).
+- Só recebe as URLs que os leitores anteriores deixaram vazias ou curtas (menos de 200 caracteres), no máximo
+  `NAVEGADOR_MAX_PAGINAS = 3` por pesquisa, uma por vez, numa thread própria.
+- Usa o `ExecutorNavegador` de verdade (sessão `pesquisa-...`): protocolo, `checar_url`, `robots.txt`, ritmo fixo
+  (`NAVEGADOR_INTERVALO_S`), orçamento e log v2 com rotação.
+- `bloqueado_anti_bot` (CAPTCHA, verificação humana, 401/403, 429, muro de login): a página bloqueada não devolve
+  nada, a reserva **para** (as próximas URLs não são abertas) e nada dela vai para o cache. Sem nova tentativa.
+- Página lida vira `{url, titulo, texto, leitor: "navegador"}` e entra no cache como as outras. Navegador desligado,
+  não instalado (`NavegadorIndisponivel`) ou com erro: a pesquisa segue com o que tinha, sem erro.
+
+### 5.4 Item no Status (`GET /api/diagnostico`)
+
+Item `navegador` ("Navegador (leitura pública)", grupo "Extras"), no formato de sempre
+(`{id, grupo, nome, estado, detalhe, como, configuracao}`):
+
+| Situação | `estado` |
+|---|---|
+| `NAVEGADOR=desligado` | `desligado` (o detalhe diz se o navegador real está instalado) |
+| ligado, sem Playwright, ou Playwright sem Chromium | `falta` (o `como` diz o comando) |
+| ligado e instalado (ou Chromium não confirmável) | `ok` |
+
+O detalhe traz a quantidade e o tamanho aproximado dos logs. Não abre navegador nem processo (`navegador_real()`
+só procura o pacote e a pasta `ms-playwright`), não lê o conteúdo dos logs e não mostra caminho.
+

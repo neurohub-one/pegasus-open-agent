@@ -165,6 +165,47 @@ def _opencode(cfg: dict, bridge_erro: str | None) -> dict:
                  "" if cli else "Opcional. Instale o OpenCode Desktop ou corrija OPENCODE_CLI_PATH.", ["OPENCODE_CLI_PATH"])
 
 
+def _tamanho(n: int) -> str:
+    if n < 1024:
+        return f"{n} bytes"
+    if n < 1024 * 1024:
+        return f"{n / 1024:.0f} KB"
+    return f"{n / (1024 * 1024):.1f} MB"
+
+
+def _navegador(cfg: dict, pasta_logs=None, real=None) -> dict:
+    """Fase 6: OpenCode Navegador (leitura pública). Diz se está ligado, se o navegador real está instalado e quanto
+    log há em PEGASUS_DATA_DIR/navegador/. Não abre navegador, não lê o conteúdo dos logs, não mostra caminho."""
+    import navegador_executor as nx
+    ligado = str(cfg.get("navegador") or "").strip().lower() == "ligado"
+    real = real if real is not None else nx.navegador_real()
+    logs = nx.resumo_logs(pasta_logs if pasta_logs is not None else nx.pasta_de_logs())
+    chaves = ["NAVEGADOR", "NAVEGADOR_INTERVALO_S", "NAVEGADOR_LOG_MAX_KB", "NAVEGADOR_LOG_MAX_ARQUIVOS",
+              "NAVEGADOR_LOG_DIAS"]
+    instalar = "No PC: `uv sync --extra navegador` e `uv run playwright install chromium`."
+    if not real["playwright"]:
+        situacao = "navegador real não instalado"
+    elif real["chromium"] is False:
+        situacao = "Playwright instalado, Chromium não"
+    elif real["chromium"] is None:
+        situacao = "Playwright instalado (não deu para confirmar o Chromium)"
+    else:
+        situacao = "navegador real instalado"
+    registro = (f"Logs: {logs['arquivos']} arquivo(s), cerca de {_tamanho(logs['bytes'])}." if logs["arquivos"]
+                else "Sem logs ainda.")
+    if not ligado:
+        return _item("navegador", "Extras", "Navegador (leitura pública)", DESLIGADO,
+                     f"Desligado (NAVEGADOR=desligado): a pesquisa não abre navegador. {situacao.capitalize()}. "
+                     f"{registro}", "Opcional. Para usar como reserva da pesquisa: NAVEGADOR=ligado no .env. "
+                     + instalar, chaves)
+    if not real["playwright"] or real["chromium"] is False:
+        return _item("navegador", "Extras", "Navegador (leitura pública)", FALTA,
+                     f"Ligado, mas {situacao}: a pesquisa segue sem ele. {registro}",
+                     instalar if not real["playwright"] else "No PC: `uv run playwright install chromium`.", chaves)
+    return _item("navegador", "Extras", "Navegador (leitura pública)", OK,
+                 f"Ligado como reserva da pesquisa, só leitura; {situacao}. {registro}", chaves=chaves)
+
+
 # ------------------------------------------------------------------ tudo junto
 
 def _seguro(nome: str, fn, *a) -> list[dict]:
@@ -184,5 +225,6 @@ def geral(cfg: dict | None = None, bridge_erro: str | None = None) -> dict:
                      ("voz", _voz), ("maos", _maos)):
         itens += _seguro(nome, fn, cfg)
     itens += _seguro("opencode", _opencode, cfg, bridge_erro)
+    itens += _seguro("navegador", _navegador, cfg)
     resumo = {e: sum(1 for i in itens if i["estado"] == e) for e in (OK, FALTA, DESLIGADO, QUEBRADO)}
     return {"itens": itens, "resumo": resumo}
