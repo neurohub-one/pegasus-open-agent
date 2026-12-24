@@ -363,8 +363,8 @@ def _msg_dict(row) -> dict:
 
 
 def add_message(chat_id: str, role: str, content: str, mode: str = "rapido",
-                actions=None, model=None, meta=None) -> dict:
-    ts = now_ms()
+                actions=None, model=None, meta=None, quando: int | None = None) -> dict:
+    ts = quando or now_ms()
     msg_id = new_id("msg")
     with _lock:
         conn = _connect()
@@ -375,7 +375,7 @@ def add_message(chat_id: str, role: str, content: str, mode: str = "rapido",
                 (msg_id, chat_id, role, content, mode, json.dumps(actions or [], ensure_ascii=False), model, ts,
                  json.dumps(meta, ensure_ascii=False) if meta else None),
             )
-            conn.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (ts, chat_id))
+            conn.execute("UPDATE chats SET updated_at = MAX(updated_at, ?) WHERE id = ?", (ts, chat_id))
             conn.commit()
         finally:
             conn.close()

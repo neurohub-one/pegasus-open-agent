@@ -25,6 +25,7 @@ log = logging.getLogger("pegasus.indice")
 
 TABLE = "notas"
 CHUNK_CHARS = 1200
+EMBED_LOTE = 8
 SEARCH_WAIT_S = 0.5  # quanto a busca espera o índice antes de cair na palavra-chave
 MIN_SIMILARITY = 0.35  # abaixo disso o trecho não entra como "relevante"
 DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
@@ -50,7 +51,8 @@ class LocalEmbedder:
         return self._model
 
     def embed_docs(self, texts: list[str]) -> list[list[float]]:
-        return [list(map(float, v)) for v in self._load().embed(texts)]
+        # Lotes pequenos: com o lote padrão (256) o pico de memória passou de 1,6 GB ao indexar 200 trechos.
+        return [list(map(float, v)) for v in self._load().embed(texts, batch_size=EMBED_LOTE)]
 
     def embed_query(self, text: str) -> list[float]:
         return [float(x) for x in next(iter(self._load().query_embed(text)))]

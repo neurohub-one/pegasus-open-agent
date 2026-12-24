@@ -156,7 +156,7 @@ class TestGroqNoLimite(unittest.TestCase):
 
     def test_413_tenta_de_novo_com_metade(self):
         p = Patch(self)
-        fake = FakeGroqHTTP(tpm=4000)  # a conta é menor do que o Pegasus acha (GROQ_TPM=8000)
+        fake = FakeGroqHTTP(tpm=3500)  # a conta é menor do que o Pegasus acha (GROQ_TPM=8000)
         p(groq, "_request", fake)
         system = "R." + base.SYSTEM_SPLIT + ("contexto " * 4000)
         r = groq.chat(cfg_with(groq_api_key=GROQ_KEY), system=system, messages=MSGS)

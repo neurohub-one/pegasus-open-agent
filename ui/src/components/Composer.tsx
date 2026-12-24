@@ -16,6 +16,8 @@ export interface Draft {
 
 interface Props {
   busy: boolean;
+  /** Interrompe a resposta em andamento; sem ele, o botão só mostra que está respondendo. */
+  onStop?: () => void;
   autoSendVoice: boolean;
   /** Projeto OpenCode: escolhe o agente no lugar do modo. */
   agents?: OcAgent[];
@@ -467,9 +469,15 @@ export function Composer(p: Props) {
           >
             {voice === 'transcribing' ? <Loader2 size={17} className="girando" aria-hidden /> : voice === 'recording' || voice === 'ditando' ? <Square size={14} aria-hidden /> : <Mic size={17} aria-hidden />}
           </button>
-          <button type="button" className="send" onClick={send} disabled={busy || !text.trim()} aria-label={busy ? 'Respondendo' : 'Enviar'} title={busy ? 'Respondendo…' : 'Enviar (Enter)'}>
-            {busy ? <Loader2 size={17} className="girando" aria-hidden /> : <ArrowUp size={18} aria-hidden />}
-          </button>
+          {busy && p.onStop ? (
+            <button type="button" className="send" onClick={p.onStop} aria-label="Parar a resposta" title="Parar a resposta">
+              <Square size={14} aria-hidden />
+            </button>
+          ) : (
+            <button type="button" className="send" onClick={send} disabled={busy || !text.trim()} aria-label={busy ? 'Respondendo' : 'Enviar'} title={busy ? 'Respondendo…' : 'Enviar (Enter)'}>
+              {busy ? <Loader2 size={17} className="girando" aria-hidden /> : <ArrowUp size={18} aria-hidden />}
+            </button>
+          )}
         </div>
       </div>
     </div>

@@ -192,10 +192,10 @@ export type StreamEvent =
   | { type: 'status'; text: string }
   | { type: 'actions'; actions: Action[] }
   | ChatDone
-  | { type: 'error'; status?: number; error?: string; code?: string };
+  | { type: 'error'; status?: number; error?: string; code?: string; chat_id?: string | null };
 
 export class ApiError extends Error {
-  constructor(message: string, public status = 0, public code?: string) {
+  constructor(message: string, public status = 0, public code?: string, public chatId?: string) {
     super(message);
   }
 }
@@ -1214,7 +1214,7 @@ export async function streamChat(
       else if (ev.type === 'status') h.onStatus?.(ev.text || '');
       else if (ev.type === 'actions') h.onActions?.(ev.actions || []);
       else if (ev.type === 'done') done = ev;
-      else if (ev.type === 'error') throw new ApiError(ev.error || 'Falha na resposta.', ev.status || 500, ev.code);
+      else if (ev.type === 'error') throw new ApiError(ev.error || 'Falha na resposta.', ev.status || 500, ev.code, ev.chat_id || undefined);
     }
     if (end) break;
   }

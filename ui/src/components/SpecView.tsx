@@ -29,6 +29,10 @@ export function SpecView({ source, agents, folders, onStarted, onCancel }: Props
   const [working, setWorking] = useState<'' | 'gerar' | 'disparar'>('');
   const started = useRef(false);
 
+  // Mesmo formato que o servidor lê (verificacao.py): só as linhas [comando] dos Critérios de Aceite.
+  const secao = spec.split(/^##[ \t]+crit[ée]rios[ \t]+de[ \t]+aceite[ \t]*$/im)[1]?.split(/^##?[ \t]+/m)[0] ?? '';
+  const comandos = [...secao.matchAll(/^[ \t]*[-*][ \t]*\[comando\][ \t]*(.+?)[ \t]*$/gim)].map((m) => m[1].replace(/^`(.*)`$/, '$1'));
+
   const generate = async (paths = notes) => {
     if (!paths.length && !source.excerpt) {
       setError('Escolha ao menos uma nota (ou abra a partir de uma resposta do chat).');
@@ -179,6 +183,13 @@ export function SpecView({ source, agents, folders, onStarted, onCancel }: Props
             : 'Sem a seção "## Critérios de Aceite", a entrega não passa pela conferência automática.'}
         </p>
       </section>
+
+      {comandos.length ? (
+        <section className="spec-block" aria-label="Comandos que vão rodar">
+          <h3>Comandos que vão rodar no seu computador</h3>
+          <pre className="spec-comandos">{comandos.join('\n')}</pre>
+        </section>
+      ) : null}
 
       {status && <p className="muted" aria-live="polite">{status}</p>}
       {error && <div className="error" role="alert">{error}</div>}

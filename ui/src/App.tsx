@@ -127,6 +127,7 @@ export function App() {
   const [side, setSide] = useState<{ kind: 'note'; path: string } | { kind: 'memory' } | null>(null);
   const [sideWidth, setSideWidth] = useState(() => clampSide(savedSideWidth(), window.innerWidth - 264));
   const scroller = useRef<HTMLDivElement>(null);
+  const parar = useRef<AbortController | null>(null);
   // OpenCode: null = módulo não instalado (501) ou ainda carregando
   const [ocAgents, setOcAgents] = useState<OcAgent[] | null>(null);
   const [ocAgent, setOcAgentState] = useState(savedOcAgent());
@@ -241,7 +242,7 @@ export function App() {
         const data = await api.getChat(activeId);
         if (!alive) return;
         setMessages(data.messages);
-        if (live.status === 'error' && !live.reply_message_id) setError('O OpenCode terminou com erro. Veja os detalhes no painel da tela antiga.');
+        if (live.status === 'error' && !live.reply_message_id) setError('O OpenCode terminou com erro. Veja os detalhes no painel dos agentes.');
       } catch (e) {
         if (!alive) return;
         const st = e instanceof ApiError ? e.status : 0;
@@ -366,6 +367,16 @@ export function App() {
     setMessages((m) => [...m, userMsg, draft]);
     const patchDraft = (fn: (d: Message) => Message) =>
       setMessages((m) => m.map((x) => (x.id === DRAFT_ID ? fn(x) : x)));
+    const controle = new AbortController();
+    parar.current = controle;
+    const conhecidas = new Set(chats.map((c) => c.id));
+    // Sem resposta, os ids provisórios mudam para não se confundir com o próximo envio.
+    const soltarIds = () => {
+      const n = Date.now();
+      setMessages((m) =>
+        m.map((x) => (x.id === DRAFT_ID ? { ...x, id: `parado-${n}` } : x.id === `${DRAFT_ID}u` ? { ...x, id: `parado-${n}u` } : x)),
+      );
+    };
     try {
       const done = await streamChat(
         {
@@ -381,6 +392,7 @@ export function App() {
           ...(provedor ? { provedor } : {}),
         },
         {
+          signal: controle.signal,
           onDelta: (t) => patchDraft((d) => ({ ...d, content: d.content + t })),
           onStatus: addStep,
           onActions: (a) => {
@@ -410,13 +422,33 @@ export function App() {
       void refreshVault(search.trim() || undefined); // a nota da conversa (07-Conversas) muda a cada resposta
       return done.assistant_message.content;
     } catch (e) {
-      setMessages((m) => m.filter((x) => x.id !== DRAFT_ID || x.content));
+      const parou = (e as Error).name === 'AbortError';
+      setMessages((m) => m.filter((x) => x.id !== DRAFT_ID || x.content || parou));
+      if (parou) {
+        patchDraft((d) => ({ ...d, content: `${d.content}\n\n_Resposta interrompida._`.trim() }));
+        soltarIds();
+        // O servidor guarda a sua mensagem; numa conversa nova, ela aparece logo depois.
+        setTimeout(() => {
+          void api.listChats().then((lista) => {
+            setChats(lista);
+            const nova = activeId ? null : lista.find((c) => !conhecidas.has(c.id));
+            if (nova) setActiveId((atual) => atual ?? nova.id);
+          });
+        }, 1500);
+        return null;
+      }
+      soltarIds();
+      const chatDoErro = e instanceof ApiError ? e.chatId : undefined;
       const erro: ChatErro =
         e instanceof ApiError
           ? { message: e.message, code: e.code, status: e.status, texto: text, modo: mode }
           : { message: 'Falha inesperada na resposta.', status: 0, code: 'inesperado', texto: text, modo: mode };
-      guardarErro(chaveConversa(activeId), erro);
+      guardarErro(chaveConversa(chatDoErro ?? activeId), erro);
       setChatErro(erro);
+      if (chatDoErro && chatDoErro !== activeId) {
+        setActiveId(chatDoErro);
+        void refreshChats();
+      }
       return null;
     } finally {
       setBusy(false);
@@ -737,6 +769,7 @@ export function App() {
             </div>
             <Composer
               busy={busy || ocWaiting}
+                onStop={busy && !ocMode ? () => parar.current?.abort() : undefined}
               autoSendVoice={autoSendVoice}
               agents={ocMode ? ocAgents || [] : undefined}
               agent={ocAgent}

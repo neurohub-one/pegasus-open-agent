@@ -12,8 +12,10 @@ import vault
 
 # Radicais que indicam decisão, comparação, estratégia ou assunto sério (dinheiro, saúde, contrato).
 LONGO = ("decid", "decis", "compar", "estrateg", "planej", "plano", "analis", "prioriz", "risco",
-         "invest", "dinheiro", "financ", "contrat", "saude", "juridic", "vale a pena",
-         "pros e contras", "melhor opcao", "qual escolher", "devo ")
+         "invest", "financ", "contrat", "saude", "juridic", "vale a pena",
+         "pros e contras", "melhor opcao", "qual escolher")
+# Palavras comuns demais sozinhas: só pedem raciocínio longo dentro de uma pergunta.
+LONGO_PERGUNTA = ("dinheiro", "devo ")
 LONG_MESSAGE = 600
 
 
@@ -24,6 +26,8 @@ def decidir(message: str, mode: str = "rapido", forcar: str | None = None) -> di
         return {"raciocinio": "longo", "motivo": "modo Avaliar & Decidir"}
     text = vault.normalize_text(message)
     hit = next((k for k in LONGO if k in text), None)
+    if hit is None and "?" in message:
+        hit = next((k for k in LONGO_PERGUNTA if k in text), None)
     if hit:
         return {"raciocinio": "longo", "motivo": f"pergunta de julgamento ({hit.strip()})"}
     if len(message) > LONG_MESSAGE or len(re.findall(r"\?", message)) >= 3:
